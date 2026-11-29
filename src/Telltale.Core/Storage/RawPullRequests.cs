@@ -288,11 +288,12 @@ public sealed record RawPullRequestHost(string Host, string State, string Roster
     public string? Source { get; init; }
 
     /// <summary>
-    /// Whether the last read of the host that ended looked at the branch name of every pull request it
-    /// listed for issue keys: it ran with the first-commit evidence turned on. A read that failed leaves it as
-    /// it was. While it is false the store's pull requests may lack keys that their branches hold (they were
-    /// stored before the evidence was turned on, or while it was off), so the next read with the evidence on
-    /// goes through every whole list, and the evidence counts the host as read in part.
+    /// Whether the last read of the host that ended looked at every pull request it listed for issue keys, in
+    /// its branch name and, on Azure DevOps, in its title as well: it ran with the first-commit evidence
+    /// turned on. A read that failed leaves it as it was. While it is false the store's pull requests may lack
+    /// keys that their branches or titles hold (they were stored before the evidence was turned on, or while
+    /// it was off), so the next read with the evidence on goes through every whole list, and the evidence
+    /// counts the host as read in part.
     /// </summary>
     public bool IssueKeysRead { get; init; }
 }

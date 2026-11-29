@@ -146,7 +146,7 @@ public static class FirstCommitEvidence
     /// What the store holds of each source of the evidence: one row per configured pull request host, in the
     /// order they are configured. A host's last collection decides first (never read, or failed). A host that
     /// was read is read in part while a configured repository is not among those that read went through, or
-    /// while that read did not look at branch names for issue keys
+    /// while that read did not look at the pull requests for issue keys
     /// (<see cref="RawPullRequestHost.IssueKeysRead"/>). Each row carries the start date the host's pull
     /// requests were collected under, which is a matter of the sprint and is applied by the view.
     /// </summary>
