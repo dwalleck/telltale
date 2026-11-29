@@ -70,6 +70,13 @@ Two more, on 2026-11-29, after the review of ticket 05:
 - **D134.** When a read of a host stops after three failures in a row, a pull request the store already holds and whose commit history was refused in that read is still written with its commit state `failed`. The next read then treats it as failing as before, which does not count toward the three in a row, so repeated syncs get past pull requests whose commits cannot be read. The host's own state stays what a stopped read gives it.
 - **D135.** On Azure DevOps the commits of an open pull request with a key are asked for at every sync, as its threads are, because the list gives no sign that a pull request has changed. A closed pull request whose history is stored costs nothing more. This is more than D122's "at the first read", and the owner accepts it.
 
+Four more, on 2026-11-29, after the review of ticket 03:
+
+- **D136.** An issue that Jira links to a pull request of a configured repository which the store does not hold has no first commit time and no offset, with the reason "missing history": the pull request that is not held may be the issue's first, and a later one cannot supply its time. A collected pull request of the issue may still show work observed by a date.
+- **D137.** An issue's development links are read again when the issue's `updated` time has moved since they were read, and for every issue after a `backfill`. A link made without moving that time is seen at the next `backfill`, and the report and the README say that links are as of each issue's last change. Whether Jira moves `updated` when a pull request is linked is not documented; it is checked on the work laptop with `docs/runbooks/first-commit-jira-link-update-check.md`, and the rule is revisited if the answer is no.
+- **D138.** An issue whose development links could not be read makes read in part only the rows of the sprint it was delivered in, or the between-sprints row, and not every sprint's rows.
+- **D139.** After `firstCommitEvidence` is turned on over a filled store, a `sync` run before the `backfill` D123 asks for reads every issue's links, and the `backfill` reads them again. The extra pass is accepted; the README names the `backfill` as the first step.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.
