@@ -261,6 +261,33 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
+    public async Task A_message_about_a_later_answer_of_a_commit_history_does_not_print_the_hosts_continuation_token()
+    {
+        // The first answer of the pull request's commits gives a continuation token, so a second answer is
+        // asked for under it. Nobody knows what Azure DevOps puts into that token: it may name a commit.
+        // Here it is "synthetic-token-5ad0", and the second answer is refused.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 1);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.CommitsPath(1), request => !request.Query.ContainsKey("continuationToken"), request =>
+        {
+            var first = StubHttpHandler.Json("""{"count":1,"value":[{"commitId":"5ad0000000000000000000000000000000000001","author":{"date":"2026-01-06T16:00:00Z"}}]}""")(request);
+            first.Headers.TryAddWithoutValidation("x-ms-continuationtoken", "synthetic-token-5ad0");
+            return first;
+        });
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.CommitsPath(1), request => request.Query.ContainsKey("continuationToken"), Answer("a refusal"));
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // The token was sent as the host gave it, and the message names the request without it.
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(ado.Requests.Where(request => request.Path == FakeAdo.CommitsPath(1)).Select(request => request.Query.GetValueOrDefault("continuationToken", "none"))).IsEquivalentTo(new[] { "none", "synthetic-token-5ad0" });
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Azure DevOps: the commits of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {CommitsCall(1)}&continuationToken=<not shown>.). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, failed" });
+    }
+
+    [Test]
     public async Task A_commit_ID_is_stored_in_lower_case_however_the_host_writes_it()
     {
         // A commit is one by its SHA, on whichever host it is read: the store keeps one spelling of it. This

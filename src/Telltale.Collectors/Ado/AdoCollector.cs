@@ -643,10 +643,12 @@ public sealed class AdoCollector : IPullRequestCollector
     /// </summary>
     private static async Task<int> ForEachContinuedAsync(HostClient ado, string first, string what, Action<JsonElement> read, CancellationToken cancellationToken)
     {
+        // The token of the answer before, sent back for the rest. A message about a request never holds it
+        // (HostClient.GetContinuedPageAsync): its form is the host's, and it may name a commit.
         var given = new HashSet<string>(StringComparer.Ordinal);
-        for (var next = first; ;)
+        for (string? continuation = null; ;)
         {
-            using var page = await ado.GetContinuedPageAsync(next, cancellationToken);
+            using var page = await ado.GetContinuedPageAsync(first, continuation, cancellationToken);
             var rows = 0;
             Read(what, () =>
             {
@@ -667,7 +669,7 @@ public sealed class AdoCollector : IPullRequestCollector
                 throw new UserFacingException($"Azure DevOps's list of {what} did not come to an end: it gave a continuation token it had already given, or more than {MaxPagesPerList} pages. Nothing was stored.");
             }
 
-            next = $"{first}&continuationToken={Uri.EscapeDataString(token)}";
+            continuation = token;
         }
     }
 
