@@ -53,6 +53,12 @@ The spec above left open what a read costs, what is stored, what a backfill and 
 - **D126.** A commit history that cannot be shown to be whole is truncated, and its issue stays in coverage with no pair: on GitHub a list of exactly 250 commits, the documented cap; on Azure DevOps a full page with no continuation token. Both rules rest on the vendors' documents and are checked on the work laptop with a runbook after the build, as PR timing was.
 - **D127.** Four smaller rules the owner did not object to: a commit dated in the future never moves the as-of time; a history with a commit that has no author date has no usable minimum, and none is taken over the rest; a failed read of a commit history counts toward the three failures in a row that stop a host; listing issue types in `discover` is a ticket of its own, and the README says where the Spike type's ID is found.
 
+Three more, on 2026-11-29, after the review of ticket 02:
+
+- **D128.** Turning `firstCommitEvidence` off does not remove at once what was stored while it was on. An issue's key, a pull request's key rows and its commit rows stay until the row is next written or until the next `backfill`, and a `backfill` with the setting off leaves none of them. Nothing reads them with the setting off, and no report, metric view or `query` result shows them. The README says this, and does not say that a store without the setting holds no key.
+- **D129.** An offset that rounds to zero at one decimal is printed `0.0`, never `-0.0`. The before, equal and after counts are taken from the times themselves, so they still say which side the commit fell on.
+- **D130.** A project key followed by a number written with a leading zero (`PAY-0012`) is not an issue key. It matches no issue and does not count as a second key beside another one. Jira never writes a key that way, so nothing is guessed.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.

@@ -159,7 +159,7 @@ D83 to D110 belong to the brief visit treatment spec (`.scratch/brief-visit-trea
 
 ## First-commit evidence
 
-D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. Nothing here changes a Jira figure, a treatment or a cycle time.
+D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. D128 to D130 answer three points the review of the first ticket raised, on synthetic data, also before any first-commit figure existed. Nothing here changes a Jira figure, a treatment or a cycle time.
 
 | # | Decision | Full wording |
 | --- | --- | --- |
@@ -174,6 +174,9 @@ D117 to D127 settle what the spec left open: what is read, what is stored and wh
 | D125 | The report's section follows the pull request tables. The offset is elapsed hours to one decimal, negative when the commit is earlier than the first Jira work-status entry. Pairs, the before, equal and after counts and the median are given for the issues whose cycle starts with a brief visit, and for no others; coverage is given for all delivered issues and for that subset. A count that rests on a source that was not read reads "not known", never 0. With the setting off, or no host configured, there is no section and the new views have no rows. (2026-11-29) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D126 | A commit history that cannot be shown to be whole is truncated, and its issue stays in coverage with no pair: on GitHub a list of exactly 250 commits, the documented cap; on Azure DevOps a full page with no continuation token. Both rules rest on the vendors' documents and are checked on the work laptop with a runbook after the build, as PR timing was. (2026-11-29) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D127 | Four smaller rules the owner did not object to: a commit dated in the future never moves the as-of time; a history with a commit that has no author date has no usable minimum, and none is taken over the rest; a failed read of a commit history counts toward the three failures in a row that stop a host; listing issue types in `discover` is a ticket of its own, and the README says where the Spike type's ID is found. (2026-11-29) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D128 | Turning `firstCommitEvidence` off does not remove at once what was stored while it was on. An issue's key, a pull request's key rows and its commit rows stay until the row is next written or until the next `backfill`, and a `backfill` with the setting off leaves none of them. Nothing reads them with the setting off, and no report, metric view or `query` result shows them. The README says this, and does not say that a store without the setting holds no key. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D129 | An offset that rounds to zero at one decimal is printed `0.0`, never `-0.0`. The before, equal and after counts are taken from the times themselves, so they still say which side the commit fell on. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D130 | A project key followed by a number written with a leading zero (`PAY-0012`) is not an issue key. It matches no issue and does not count as a second key beside another one. Jira never writes a key that way, so nothing is guessed. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 
 ## The repository
 
