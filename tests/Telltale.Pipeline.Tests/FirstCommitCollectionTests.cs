@@ -350,6 +350,46 @@ public class FirstCommitCollectionTests
     }
 
     [Test]
+    public async Task A_history_the_store_held_whole_is_removed_when_a_later_read_of_it_fails_and_the_pair_comes_back_with_the_next_read_that_succeeds()
+    {
+        // Owner decision D132. The defining case is read whole: the abandoned first attempt gives the first
+        // commit time, 72 hours before the first work-status entry.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        const string Pair = "SELECT first_commit_issue_count, pair_count, median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'";
+        const string StoredOfTheFirstAttempt = "SELECT p.commits || ', ' || (SELECT COUNT(*) FROM pull_request_commit c WHERE c.pr_number = p.pr_number) FROM pull_request p WHERE p.pr_number = 7301";
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<string>(StoredOfTheFirstAttempt)).ToArray()).IsEquivalentTo(new[] { "read, 3" });
+        await Assert.That((await pipeline.QueryAsync<(long?, long?, double?)>(Pair)).ToArray()).IsEquivalentTo(new (long?, long?, double?)[] { (1, 1, -72d) });
+
+        // The first attempt changes: it gets a review, so its commits are asked for again, and now GitHub refuses them.
+        github.PullRequests.Single(pullRequest => pullRequest.Number == FirstAttempt).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 20, 12));
+        var unreadable = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(FirstAttempt), _ => unreadable, Answer("a refusal"));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The pull request has changed, so the stored history may no longer be its history: it is removed,
+        // not kept. The issue has no first commit time and no pair, and its report has no offset.
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"GitHub: the commits of a pull request could not be read ({MessageOf("a refusal", FirstAttempt)}). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(StoredOfTheFirstAttempt)).ToArray()).IsEquivalentTo(new[] { "failed, 0" });
+        await Assert.That((await pipeline.QueryAsync<(long?, long?, double?)>(Pair)).ToArray()).IsEquivalentTo(new (long?, long?, double?)[] { (0, 0, null) });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT COALESCE(reason, 'none') FROM first_commit_issue")).ToArray()).IsEquivalentTo(new[] { "missing history" });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("-72.0");
+
+        // The next read that succeeds brings the history, the first commit time and the pair back.
+        unreadable = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<string>(StoredOfTheFirstAttempt)).ToArray()).IsEquivalentTo(new[] { "read, 3" });
+        await Assert.That((await pipeline.QueryAsync<(long?, long?, double?)>(Pair)).ToArray()).IsEquivalentTo(new (long?, long?, double?)[] { (1, 1, -72d) });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("-72.0 hours");
+    }
+
+    [Test]
     public async Task A_pull_request_whose_reviews_and_commits_both_fail_counts_once_toward_the_failures_in_a_row()
     {
         // Three pull requests. GitHub refuses the reviews and the commits of the first and of the second:

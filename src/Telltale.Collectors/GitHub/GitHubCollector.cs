@@ -472,6 +472,10 @@ public sealed class GitHubCollector : IPullRequestCollector
                             }
 
                             (newFailure, failed) = (newFailure || !failedBefore, true);
+
+                            // A history the store held whole goes with this write (owner decision D132): the
+                            // pull request has changed, so that history may no longer be its history, and
+                            // nothing is given from one that cannot be shown to be whole.
                             row = row with { Commits = PullRequestCommitStates.Failed };
                             storedWithout.Add(
                                 $"GitHub: the commits of a pull request could not be read ({said}). "

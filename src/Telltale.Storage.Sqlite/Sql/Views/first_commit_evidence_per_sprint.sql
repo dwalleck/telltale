@@ -34,6 +34,8 @@
 -- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
 -- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
 -- null where the store holds nothing: what a source that was not read would add is not known, and is not zero.
+-- A row with no issue in it rests on no source (owner decision D131): commit_after_delivery_issue_count and
+-- work_observed_issue_count are 0 in such a row, under either coverage.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
@@ -90,8 +92,8 @@ SELECT w.sprint_id,
        CASE WHEN v.complete = 1 THEN COALESCE(c.opened_by_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.opened_by_delivery_issue_count, 0), 0) END AS opened_by_delivery_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.first_commit_issue_count, 0) ELSE NULLIF(COALESCE(c.first_commit_issue_count, 0), 0) END AS first_commit_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.commit_predates_creation_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_predates_creation_issue_count, 0), 0) END AS commit_predates_creation_issue_count,
-       CASE WHEN v.complete = 1 THEN COALESCE(c.commit_after_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_after_delivery_issue_count, 0), 0) END AS commit_after_delivery_issue_count,
-       CASE WHEN v.complete = 1 THEN COALESCE(c.work_observed_issue_count, 0) ELSE NULLIF(COALESCE(c.work_observed_issue_count, 0), 0) END AS work_observed_issue_count,
+       CASE WHEN v.complete = 1 OR COALESCE(c.issue_count, 0) = 0 THEN COALESCE(c.commit_after_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_after_delivery_issue_count, 0), 0) END AS commit_after_delivery_issue_count,
+       CASE WHEN v.complete = 1 OR COALESCE(c.issue_count, 0) = 0 THEN COALESCE(c.work_observed_issue_count, 0) ELSE NULLIF(COALESCE(c.work_observed_issue_count, 0), 0) END AS work_observed_issue_count,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(f.sample_count, 0) ELSE f.sample_count END AS pair_count,
        f.median_days * 24 AS median_offset_hours
 FROM counted_in w

@@ -450,6 +450,28 @@ public class FirstCommitEligibilityTests
     }
 
     [Test]
+    public async Task A_row_with_no_issue_in_it_counts_no_first_commit_after_the_delivery_and_no_work_observed_also_while_the_host_could_not_be_read()
+    {
+        // Owner decision D131. The issue's own type is left out, so no issue is in either row, and GitHub
+        // refuses its list of pull requests. A count over no issues rests on no source: it is 0, not "not known".
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningIssue(pipeline);
+        TurnOn(pipeline, FakeJira.IssueTypeStoryId);
+        AddFirstAttempt(github).Commit(Sha(1), authored: DefiningDelivery.AddSeconds(1));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
+
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
+
+        await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?)>(
+            "SELECT population, coverage, issue_count, commit_after_delivery_issue_count, work_observed_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position")).ToArray())
+            .IsEquivalentTo(new (string, string, long, long?, long?)[] { ("delivered", "partial", 0, 0, 0), ("brief start", "partial", 0, 0, 0) });
+
+        // The two columns of this ticket are the last two of each row of the report's table.
+        var rows = TableOf(SectionOf(await pipeline.ReadReportAsync(41))).Split('\n')[2..];
+        await Assert.That(rows.Select(row => row[..row.IndexOf(" |", 2, StringComparison.Ordinal)] + " ..." + row[^10..])).IsEquivalentTo(new[] { "| All issues ... | 0 | 0 |", "| Cycle starts with a brief visit ... | 0 | 0 |" });
+    }
+
+    [Test]
     public async Task Under_a_read_in_part_a_first_commit_after_the_delivery_that_the_store_holds_is_counted_and_what_it_does_not_hold_is_not_known()
     {
         // Owner decisions D124 and D125. Pull requests are collected from Saturday 10 January, after sprint
