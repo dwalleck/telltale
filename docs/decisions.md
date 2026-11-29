@@ -159,7 +159,7 @@ D83 to D110 belong to the brief visit treatment spec (`.scratch/brief-visit-trea
 
 ## First-commit evidence
 
-D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. D128 to D130 answer three points the review of the first ticket raised, on synthetic data, also before any first-commit figure existed. D131 to D133 answer three more, raised by the review of the merged foundation and by ticket 07, on the same terms. Nothing here changes a Jira figure, a treatment or a cycle time.
+D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. D128 to D130 answer three points the review of the first ticket raised, on synthetic data, also before any first-commit figure existed. D131 to D133 answer three more, raised by the review of the merged foundation and by ticket 07, on the same terms. D134 and D135 answer two raised by the review of ticket 05, on the same terms. Nothing here changes a Jira figure, a treatment or a cycle time.
 
 | # | Decision | Full wording |
 | --- | --- | --- |
@@ -180,6 +180,8 @@ D117 to D127 settle what the spec left open: what is read, what is stored and wh
 | D131 | A row with no issue in it shows `0` in every count, also when a source was read in part: a count over no issues rests on no source. "Not known" (D125) is for a row that has issues and a count the store cannot give. (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D132 | A commit history that the store held whole is removed when a later read of it fails, and the issue has no pair until a read succeeds. The pull request has changed, so the stored history may no longer be its history, and a first commit time is never given from a history that cannot be shown to be whole (D126). (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D133 | The issues delivered between sprints are a second table in every sprint's report, headed as being of the whole store, with an offset line of their own. It is printed also when it has no issue. (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D134 | When a read of a host stops after three failures in a row, a pull request the store already holds and whose commit history was refused in that read is still written with its commit state `failed`. The next read then treats it as failing as before, which does not count toward the three in a row, so repeated syncs get past pull requests whose commits cannot be read. The host's own state stays what a stopped read gives it. (2026-11-29, after the review of ticket 05) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D135 | On Azure DevOps the commits of an open pull request with a key are asked for at every sync, as its threads are, because the list gives no sign that a pull request has changed. A closed pull request whose history is stored costs nothing more. This is more than D122's "at the first read", and the owner accepts it. (2026-11-29, after the review of ticket 05) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 
 ## The repository
 

@@ -65,6 +65,11 @@ Three more, on 2026-11-29, after the cross-ticket review of the foundation and t
 - **D132.** A commit history that the store held whole is removed when a later read of it fails, and the issue has no pair until a read succeeds. The pull request has changed, so the stored history may no longer be its history, and a first commit time is never given from a history that cannot be shown to be whole (D126).
 - **D133.** The issues delivered between sprints are a second table in every sprint's report, headed as being of the whole store, with an offset line of their own. It is printed also when it has no issue.
 
+Two more, on 2026-11-29, after the review of ticket 05:
+
+- **D134.** When a read of a host stops after three failures in a row, a pull request the store already holds and whose commit history was refused in that read is still written with its commit state `failed`. The next read then treats it as failing as before, which does not count toward the three in a row, so repeated syncs get past pull requests whose commits cannot be read. The host's own state stays what a stopped read gives it.
+- **D135.** On Azure DevOps the commits of an open pull request with a key are asked for at every sync, as its threads are, because the list gives no sign that a pull request has changed. A closed pull request whose history is stored costs nothing more. This is more than D122's "at the first read", and the owner accepts it.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.
