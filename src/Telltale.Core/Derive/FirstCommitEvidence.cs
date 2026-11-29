@@ -145,15 +145,22 @@ public static class FirstCommitEvidence
 
     /// <summary>
     /// What the store holds of each source of the evidence: one row per configured pull request host, in the
-    /// order they are configured. A host's last collection decides first (never read, or failed). A host that
-    /// was read is read in part while a configured repository is not among those that read went through, or
-    /// while that read did not look at branch names for issue keys
-    /// (<see cref="RawPullRequestHost.IssueKeysRead"/>). Each row carries the start date the host's pull
+    /// order they are configured, and after them one for Jira's development links
+    /// (<see cref="FirstCommitSources.JiraDevelopmentLinks"/>). A host's last collection decides first (never
+    /// read, or failed). A host that was read is read in part while a configured repository is not among
+    /// those that read went through, or while that read did not look at branch names for issue keys
+    /// (<see cref="RawPullRequestHost.IssueKeysRead"/>). Each host's row carries the start date its pull
     /// requests were collected under, which is a matter of the sprint and is applied by the view.
+    /// <para>
+    /// Jira's links are likewise never read, or failed at their last read; and read in part while the store
+    /// does not hold some issue's links as they are now (<see cref="RawIssueLinkRead.IsCurrentFor"/>): they
+    /// could not be read for that issue, or the issue was fetched or changed since they were.
+    /// </para>
     /// </summary>
     public static IReadOnlyList<FirstCommitSource> Sources(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost)
     {
         var hosts = raw.PullRequestHosts.ToDictionary(host => host.Host, StringComparer.Ordinal);
+        var linkReads = raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
         return
         [
             .. repositoriesByHost.Keys.Select((host, index) => new FirstCommitSource(
@@ -168,6 +175,17 @@ public static class FirstCommitEvidence
                     _ => PullRequestCoverageStates.Read,
                 },
                 hosts.GetValueOrDefault(host)?.CollectFrom)),
+            new FirstCommitSource(
+                FirstCommitSources.JiraDevelopmentLinks,
+                repositoriesByHost.Count + 1,
+                raw.DevelopmentLinkSource switch
+                {
+                    null => PullRequestCoverageStates.NotRead,
+                    { State: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
+                    _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
+                    _ => PullRequestCoverageStates.Read,
+                },
+                CollectFrom: null),
         ];
     }
 }

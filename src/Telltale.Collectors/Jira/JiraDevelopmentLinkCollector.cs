@@ -180,9 +180,11 @@ public sealed class JiraDevelopmentLinkCollector
         {
             using var detail = await jira.GetAsync(
                 $"rest/dev-status/latest/issue/detail?issueId={issueId}&applicationType={Uri.EscapeDataString(tool)}&dataType={PullRequests}", cancellationToken);
-            foreach (var address in Read("development detail", () => PullRequestAddressesIn(detail.RootElement)))
+            // An address that points into a configured repository and is no pull request's is not understood
+            // either (PullRequestAddresses.Resolve): it is neither a link nor a pull request somewhere else.
+            foreach (var named in Read("development detail", () => PullRequestAddressesIn(detail.RootElement).Select(_addresses.Resolve).ToList()))
             {
-                if (_addresses.Resolve(address) is var (host, repository, number))
+                if (named is var (host, repository, number))
                 {
                     links.Add(new RawPullRequestLink(issueId, host, repository, number));
                 }

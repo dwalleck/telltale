@@ -102,6 +102,20 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>Whether the repository the source branch was in is gone, and the branch with it (<see cref="FromADeletedFork"/>).</summary>
+    public bool ForkDeleted { get; private set; }
+
+    /// <summary>
+    /// The pull request came from a fork that was deleted since, and its source branch with it. The list
+    /// still gives the pull request with the branch's name (<c>head.ref</c>), and gives the branch's
+    /// repository as null, which GitHub's schema allows.
+    /// </summary>
+    public FakePullRequest FromADeletedFork()
+    {
+        ForkDeleted = true;
+        return this;
+    }
+
     /// <summary>The pull request's title is <paramref name="title"/>, for a test about what a title holds.</summary>
     public FakePullRequest Titled(string title)
     {
@@ -402,7 +416,9 @@ public sealed class FakeGitHub
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,
         ["title"] = pullRequest.Title,
         ["body"] = pullRequest.Description,
-        ["head"] = new JsonObject { ["ref"] = pullRequest.Branch },
+        ["head"] = pullRequest.ForkDeleted
+            ? new JsonObject { ["label"] = $"fake-org:{pullRequest.Branch}", ["ref"] = pullRequest.Branch, ["user"] = null, ["repo"] = null }
+            : new JsonObject { ["ref"] = pullRequest.Branch },
         ["state"] = pullRequest.ClosedAt is null ? "open" : "closed",
         ["draft"] = pullRequest.IsDraft,
         ["created_at"] = Time(pullRequest.Opened),

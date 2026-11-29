@@ -449,7 +449,7 @@ public sealed record PullRequestRoutes(bool KeyInBranch, bool KeyInTitle, bool J
 /// What the store holds of one source the first-commit evidence is read from. Only when every source is
 /// <see cref="PullRequestCoverageStates.Read"/> is an issue without a match an issue the sources were searched for.
 /// </summary>
-/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>).</param>
+/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>), or one of <see cref="FirstCommitSources"/>.</param>
 /// <param name="Position">The source's place among the sources, from 1.</param>
 /// <param name="State">
 /// One of <see cref="PullRequestCoverageStates.Read"/>, <see cref="PullRequestCoverageStates.FailedRead"/>,
@@ -457,6 +457,13 @@ public sealed record PullRequestRoutes(bool KeyInBranch, bool KeyInTitle, bool J
 /// </param>
 /// <param name="CollectFrom">The start date the host's stored pull requests were collected under, or null (<see cref="RawPullRequestHost.CollectFrom"/>).</param>
 public sealed record FirstCommitSource(string Source, long Position, string State, DateTimeOffset? CollectFrom);
+
+/// <summary>The values of <see cref="FirstCommitSource.Source"/> that are not a pull request host.</summary>
+public static class FirstCommitSources
+{
+    /// <summary>The pull requests Jira lists among each issue's development links (owner decision D121).</summary>
+    public const string JiraDevelopmentLinks = "jira development links";
+}
 
 /// <summary>
 /// What the store holds of one configured pull request host for one measure (see <c>PullRequestTiming.Coverage</c>).

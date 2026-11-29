@@ -1,6 +1,7 @@
 -- What the store holds of each source the first-commit evidence is read from (FirstCommitEvidence.cs): one
--- row per configured pull request host, and no row when the firstCommitEvidence setting is off. position is
--- the order the sources are listed in. state is one of:
+-- row per configured pull request host and, after them, one for Jira's development links (source is 'jira
+-- development links'); no row when the firstCommitEvidence setting is off. position is the order the sources
+-- are listed in. For a host, state is one of:
 --   'read'        the host's last collection ended, went through every configured repository, and looked
 --                 at every listed pull request's branch name for issue keys;
 --   'failed read' the host's last collection failed: the store holds what earlier collections read, and
@@ -8,6 +9,10 @@
 --   'not read'    the host is configured and no collection of it has ever ended or failed;
 --   'partial'     the host's last collection ended, and either a repository configured now was not one it
 --                 went through, or it ran without the setting, so branch names were not looked at.
+-- For Jira's development links it is 'read' (their last read ended, and the store holds every stored issue's
+-- links as the issue is now), 'failed read' (their last read stopped), 'not read' (they were never read) or
+-- 'partial' (their last read ended, and some issue's links are not held as the issue is now: they could not
+-- be read for it, or the issue was fetched or changed since).
 -- Under anything but 'read' an issue without an attributed pull request is not an issue the source was
 -- searched for. collect_from is the start date the host's stored pull requests were collected under
 -- (pull_request_host.collect_from), null when none bounded them: a pull request last active before it is not

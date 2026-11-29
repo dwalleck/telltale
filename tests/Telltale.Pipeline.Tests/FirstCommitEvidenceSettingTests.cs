@@ -29,6 +29,9 @@ public class FirstCommitEvidenceSettingTests
                (SELECT issue_keys_read FROM pull_request_host WHERE host = 'github')
         """;
 
+    /// <summary>What the store holds of Jira's development links: issues whose links were read, links, and whether a read of them is recorded.</summary>
+    private const string StoredOfJirasLinks = "SELECT (SELECT COUNT(*) FROM jira_link_read), (SELECT COUNT(*) FROM jira_pull_request_link), (SELECT COUNT(*) FROM jira_link_source)";
+
     [Test]
     [Arguments("""{"excludedIssueTypeIds":["synthetic-pasted"]}""", "firstCommitEvidence.excludedIssueTypeIds: every entry must be a Jira issue type ID (digits only), and one is not.")]
     [Arguments("""{"excludedIssueTypeIds":["800001",""]}""", "firstCommitEvidence.excludedIssueTypeIds: every entry must be a Jira issue type ID (digits only), and one is not.")]
@@ -231,11 +234,14 @@ public class FirstCommitEvidenceSettingTests
     [Arguments("the list no longer gives the pull request")]
     public async Task A_backfill_with_the_setting_off_leaves_no_key_and_no_commit_also_of_a_pull_request_it_does_not_read_again(string why)
     {
-        // Owner decision D128. Filled with the setting on: the issue's key, two key rows, four commits.
+        // Owner decision D128. Filled with the setting on: the issue's key, two key rows, four commits, and
+        // of Jira's development links the issue's read, one link and what the read came to.
         await using var pipeline = new PipelineHarness();
         var github = AddDefiningCase(pipeline);
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(FirstAttempt));
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
         await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
+        await Assert.That((await pipeline.QueryAsync<(long, long, long)>(StoredOfJirasLinks)).ToArray()).IsEquivalentTo(new[] { (1L, 1L, 1L) });
         await Assert.That(await pipeline.ReadDatabaseBytesAsync()).Contains("FAKE-1").And.Contains(Sha(3));
 
         // The setting is taken out, and the backfill that follows does not write the pull requests again:
@@ -256,6 +262,7 @@ public class FirstCommitEvidenceSettingTests
         // in a table or in the bytes of the file.
         await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request")).IsEquivalentTo(new[] { 2L });
         await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L, 0L, 0L) });
+        await Assert.That((await pipeline.QueryAsync<(long, long, long)>(StoredOfJirasLinks)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L) });
         var bytes = await pipeline.ReadDatabaseBytesAsync();
         await Assert.That(bytes).DoesNotContain("FAKE-");
         await Assert.That(github.Shas.Where(sha => bytes.Contains(sha, StringComparison.OrdinalIgnoreCase))).IsEmpty();

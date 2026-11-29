@@ -7,9 +7,11 @@ namespace Telltale.Core.Evidence;
 /// <summary>
 /// Tells which pull request of a configured repository a web address names: what turns a link Jira gives
 /// (owner decision D121) into the store's identity of a pull request (host, repository and number). A link is
-/// matched by where it points and never by what it is called, and nothing is guessed: an address that is not
-/// of a configured host and repository, in the form that host writes a pull request's address, names none.
-/// The address itself is never kept.
+/// matched by where it points and never by what it is called, and nothing is guessed. An address has one of
+/// three answers: it names a pull request of a configured repository; it points somewhere else (another
+/// server, or a repository that is not configured), which is outside what the tool reads; or it points into
+/// a configured repository in a form that is not a pull request's address, which is not understood and is
+/// taken for neither. The address itself is never kept.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -53,38 +55,48 @@ public sealed class PullRequestAddresses
 
     /// <summary>
     /// The pull request of a configured repository that <paramref name="address"/> names, as the store
-    /// identifies it; null when it names none: another server, a repository that is not configured, or no
-    /// pull request's address at all.
+    /// identifies it; null when the address points outside the configured repositories: to another server,
+    /// or to a repository that is not configured.
     /// </summary>
+    /// <exception cref="FormatException">
+    /// The address is not a web address, or it points into a configured repository and is not a pull
+    /// request's address in the form its host writes one. It says neither which pull request is meant nor
+    /// that the pull request is somewhere else.
+    /// </exception>
     public (string Host, string Repository, long Number)? Resolve(string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) || uri.Query.Length > 0 || uri.Fragment.Length > 0)
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
         {
-            return null;
+            throw new FormatException("A pull request's address is not a web address.");
         }
 
         if (_gitHubServer is not null
             && string.Equals(uri.Host, _gitHubServer, StringComparison.OrdinalIgnoreCase)
-            && Steps(uri.AbsolutePath) is [var owner, var name, "pull", var number]
-            && Number(number) is { } gitHubNumber
+            && Steps(uri.AbsolutePath) is [var owner, var name, .. var within]
             && $"{owner}/{name}".ToLowerInvariant() is var gitHubRepository
             && _gitHubRepositories.Contains(gitHubRepository))
         {
-            return (PullRequestHosts.GitHub, gitHubRepository, gitHubNumber);
+            return within is ["pull", var written] && Number(written) is { } number
+                ? (PullRequestHosts.GitHub, gitHubRepository, number)
+                : throw NotAPullRequest();
         }
 
         if (_adoOrganization is not null
-            && uri.AbsoluteUri.StartsWith(_adoOrganization, StringComparison.OrdinalIgnoreCase)
-            && Steps(uri.AbsoluteUri[_adoOrganization.Length..]) is [var project, "_git", var repository, "pullrequest", var id]
-            && Number(id) is { } adoNumber
+            && uri.GetLeftPart(UriPartial.Path) is var page
+            && page.StartsWith(_adoOrganization, StringComparison.OrdinalIgnoreCase)
+            && Steps(page[_adoOrganization.Length..]) is [var project, "_git", var repository, .. var inside]
             && $"{Uri.UnescapeDataString(project)}/{Uri.UnescapeDataString(repository)}".ToLowerInvariant() is var adoRepository
             && _adoRepositories.Contains(adoRepository))
         {
-            return (PullRequestHosts.Ado, adoRepository, adoNumber);
+            return inside is ["pullrequest", var written] && Number(written) is { } number
+                ? (PullRequestHosts.Ado, adoRepository, number)
+                : throw NotAPullRequest();
         }
 
         return null;
     }
+
+    private static FormatException NotAPullRequest() => new("An address in a configured repository is not a pull request's address.");
 
     /// <summary>The steps of a path, without the empty one a slash at either end leaves.</summary>
     private static string[] Steps(string path) => path.Trim('/').Split('/');

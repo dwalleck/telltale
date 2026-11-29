@@ -49,6 +49,14 @@ public class IssueAttributionRoutesTests
     private const string Routes =
         "SELECT pr_number || ': branch ' || key_in_branch || ', title ' || key_in_title || ', jira link ' || jira_link FROM first_commit_pr ORDER BY pr_number";
 
+    /// <summary>What the store holds of each issue's development links: whether they were read, and whether Jira lists a pull request outside the configured repositories.</summary>
+    private const string LinkReads =
+        "SELECT i.issue_key || ': ' || r.state || ', outside ' || r.outside_scope FROM jira_link_read r JOIN issue i ON i.issue_id = r.issue_id ORDER BY i.issue_id";
+
+    /// <summary>The links the store holds, each as its issue and the pull request it names.</summary>
+    private const string Links =
+        "SELECT i.issue_key || ' -> ' || l.host || ' ' || l.repository || ' ' || l.pr_number FROM jira_pull_request_link l JOIN issue i ON i.issue_id = l.issue_id ORDER BY i.issue_id, l.pr_number";
+
     [Test]
     public async Task A_pull_request_whose_title_alone_holds_the_issues_key_is_the_issues_and_gives_its_first_commit_time()
     {
@@ -165,5 +173,168 @@ public class IssueAttributionRoutesTests
 
         // The type to ask under was taken from the issue's own summary, and only pull requests were asked for.
         await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEquivalentTo(new[] { $"{pipeline.Jira.IdOf("FAKE-1")} {FakeJira.GitHubInstanceType} pullrequest" });
+    }
+
+    [Test]
+    public async Task A_pull_request_that_its_branch_its_title_and_a_link_of_Jiras_all_name_for_one_issue_is_one_pull_request_of_that_issue()
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 1);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).OnBranch("feature/FAKE-1-work").Titled("FAKE-1: add the synthetic thing")
+            .Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Three routes agree. They are one pull request, by host, repository and number: one row, one history asked for once, one issue counted once.
+        await Assert.That((await pipeline.QueryAsync<string>(Routes)).ToArray()).IsEquivalentTo(new[] { "7401: branch 1, title 1, jira link 1" });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 1 " });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
+    [Arguments("feature/FAKE-1-work", null, "FAKE-2", "FAKE-1: 0 conflicting attribution", "FAKE-2: 0 conflicting attribution")]
+    [Arguments(null, "FAKE-2: add the synthetic thing", "FAKE-1", "FAKE-1: 0 conflicting attribution", "FAKE-2: 0 conflicting attribution")]
+    [Arguments(null, null, "FAKE-1,FAKE-2", "FAKE-1: 0 conflicting attribution", "FAKE-2: 0 conflicting attribution")]
+    [Arguments(null, "FAKE-999: add the synthetic thing", "FAKE-1", "FAKE-1: 0 conflicting attribution", "FAKE-2: 0 no match in readable scope")]
+    public async Task A_link_of_Jiras_that_names_another_issue_than_the_branch_the_title_or_another_link_leaves_the_pull_request_with_neither_issue(
+        string? branch, string? title, string linkedFrom, string theFirstIssue, string theSecondIssue)
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        var pullRequest = github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        _ = branch is null ? pullRequest : pullRequest.OnBranch(branch);
+        _ = title is null ? pullRequest : pullRequest.Titled(title);
+        foreach (var issue in linkedFrom.Split(','))
+        {
+            pipeline.Jira.LinkPullRequest(issue, FakeGitHub.PullRequestWebUrl(7401));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The evidence is kept and shown as conflicting, and the pull request is assigned to no issue, also when only one of the keys names a stored issue.
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(linkedFrom.Split(',').Select(issue => $"{issue} -> github {FakeGitHub.Repository} 7401").ToArray());
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { theFirstIssue, theSecondIssue });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_pr")).IsEquivalentTo(new[] { 0L });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 0, 0, "complete") });
+    }
+
+    [Test]
+    public async Task A_branch_or_a_repository_that_Jira_lists_for_an_issue_is_no_link_to_a_pull_request_and_assigns_nothing()
+    {
+        // Jira lists a branch and a repository of the configured repository for the issue, and no pull
+        // request. The repository has a pull request, on a branch and under a title without a key.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 1);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkBranch("FAKE-1", $"https://github.example.invalid/{FakeGitHub.Repository}/tree/fake-linked-branch");
+        pipeline.Jira.LinkRepository("FAKE-1", $"https://github.example.invalid/{FakeGitHub.Repository}");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The issue's links were read and hold no pull request: nothing but the summary was asked for, no link is kept, and no commit is read.
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0" });
+        await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEmpty();
+        await Assert.That(await pipeline.QueryAsync<string>(Links)).IsEmpty();
+        await Assert.That(github.CommitsAskedFor).IsEmpty();
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope" });
+    }
+
+    [Test]
+    [Arguments("https://github.example.invalid/fake-org/fake-unapproved/pull/7401", FakeJira.GitHubInstanceType)]
+    [Arguments("https://github-elsewhere.example.invalid/fake-org/fake-sample/pull/7401", FakeJira.GitHubInstanceType)]
+    [Arguments("https://tool.example.invalid/projects/fake-unapproved/pull-requests/7401", FakeJira.OtherInstanceType)]
+    public async Task A_pull_request_that_Jira_lists_outside_the_configured_repositories_is_not_read_and_its_issue_says_that_it_has_one(string address, string tool)
+    {
+        // Jira lists for the first issue a pull request of another repository, of another server, or of
+        // another tool, with the number of a pull request the configured repository has too.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkPullRequest("FAKE-1", address, tool);
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // That there is one is all that is kept: the first issue is not an issue without any pull request,
+        // and the second, which Jira lists nothing for, is. Both sources were read, so that is not missing data.
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 1", "FAKE-2: read, outside 0" });
+        await Assert.That(await pipeline.QueryAsync<string>(Links)).IsEmpty();
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 outside scope", "FAKE-2: 0 no match in readable scope" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 0, 0, "complete") });
+
+        // Nothing was asked of GitHub but the configured repository's list, its team and the reviews of its
+        // pull request, whose commits were not asked for; and nothing of the address is in the store.
+        await Assert.That(github.Requests.Select(request => request.Path).Distinct().Order(StringComparer.Ordinal).ToArray()).IsEquivalentTo(new[]
+        {
+            "/api/v3/orgs/fake-org/teams/fake-ops/members", $"/api/v3/repos/{FakeGitHub.Repository}/pulls", $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7401/reviews",
+        });
+        await Assert.That(pipeline.Jira.Handler.Requests.Select(request => request.Address).Distinct().Order(StringComparer.Ordinal).ToArray()).IsEquivalentTo(new[] { "https://example.invalid", "https://github.example.invalid" });
+        var bytes = await pipeline.ReadDatabaseBytesAsync();
+        await Assert.That(new[] { "fake-unapproved", "github-elsewhere", "tool.example" }.Where(text => bytes.Contains(text, StringComparison.OrdinalIgnoreCase))).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_pull_request_whose_source_branch_is_gone_is_still_its_issues_by_what_its_own_record_says()
+    {
+        // The first pull request came from a fork that was deleted, its branch with it; the branch's name is
+        // still in the pull request's record. The second is linked from Jira, and its branch is gone the same way.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).OnBranch("feature/FAKE-1-work").FromADeletedFork()
+            .Commit(Sha(1), authored: Local(2026, 1, 6, 10)).Closed(Local(2026, 1, 7, 12));
+        github.AddPullRequest(7402, Accounts.AuthorOne, Local(2026, 1, 6, 12)).FromADeletedFork()
+            .Commit(Sha(2), authored: Local(2026, 1, 6, 10)).Merged(Local(2026, 1, 7, 12));
+        pipeline.Jira.LinkPullRequest("FAKE-2", FakeGitHub.PullRequestWebUrl(7402));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // A pull request is one by host, repository and number: the match is of its record, and nothing asks whether the branch is still there.
+        await Assert.That((await pipeline.QueryAsync<string>(Routes)).ToArray()).IsEquivalentTo(new[] { "7401: branch 1, title 0, jira link 0", "7402: branch 0, title 0, jira link 1" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 2, 2, "complete") });
+        await Assert.That(github.Requests.Select(request => request.Path).Distinct().Order(StringComparer.Ordinal).ToArray()).IsEquivalentTo(new[]
+        {
+            "/api/v3/orgs/fake-org/teams/fake-ops/members",
+            $"/api/v3/repos/{FakeGitHub.Repository}/pulls",
+            FakeGitHub.CommitsPath(7401), $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7401/reviews",
+            FakeGitHub.CommitsPath(7402), $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7402/reviews",
+        });
+    }
+
+    [Test]
+    public async Task Nothing_a_title_or_a_link_holds_besides_the_key_and_the_pull_request_it_names_is_written_anywhere_and_no_key_or_number_is_shown()
+    {
+        // Three issues with brief starts would add nothing here: one issue, named by a title and by a link, and another by a link alone.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Titled("FAKE-1: add the synthetic thing").Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(7402, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).Commit(Sha(2), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
+        pipeline.Jira.LinkPullRequest("FAKE-2", FakeGitHub.PullRequestWebUrl(7402));
+        pipeline.Jira.LinkPullRequest("FAKE-2", "https://github.example.invalid/fake-org/fake-unapproved/pull/88");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var ran = pipeline.Out.ToString().Replace(pipeline.Directory, "", StringComparison.Ordinal);
+        var queried = await HarnessSteps.QueryEveryMetricViewAsync(pipeline);
+
+        // The scan reads what the evidence is in: the store holds the keys and the links, and the report the section.
+        var files = await pipeline.ReadAllFilesAsync();
+        var report = files[Path.Combine("reports", "sprint-41.md")];
+        await Assert.That((await pipeline.QueryAsync<string>(Routes)).ToArray()).IsEquivalentTo(new[] { "7401: branch 0, title 1, jira link 1", "7402: branch 0, title 0, jira link 1" });
+        await Assert.That(files["store.db"]).Contains("FAKE-1");
+        await Assert.That(report).Contains(Heading);
+
+        // What may be stored and never shown: the issues' keys and IDs, the pull requests' numbers, the commits.
+        string[] notShown = ["FAKE-", "7401", "7402", pipeline.Jira.IdOf("FAKE-1"), pipeline.Jira.IdOf("FAKE-2"), .. github.Shas];
+        var shown = new[] { (Where: "the report", Text: report), (Where: "query", Text: queried), (Where: "standard output", Text: ran), (Where: "standard error", Text: pipeline.Error.ToString()) };
+        await Assert.That((from place in shown from text in notShown where place.Text.Contains(text, StringComparison.OrdinalIgnoreCase) select $"'{text}' in {place.Where}").ToList()).IsEmpty();
+
+        // What may not be written anywhere, the store included: a title, a branch name, an address, the people
+        // Jira names with a linked pull request, and anything of a repository that is not configured.
+        string[] forbidden = [.. github.ForbiddenText, .. pipeline.Jira.ForbiddenText, "fake-unapproved", "/pull/"];
+        await Assert.That(forbidden).Contains("FAKE-1: add the synthetic thing").And.Contains(FakeDevelopmentLink.AuthorName).And.Contains(FakeDevelopmentLink.ReviewerName)
+            .And.Contains(FakeGitHub.PullRequestWebUrl(7401)).And.Contains(pipeline.Jira.DevelopmentLinks[0].Title).And.Contains(pipeline.Jira.DevelopmentLinks[0].BranchName);
+        var written = files.Select(file => (Where: file.Key, Text: file.Value)).Concat(shown);
+        await Assert.That((from place in written from text in forbidden where place.Text.Contains(text, StringComparison.OrdinalIgnoreCase) select $"'{text}' in {place.Where}").ToList()).IsEmpty();
     }
 }
