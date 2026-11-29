@@ -5,7 +5,9 @@
 -- store holds of its commit history (pull_request.commits). earliest_commit is the earliest author time of
 -- its commits; null unless the history was read whole and every commit has an author time. selected is 1 for
 -- the issue's first pull request, the one opened first among those opened by the delivery: at most one row
--- of an issue. The row carries no author: nothing here is grouped or counted by person.
+-- of an issue, but for a tie. Of several opened at that same earliest moment every one is selected when all
+-- their histories give the same earliest author time, and none otherwise: a tie is never broken.
+-- The row carries no author: nothing here is grouped or counted by person.
 CREATE TABLE first_commit_pr (
     host                  TEXT NOT NULL,
     repository            TEXT NOT NULL,

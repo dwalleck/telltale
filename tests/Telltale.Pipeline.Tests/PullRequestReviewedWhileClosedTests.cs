@@ -141,6 +141,74 @@ public class PullRequestReviewedWhileClosedTests
     }
 
     [Test]
+    public async Task A_reopened_pull_request_that_a_stopped_read_leaves_out_is_not_said_to_have_its_closing_kept()
+    {
+        // Three stored pull requests, the third stored as closed on the 9th.
+        await using var pipeline = InSprint42();
+        var github = FakeGitHub.For(pipeline);
+        var first = github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 6, 12));
+        var second = github.AddPullRequest(2, Accounts.AuthorTwo, Local(2026, 1, 6, 12));
+        var third = github.AddPullRequest(3, Accounts.AuthorThree, Local(2026, 1, 6, 12)).Closed(Local(2026, 1, 9, 12));
+        await pipeline.RunAllAsync(["sync"]);
+
+        // Before the next sync the first two get a review and the third is reopened. GitHub refuses the issue
+        // events of the third, and its rate limit is used up when the reviews of the second are asked for.
+        first.Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 28, 10));
+        second.Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 28, 11));
+        third.Reopened(Local(2026, 1, 28, 9));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.IssueEventsPath(3), _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal naming fake-author-one"}""", HttpStatusCode.Forbidden));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls/2/reviews", _ => true, _ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"message":"Synthetic rate limit message naming fake-author-one"}""", System.Text.Encoding.UTF8, "application/json") };
+            response.Headers.TryAddWithoutValidation("x-ratelimit-remaining", "0");
+            response.Headers.TryAddWithoutValidation("x-ratelimit-reset", new DateTimeOffset(2026, 1, 29, 20, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return response;
+        });
+        pipeline.Clock.Advance(TimeSpan.FromDays(2));
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // The read stops at the second. The third was not come to and is not written: the store still has
+        // it closed as before, with no closing kept "until this read", and the next sync finds it reopened
+        // again. So nothing is said of its closing: only why the read stopped and what it stored.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || COALESCE(closed, 'open') FROM pull_request ORDER BY pr_number")).ToArray())
+            .IsEquivalentTo(new[] { "1: open", "2: open", "3: 2026-01-09T18:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_past_closure")).ToArray()).IsEquivalentTo(new[] { 0L });
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "GitHub's rate limit is used up: it answered 403 (Forbidden) to GET repos/fake-org/fake-sample/pulls/2/reviews?per_page=100 and takes requests again at 2026-01-29 20:00:00 UTC. Run the command again after that. "
+            + "The reviews of 1 of 3 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+        await Assert.That(github.IssueEventsAskedFor).IsEquivalentTo(new[] { 3 });
+    }
+
+    [Test]
+    public async Task A_reopened_pull_request_stored_without_anything_being_read_of_it_is_said_to_have_its_closing_kept()
+    {
+        // The pull request is stored as closed. Then it is reopened, GitHub refuses its issue events, and the
+        // Ops team's members cannot be read either, so no reviews are asked for: nothing is left to read of
+        // the pull request, and it is stored as the list gives it.
+        await using var pipeline = InSprint42();
+        var github = FakeGitHub.For(pipeline);
+        var pullRequest = github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Closed(Local(2026, 1, 9, 12));
+        await pipeline.RunAllAsync(["sync"]);
+
+        pullRequest.Reopened(Local(2026, 1, 28, 9));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.IssueEventsPath(1), _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal naming fake-author-one"}""", HttpStatusCode.Forbidden));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, "/api/v3/orgs/fake-org/teams/fake-ops/members", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.NotFound));
+        pipeline.Clock.Advance(TimeSpan.FromDays(2));
+
+        await pipeline.RunAsync("sync");
+
+        // It is written, open again, with the closing the collections saw kept until this read: the message is true and is said.
+        await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 1 });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || COALESCE(closed, 'open') FROM pull_request")).ToArray()).IsEquivalentTo(new[] { "1: open" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT closed FROM pull_request_past_closure")).ToArray()).IsEquivalentTo(new[] { "2026-01-09T18:00:00.000Z" });
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).Contains(
+            "GitHub: when a reopened pull request was closed and reopened could not be read (GitHub answered 403 (Forbidden) to GET repos/fake-org/fake-sample/issues/1/events?per_page=100.). "
+            + "Its closing is kept as the collections saw it: closed until this one, and a review made in that time is counted.\n");
+    }
+
+    [Test]
     public async Task An_ordinary_sync_asks_for_no_issue_events()
     {
         // Opened, reviewed, closed, merged, changed between two reads: nothing here was reopened.

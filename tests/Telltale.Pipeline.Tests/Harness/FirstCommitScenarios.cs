@@ -15,13 +15,16 @@ public static class FirstCommitScenarios
     public const int FirstAttempt = 7301;
     public const int Merged = 7302;
 
+    /// <summary>The moment the issue of the defining case is delivered: Friday 9 January 2026 at 15:00, 27 hours after its first entry into a work status.</summary>
+    public static readonly DateTimeOffset DefiningDelivery = Local(2026, 1, 9, 15);
+
     /// <summary>The section's heading in a report.</summary>
     public const string Heading = "## First commit evidence";
 
     /// <summary>The head of the section's second table, of the issues delivered between sprints.</summary>
     public const string BetweenSprintsTableHead =
-        "| Delivered between sprints, in the whole store | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created |\n"
-        + "| --- | ---: | ---: | ---: | ---: | ---: |\n";
+        "| Delivered between sprints, in the whole store | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created | First commit after the delivery | Work observed by a known date |\n"
+        + "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n";
 
     /// <summary>The line under the tables that says what the second table is of.</summary>
     public const string BetweenSprintsExplained =
@@ -63,9 +66,7 @@ public static class FirstCommitScenarios
     /// </summary>
     public static FakeGitHub AddDefiningCase(PipelineHarness pipeline)
     {
-        AddDefiningIssue(pipeline);
-        var github = FakeGitHub.For(pipeline);
-
+        var github = AddDefiningIssue(pipeline);
         github.AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 6, 10)).OnBranch("feature/FAKE-1-first-attempt")
             .Commit(Sha(1), authored: Local(2026, 1, 6, 9, 30), committed: Local(2026, 1, 4, 12))
             .Commit(Sha(2), authored: Local(2026, 1, 6, 9, 45))
@@ -85,7 +86,7 @@ public static class FirstCommitScenarios
     /// </summary>
     public static FakeAdo AddDefiningCaseOnAzureDevOps(PipelineHarness pipeline)
     {
-        AddDefiningIssue(pipeline);
+        AddDefiningIssueWithoutAHost(pipeline);
         var ado = FakeAdo.For(pipeline);
 
         ado.AddPullRequest(FirstAttempt, AdoIdentities.AuthorOne, Local(2026, 1, 6, 10)).OnBranch("feature/FAKE-1-first-attempt")
@@ -99,13 +100,25 @@ public static class FirstCommitScenarios
         return ado;
     }
 
-    /// <summary>
-    /// The issue of the defining case and what its reading needs, whichever host its pull requests are on,
-    /// and no host: sprint 41, Development listed for brief visits (five minutes), the evidence turned on,
-    /// and FAKE-1, created on Tuesday the 6th at 09:00, in Development from Thursday the 8th at noon for
-    /// twenty seconds, and delivered on Friday the 9th at 15:00.
+    /// The issue of the defining case without its pull requests, for a test that gives it its own: sprint 41,
+    /// the evidence turned on, Development listed for brief visits (five minutes), a synthetic GitHub, and
+    /// FAKE-1, created on Tuesday the 6th at 09:00, in Development on Thursday the 8th at noon for twenty
+    /// seconds and delivered on Friday the 9th at 15:00 (<see cref="DefiningDelivery"/>).
     /// </summary>
-    public static void AddDefiningIssue(PipelineHarness pipeline)
+    public static FakeGitHub AddDefiningIssue(PipelineHarness pipeline)
+    {
+        AddDefiningIssueWithoutAHost(pipeline);
+        return FakeGitHub.For(pipeline);
+    }
+
+    /// <summary>
+    /// The issue of the defining case and what its reading needs, with no pull request host: sprint 41,
+    /// Development listed for brief visits (five minutes), the evidence turned on, and FAKE-1, created on
+    /// Tuesday the 6th at 09:00, in Development from Thursday the 8th at noon for twenty seconds, and
+    /// delivered on Friday the 9th at 15:00 (<see cref="DefiningDelivery"/>). A test that reads another
+    /// host than GitHub, or both, adds its hosts itself.
+    /// </summary>
+    public static void AddDefiningIssueWithoutAHost(PipelineHarness pipeline)
     {
         pipeline.Jira.AddSprint41();
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
@@ -113,7 +126,7 @@ public static class FirstCommitScenarios
         pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).Estimated(3).InSprints(41)
             .Moved(Local(2026, 1, 8, 12), Workflow.Development)
             .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
-            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
+            .Moved(DefiningDelivery, Workflow.Done);
     }
 
     /// <summary>

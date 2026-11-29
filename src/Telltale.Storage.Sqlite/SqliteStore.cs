@@ -751,14 +751,14 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO first_commit_issue (issue_id, first_work_entry, attributed_pr_count, opened_by_delivery_pr_count, first_commit, reason, commit_predates_creation, offset_days)
-            VALUES (@issueId, @firstWorkEntry, @attributed, @openedByDelivery, @firstCommit, @reason, @commitPredatesCreation, @offsetDays);
+            INSERT INTO first_commit_issue (issue_id, first_work_entry, attributed_pr_count, opened_by_delivery_pr_count, first_commit, reason, commit_predates_creation, commit_after_delivery, work_observed_by, offset_days)
+            VALUES (@issueId, @firstWorkEntry, @attributed, @openedByDelivery, @firstCommit, @reason, @commitPredatesCreation, @commitAfterDelivery, @workObservedBy, @offsetDays);
             """,
-            ["@issueId", "@firstWorkEntry", "@attributed", "@openedByDelivery", "@firstCommit", "@reason", "@commitPredatesCreation", "@offsetDays"],
+            ["@issueId", "@firstWorkEntry", "@attributed", "@openedByDelivery", "@firstCommit", "@reason", "@commitPredatesCreation", "@commitAfterDelivery", "@workObservedBy", "@offsetDays"],
             derived.FirstCommitIssues.Select(issue => new object?[]
             {
                 issue.IssueId, StoredTime.ToStored(issue.FirstWorkEntry), (long)issue.AttributedPullRequests, (long)issue.OpenedByDelivery, StoredTime.ToStored(issue.FirstCommit),
-                issue.Reason, issue.CommitPredatesCreation ? 1L : 0L, issue.OffsetDays,
+                issue.Reason, issue.CommitPredatesCreation ? 1L : 0L, issue.CommitAfterDelivery ? 1L : 0L, StoredTime.ToStored(issue.WorkObservedBy), issue.OffsetDays,
             }),
             cancellationToken);
 

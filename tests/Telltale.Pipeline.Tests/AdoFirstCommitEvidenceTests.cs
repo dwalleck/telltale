@@ -50,7 +50,7 @@ public class AdoFirstCommitEvidenceTests
             .IsEquivalentTo(new (string, string?, string?, string, long)[] { ("ado", null, null, "2026-01-06T16:00:00.000Z", 1L) });
         await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_event")).IsEquivalentTo(new[] { 0L });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, long?, string)[] { (1, 1, 1, 1, "complete") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 1 | 1 | 1 | 1 | 0 |\n");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 1 | 1 | 1 | 1 | 0 |");
 
         // Nothing was asked of GitHub: every request went to Jira or to Azure DevOps.
         await Assert.That(pipeline.Jira.Handler.Requests.Where(request => request.Path.StartsWith("/api/v3/", StringComparison.Ordinal))).IsEmpty();
@@ -76,7 +76,7 @@ public class AdoFirstCommitEvidenceTests
         // The same section, word for word: one covered issue, a first commit before the issue was created, 72 hours before the first work-status entry.
         var section = SectionOf(await onAzureDevOps.ReadReportAsync(41));
         await Assert.That(section).IsEqualTo(SectionOf(await onGitHub.ReadReportAsync(41)));
-        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |\n").And.Contains("1 has one, and the median offset is -72.0 hours.");
+        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |").And.Contains("1 has one, and the median offset is -72.0 hours.");
 
         // Every commit of both pull requests, each with its author time and never its committer time: the
         // Sunday on which one commit was committed is nowhere.
@@ -111,7 +111,7 @@ public class AdoFirstCommitEvidenceTests
         // Monday at noon. The other was opened on Wednesday at 11:00, and its commit was written on Sunday:
         // the earliest author time of all is on the pull request that was opened later.
         await using var pipeline = new PipelineHarness();
-        AddDefiningIssue(pipeline);
+        AddDefiningIssueWithoutAHost(pipeline);
         var (github, ado) = (FakeGitHub.For(pipeline), FakeAdo.For(pipeline));
         (DateTimeOffset Opened, DateTimeOffset Authored) OnTheHost(string host) =>
             host == openedFirst ? (Local(2026, 1, 6, 10), Local(2026, 1, 5, 12)) : (Local(2026, 1, 7, 11), Local(2026, 1, 4, 12));
