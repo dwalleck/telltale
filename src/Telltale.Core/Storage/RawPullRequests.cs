@@ -95,7 +95,12 @@ public static class PullRequestCommitStates
 /// <param name="IssueKey">The key as Jira spells it, in upper case (<c>PAY-12</c>).</param>
 public sealed record RawPullRequestIssueKey(string Host, string Repository, long Number, string Route, string IssueKey);
 
-/// <summary>The values of <see cref="RawPullRequestIssueKey.Route"/>: where a host's collector found an issue key. A route is added by its value here.</summary>
+/// <summary>
+/// The routes by which an issue is named for a pull request. <see cref="Branch"/> and <see cref="Title"/> are
+/// the values of <see cref="RawPullRequestIssueKey.Route"/>: where a host's collector found an issue key.
+/// <see cref="JiraLink"/> is the route of a <see cref="RawPullRequestLink"/>, which has a table of its own.
+/// A route is added by its value here.
+/// </summary>
 public static class IssueKeyRoutes
 {
     /// <summary>The pull request's source branch name.</summary>
@@ -103,6 +108,9 @@ public static class IssueKeyRoutes
 
     /// <summary>The pull request's title.</summary>
     public const string Title = "title";
+
+    /// <summary>A link to the pull request among an issue's development links in Jira: it stands for that issue's key.</summary>
+    public const string JiraLink = "jira link";
 }
 
 /// <summary>

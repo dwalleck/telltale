@@ -142,4 +142,28 @@ public class IssueAttributionRoutesTests
         await Assert.That(github.CommitsAskedFor).IsEmpty();
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope" });
     }
+
+    [Test]
+    public async Task A_pull_request_that_only_the_issues_development_links_in_Jira_name_is_the_issues_and_gives_its_first_commit_time()
+    {
+        // Neither the branch nor the title holds a key. Jira lists the pull request for the first issue.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The link is kept as the issue and the pull request it names, and the pull request's commits are asked for (owner decision D122).
+        await Assert.That(await pipeline.QueryAsync<string>(Keys)).IsEmpty();
+        await Assert.That((await pipeline.QueryAsync<(string, string, string, long)>("SELECT i.issue_key, l.host, l.repository, l.pr_number FROM jira_pull_request_link l JOIN issue i ON i.issue_id = l.issue_id")).ToArray())
+            .IsEquivalentTo(new[] { ("FAKE-1", "github", FakeGitHub.Repository, 7401L) });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 1 ", "FAKE-2: 0 no match in readable scope" });
+        await Assert.That((await pipeline.QueryAsync<string>(Routes)).ToArray()).IsEquivalentTo(new[] { "7401: branch 0, title 0, jira link 1" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
+
+        // The type to ask under was taken from the issue's own summary, and only pull requests were asked for.
+        await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEquivalentTo(new[] { $"{pipeline.Jira.IdOf("FAKE-1")} {FakeJira.GitHubInstanceType} pullrequest" });
+    }
 }

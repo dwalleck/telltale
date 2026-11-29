@@ -157,6 +157,9 @@ public sealed class SqliteStore : ITelltaleStore
                 """
                 DELETE FROM pull_request_issue_key;
                 DELETE FROM pull_request_commit;
+                DELETE FROM jira_pull_request_link;
+                DELETE FROM jira_link_read;
+                DELETE FROM jira_link_source;
                 UPDATE pull_request SET commits = 'not read' WHERE commits <> 'not read';
                 UPDATE pull_request_host SET issue_keys_read = 0 WHERE issue_keys_read <> 0;
                 """,
@@ -242,6 +245,22 @@ public sealed class SqliteStore : ITelltaleStore
             ["@statusId", "@name", "@category"],
             rows.Statuses.Select(status => new object?[] { status.StatusId, status.Name, status.Category }),
             cancellationToken);
+
+        // What Jira's development links gave is of the issues the store holds. The links of an issue that is
+        // gone (deleted, out of scope, or not fetched again by a backfill) go with it. After a backfill
+        // every issue is to be asked about again, as a backfill asks for everything: the links read before
+        // stay until then, and their rows no longer say that they are current.
+        await connection.ExecuteAsync(Command(
+            cancellationToken,
+            """
+            DELETE FROM jira_pull_request_link WHERE issue_id NOT IN (SELECT issue_id FROM issue);
+            DELETE FROM jira_link_read WHERE issue_id NOT IN (SELECT issue_id FROM issue);
+            """,
+            transaction: transaction));
+        if (replaceAll)
+        {
+            await connection.ExecuteAsync(Command(cancellationToken, "UPDATE jira_link_read SET issue_updated = NULL WHERE issue_updated IS NOT NULL;", transaction: transaction));
+        }
 
         // Set, not raised: a batch that reaches less far (a backfill starting over) leaves a watermark that
         // makes the next sync fetch more, which is always safe.
@@ -449,6 +468,61 @@ public sealed class SqliteStore : ITelltaleStore
         await transaction.CommitAsync(cancellationToken);
     }
 
+    public async Task WriteDevelopmentLinksAsync(DevelopmentLinkBatch batch, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenAsync(_connectionString, cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        // The stored links were matched against another scope than the batch's (PullRequestAddresses.Scope):
+        // none of them says anything under this one, so they all go, in the batch's transaction.
+        if (batch.ReplacesScope)
+        {
+            await connection.ExecuteAsync(Command(cancellationToken, "DELETE FROM jira_pull_request_link; DELETE FROM jira_link_read;", transaction: transaction));
+        }
+
+        // An issue's links are what Jira lists for it now: what the store held of an issue of the batch goes,
+        // and what the batch gives comes in its place. An issue whose read failed is left with none.
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            "DELETE FROM jira_pull_request_link WHERE issue_id = @issueId;",
+            ["@issueId"],
+            batch.Issues.Select(issue => new object?[] { issue.IssueId }),
+            cancellationToken);
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO jira_link_read (issue_id, state, issue_updated, outside_scope) VALUES (@issueId, @state, @issueUpdated, @outsideScope)
+            ON CONFLICT (issue_id) DO UPDATE SET state = excluded.state, issue_updated = excluded.issue_updated, outside_scope = excluded.outside_scope;
+            """,
+            ["@issueId", "@state", "@issueUpdated", "@outsideScope"],
+            batch.Issues.Select(issue => new object?[] { issue.IssueId, issue.State, StoredTime.ToStored(issue.IssueUpdated), issue.PullRequestOutsideScope ? 1L : 0L }),
+            cancellationToken);
+
+        // Jira can list one pull request twice for an issue, under two connected tools: it is one link.
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO jira_pull_request_link (issue_id, host, repository, pr_number) VALUES (@issueId, @host, @repository, @number)
+            ON CONFLICT (issue_id, host, repository, pr_number) DO NOTHING;
+            """,
+            ["@issueId", "@host", "@repository", "@number"],
+            batch.PullRequestLinks.Select(link => new object?[] { link.IssueId, link.Host, link.Repository, link.Number }),
+            cancellationToken);
+
+        await connection.ExecuteAsync(Command(
+            cancellationToken,
+            "DELETE FROM jira_link_source; INSERT INTO jira_link_source (state, scope) VALUES (@State, @Scope);",
+            new { batch.Source.State, batch.Source.Scope },
+            transaction));
+
+        await RecordDigestAsync(connection, transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<string?> ReadSaltFingerprintAsync(CancellationToken cancellationToken = default)
     {
         await using var connection = await OpenAsync(_connectionString, cancellationToken);
@@ -535,6 +609,9 @@ public sealed class SqliteStore : ITelltaleStore
         var pullRequestHosts = await ReadPullRequestHostsAsync(connection, transaction, cancellationToken);
         var pullRequestIssueKeys = await connection.QueryAsync<PullRequestIssueKeyRow>(Command(cancellationToken, "SELECT * FROM pull_request_issue_key ORDER BY host, repository, pr_number, route, issue_key;", transaction: transaction));
         var pullRequestCommits = await connection.QueryAsync<PullRequestCommitRow>(Command(cancellationToken, "SELECT * FROM pull_request_commit ORDER BY host, repository, pr_number, sha;", transaction: transaction));
+        var issueLinkReads = await connection.QueryAsync<IssueLinkReadRow>(Command(cancellationToken, "SELECT * FROM jira_link_read ORDER BY issue_id;", transaction: transaction));
+        var pullRequestLinks = await connection.QueryAsync<PullRequestLinkRow>(Command(cancellationToken, "SELECT * FROM jira_pull_request_link ORDER BY issue_id, host, repository, pr_number;", transaction: transaction));
+        var developmentLinkSource = await connection.QuerySingleOrDefaultAsync<DevelopmentLinkSourceRow>(Command(cancellationToken, "SELECT * FROM jira_link_source;", transaction: transaction));
 
         return new RawData(
             [.. issues.Select(row => new RawIssue
@@ -585,6 +662,9 @@ public sealed class SqliteStore : ITelltaleStore
             PullRequestHosts = pullRequestHosts,
             PullRequestIssueKeys = [.. pullRequestIssueKeys.Select(row => new RawPullRequestIssueKey(row.Host, row.Repository, row.PrNumber, row.Route, row.IssueKey))],
             PullRequestCommits = [.. pullRequestCommits.Select(row => new RawPullRequestCommit(row.Host, row.Repository, row.PrNumber, row.Sha, StoredTime.FromStoredOrNull(row.Authored)))],
+            IssueLinkReads = [.. issueLinkReads.Select(row => new RawIssueLinkRead(row.IssueId, row.State, StoredTime.FromStoredOrNull(row.IssueUpdated), row.OutsideScope != 0))],
+            PullRequestLinks = [.. pullRequestLinks.Select(row => new RawPullRequestLink(row.IssueId, row.Host, row.Repository, row.PrNumber))],
+            DevelopmentLinkSource = developmentLinkSource is null ? null : new RawDevelopmentLinkSource(developmentLinkSource.State, developmentLinkSource.Scope),
         };
     }
 
@@ -1213,6 +1293,28 @@ public sealed class SqliteStore : ITelltaleStore
         public long PrNumber { get; init; }
         public string Sha { get; init; } = "";
         public string? Authored { get; init; }
+    }
+
+    private sealed class IssueLinkReadRow
+    {
+        public string IssueId { get; init; } = "";
+        public string State { get; init; } = "";
+        public string? IssueUpdated { get; init; }
+        public long OutsideScope { get; init; }
+    }
+
+    private sealed class PullRequestLinkRow
+    {
+        public string IssueId { get; init; } = "";
+        public string Host { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public long PrNumber { get; init; }
+    }
+
+    private sealed class DevelopmentLinkSourceRow
+    {
+        public string State { get; init; } = "";
+        public string Scope { get; init; } = "";
     }
 
     private sealed class PullRequestEventRow

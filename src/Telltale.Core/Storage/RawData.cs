@@ -101,6 +101,15 @@ public sealed record RawData(
 
     /// <summary>The commits of the pull requests whose commit history was read. Empty while the first-commit evidence was never on.</summary>
     public IReadOnlyList<RawPullRequestCommit> PullRequestCommits { get; init; } = [];
+
+    /// <summary>What the last read of each issue's development links in Jira came to. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawIssueLinkRead> IssueLinkReads { get; init; } = [];
+
+    /// <summary>The pull requests of configured repositories that Jira lists among issues' development links.</summary>
+    public IReadOnlyList<RawPullRequestLink> PullRequestLinks { get; init; } = [];
+
+    /// <summary>What the last read of Jira's development links came to; null while they were never read.</summary>
+    public RawDevelopmentLinkSource? DevelopmentLinkSource { get; init; }
 }
 
 /// <summary>
@@ -135,8 +144,9 @@ public sealed record RawBatch(RawData Rows, Watermark Reached, string SaltFinger
     /// Destructive: the batch is a backfill's and was fetched with the first-commit evidence turned off, so
     /// nothing of that evidence may be left in the store (owner decision D128). With the issues, which the
     /// batch replaces without their keys, go the issue keys found for pull requests and the commits of every
-    /// pull request, of every host; each pull request is then one whose commits were not read, and no host
-    /// one whose branch names were looked at. The pull requests themselves stay, as after any backfill.
+    /// pull request, of every host, and everything read of Jira's development links; each pull request is
+    /// then one whose commits were not read, and no host one whose branch names were looked at. The pull
+    /// requests themselves stay, as after any backfill.
     /// A pull request host's own batch cannot do this: it writes only the pull requests the host lists, and
     /// a host that is no longer configured writes none.
     /// </summary>
