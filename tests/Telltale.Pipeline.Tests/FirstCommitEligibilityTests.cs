@@ -38,8 +38,12 @@ public class FirstCommitEligibilityTests
     private const string TheIssue =
         "SELECT first_commit, reason, commit_predates_creation, commit_after_delivery, work_observed_by, offset_days * 24 FROM first_commit_issue";
 
-    /// <summary>The table of the section: its head and its rows.</summary>
-    private static string TableOf(string section) => section[section.IndexOf("| Delivered", StringComparison.Ordinal)..section.IndexOf("\n\n- ", StringComparison.Ordinal)];
+    /// <summary>The section's first table, of the issues delivered in the sprint: its head and its rows.</summary>
+    private static string TableOf(string section)
+    {
+        var start = section.IndexOf("| Delivered in this sprint", StringComparison.Ordinal);
+        return section[start..section.IndexOf("\n\n", start, StringComparison.Ordinal)];
+    }
 
     /// <summary>
     /// Every figure in hours the section prints, as it prints it: empty when it gives no offset. It reads the
@@ -400,6 +404,41 @@ public class FirstCommitEligibilityTests
     }
 
     [Test]
+    public async Task An_issue_whose_first_commit_is_after_its_delivery_is_in_no_pair_and_on_no_side_of_the_entry_beside_an_issue_that_is()
+    {
+        // Two issues whose cycle starts with a brief visit on Thursday at noon, both delivered on Friday at
+        // 15:00. FAKE-1's one commit claims to be written a second after the delivery. FAKE-2's was written
+        // on Wednesday at noon, 24 hours before its first entry into a work status.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningIssue(pipeline);
+        AddFirstAttempt(github).Commit(Sha(1), authored: DefiningDelivery.AddSeconds(1));
+        AddIssueWithABriefStart(pipeline, "FAKE-2", firstWorkEntry: Local(2026, 1, 8, 12), delivered: DefiningDelivery);
+        AddPullRequestWithOneCommit(github, 7303, "FAKE-2", opened: Local(2026, 1, 7, 13), authored: Local(2026, 1, 7, 12));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Both have a first commit time and a first entry into a work status. One has an offset: the pair
+        // count, the median and the three counts by the side of the entry are of FAKE-2 alone, and the
+        // three add up to the pairs.
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, double?, long?, long?, long?)>(
+            """
+            SELECT issue_count, first_commit_issue_count, commit_after_delivery_issue_count, pair_count, median_offset_hours,
+                   commit_before_entry_count, commit_at_entry_count, commit_after_entry_count
+            FROM first_commit_evidence_per_sprint
+            WHERE sprint_id = '41' AND population = 'brief start'
+            """)).ToArray()).IsEquivalentTo(new (long, long?, long?, long?, double?, long?, long?, long?)[] { (2, 2, 1, 1, -24d, 1, 0, 0) });
+
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(TableOf(section)).IsEqualTo(
+            TableHead
+            + "| All issues | 2 | 2 | 2 | 2 | 0 | 1 | 0 |\n"
+            + "| Cycle starts with a brief visit | 2 | 2 | 2 | 2 | 0 | 1 | 0 |");
+        await Assert.That(section).Contains(
+            "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. "
+            + "First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. ");
+    }
+
+    [Test]
     public async Task A_first_commit_time_at_the_very_moment_of_the_delivery_is_not_after_it_and_is_paired()
     {
         await using var pipeline = new PipelineHarness();
@@ -466,9 +505,11 @@ public class FirstCommitEligibilityTests
             "SELECT population, coverage, issue_count, commit_after_delivery_issue_count, work_observed_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position")).ToArray())
             .IsEquivalentTo(new (string, string, long, long?, long?)[] { ("delivered", "partial", 0, 0, 0), ("brief start", "partial", 0, 0, 0) });
 
-        // The two columns of this ticket are the last two of each row of the report's table.
-        var rows = TableOf(SectionOf(await pipeline.ReadReportAsync(41))).Split('\n')[2..];
-        await Assert.That(rows.Select(row => row[..row.IndexOf(" |", 2, StringComparison.Ordinal)] + " ..." + row[^10..])).IsEquivalentTo(new[] { "| All issues ... | 0 | 0 |", "| Cycle starts with a brief visit ... | 0 | 0 |" });
+        // With every other count of the row (ticket 07 built the rule for those), the row reads 0 throughout.
+        await Assert.That(TableOf(SectionOf(await pipeline.ReadReportAsync(41)))).IsEqualTo(
+            TableHead
+            + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |");
     }
 
     [Test]

@@ -30,9 +30,12 @@ public class FirstCommitCoverageTests
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
     {
-        // GitHub refuses its list of pull requests, so the store holds none. The issue is delivered all the same.
+        // GitHub refuses its list of pull requests, so the store holds none. The issue is delivered all the
+        // same, and so is a second one, in the half hour between sprint 41 and sprint 42.
         await using var pipeline = new PipelineHarness();
         AddDefiningCase(pipeline);
+        pipeline.Jira.AddSprint42();
+        AddIssueDeliveredBetweenSprints(pipeline, "FAKE-2");
         pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
 
         var exit = await pipeline.RunAsync("run", "--sprint", "41");
@@ -47,13 +50,23 @@ public class FirstCommitCoverageTests
             ("delivered", "partial", 1, null, null, null, null, null, null),
             ("brief start", "partial", 1, null, null, null, null, null, null),
         });
+        // Both tables, both offset lines and both lines on what the tables rest on, in their order. A row
+        // with no issue in it would show zeros and have no such line (owner decision D131): that is in
+        // FirstCommitByDeliverySprintTests.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "\n"
-            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have both a first commit time and a first entry into a work status, so no offset is given. "
-            + "The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.\n"
-            + NotEverythingIsInTheStore);
+            + BetweenSprintsTableHead
+            + "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "\n"
+            + BetweenSprintsExplained
+            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: it is not known how many have one, so no median is given.\n"
+            + NotEverythingIsInTheStore
+            + BetweenSprintsRestOnTheSameReads
+            + "- An issue's pull requests are");
     }
 
     [Test]
@@ -80,7 +93,7 @@ public class FirstCommitCoverageTests
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known | not known | not known |\n");
-        await Assert.That(section).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -26.0 hours.");
+        await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.");
         await Assert.That(section).Contains(NotEverythingIsInTheStore);
     }
 }

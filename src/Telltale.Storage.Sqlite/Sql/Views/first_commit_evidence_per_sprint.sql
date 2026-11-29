@@ -24,19 +24,33 @@
 -- and every commit in it has an author time) that is not after the delivery: work on such an issue existed by
 -- a known moment, which is not its first commit time.
 --
--- pair_count and median_offset_hours are given for 'brief start' and are null for every other population
--- (owner decision D125). pair_count is the number of issues that have both a first commit time that is not
--- after the delivery and a first entry into a work status, and median_offset_hours the median of first commit
--- time minus that entry, in elapsed hours: negative when the commit is the earlier. The entry is the one Jira recorded, also for an issue
--- whose cycle time the treatment leaves out. The median is duration_figures', picked as every median is.
+-- pair_count, median_offset_hours and the three counts after it are given for 'brief start' and are null for
+-- every other population (owner decision D125). pair_count is the number of issues that have an offset
+-- (first_commit_issue.offset_days): a first commit time set against a first entry into a work status. An issue
+-- without either time has none, and neither is ever filled in from the other. An issue whose first commit
+-- time is after its delivery has none either: that time is kept and compared with nothing, so the issue is in
+-- no pair and in none of the three counts after it. median_offset_hours is the
+-- median of first commit time minus that entry, in elapsed hours: negative when the commit is the earlier.
+-- The entry is the one Jira recorded, also for an issue whose cycle time the treatment leaves out. The median
+-- is duration_figures', picked as every median is.
+--
+-- commit_before_entry_count, commit_at_entry_count and commit_after_entry_count split the pairs by the side
+-- of the entry the first commit time lies on: before it, at the very same moment, after it. Every pair is in
+-- exactly one of them, so where all three are numbers they add up to pair_count: under 'complete', and in a
+-- row with no issue. Under 'partial' a side with no pair in the store is null, as every count of nothing is
+-- there, while pair_count is the number of pairs the store holds: a row with one pair before the entry has
+-- pair_count 1 and the counts 1, null and null. They are taken from the offset as derive computed it from the
+-- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
+-- commit before it, though a report prints the offset as 0.0.
 --
 -- coverage says what the counts rest on: 'complete' when every source of the evidence (first_commit_source)
 -- was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
 -- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
 -- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
--- null where the store holds nothing: what a source that was not read would add is not known, and is not zero.
--- A row with no issue in it rests on no source (owner decision D131): commit_after_delivery_issue_count and
--- work_observed_issue_count are 0 in such a row, under either coverage.
+-- null where the row has issues and the store holds nothing for the count: what a source that was not read
+-- would add is not known, and is not zero. A row with no issue in it has 0 in every count, also under
+-- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
+-- the two a row is, once, for every count column: a column written with v.complete follows the rule.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
@@ -59,7 +73,7 @@ population AS (
 ),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by
+           e.commit_after_delivery, e.work_observed_by, e.offset_days
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
@@ -73,7 +87,10 @@ counted AS (
            SUM(m.first_commit IS NOT NULL)        AS first_commit_issue_count,
            SUM(m.commit_predates_creation)        AS commit_predates_creation_issue_count,
            SUM(m.commit_after_delivery)           AS commit_after_delivery_issue_count,
-           SUM(m.work_observed_by IS NOT NULL)    AS work_observed_issue_count
+           SUM(m.work_observed_by IS NOT NULL)    AS work_observed_issue_count,
+           SUM(m.offset_days < 0)                 AS commit_before_entry_count,
+           SUM(m.offset_days = 0)                 AS commit_at_entry_count,
+           SUM(m.offset_days > 0)                 AS commit_after_entry_count
     FROM member m
     GROUP BY m.population, m.sprint_id
 ),
@@ -83,23 +100,35 @@ covered AS (
     FROM counted_in w
     LEFT JOIN first_commit_source s ON 1 = 1
     GROUP BY w.sprint_id
+),
+resting AS (
+    SELECT w.sprint_id,
+           p.population,
+           d.complete AS read_whole,
+           (d.complete = 1 OR NOT EXISTS (SELECT 1 FROM counted c WHERE c.sprint_id IS w.sprint_id AND c.population = p.population)) AS complete
+    FROM counted_in w
+    CROSS JOIN population p
+    JOIN covered d ON d.sprint_id IS w.sprint_id
 )
 SELECT w.sprint_id,
        p.population,
        p.position AS population_position,
-       CASE WHEN v.complete = 1 THEN 'complete' ELSE 'partial' END AS coverage,
+       CASE WHEN v.read_whole = 1 THEN 'complete' ELSE 'partial' END AS coverage,
        COALESCE(c.issue_count, 0) AS issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.attributed_issue_count, 0) ELSE NULLIF(COALESCE(c.attributed_issue_count, 0), 0) END AS attributed_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.opened_by_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.opened_by_delivery_issue_count, 0), 0) END AS opened_by_delivery_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.first_commit_issue_count, 0) ELSE NULLIF(COALESCE(c.first_commit_issue_count, 0), 0) END AS first_commit_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.commit_predates_creation_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_predates_creation_issue_count, 0), 0) END AS commit_predates_creation_issue_count,
-       CASE WHEN v.complete = 1 OR COALESCE(c.issue_count, 0) = 0 THEN COALESCE(c.commit_after_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_after_delivery_issue_count, 0), 0) END AS commit_after_delivery_issue_count,
-       CASE WHEN v.complete = 1 OR COALESCE(c.issue_count, 0) = 0 THEN COALESCE(c.work_observed_issue_count, 0) ELSE NULLIF(COALESCE(c.work_observed_issue_count, 0), 0) END AS work_observed_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.commit_after_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_after_delivery_issue_count, 0), 0) END AS commit_after_delivery_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.work_observed_issue_count, 0) ELSE NULLIF(COALESCE(c.work_observed_issue_count, 0), 0) END AS work_observed_issue_count,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(f.sample_count, 0) ELSE f.sample_count END AS pair_count,
-       f.median_days * 24 AS median_offset_hours
+       f.median_days * 24 AS median_offset_hours,
+       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_before_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_before_entry_count, 0), 0) END AS commit_before_entry_count,
+       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_at_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_at_entry_count, 0), 0) END AS commit_at_entry_count,
+       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count
 FROM counted_in w
 CROSS JOIN population p
-JOIN covered v ON v.sprint_id IS w.sprint_id
+JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population
 LEFT JOIN counted c ON c.sprint_id IS w.sprint_id AND c.population = p.population
 LEFT JOIN duration_figures f ON p.population = 'brief start' AND f.scope = 'sprint' AND f.measure = 'first commit offset' AND f.sprint_id IS w.sprint_id
 WHERE (SELECT first_commit_evidence FROM run) <> 'off';

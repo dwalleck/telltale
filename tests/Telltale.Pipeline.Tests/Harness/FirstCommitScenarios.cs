@@ -21,6 +21,24 @@ public static class FirstCommitScenarios
     /// <summary>The section's heading in a report.</summary>
     public const string Heading = "## First commit evidence";
 
+    /// <summary>The head of the section's second table, of the issues delivered between sprints.</summary>
+    public const string BetweenSprintsTableHead =
+        "| Delivered between sprints, in the whole store | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created | First commit after the delivery | Work observed by a known date |\n"
+        + "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n";
+
+    /// <summary>The line under the tables that says what the second table is of.</summary>
+    public const string BetweenSprintsExplained =
+        "- The second table is of the issues delivered between sprint windows, in the whole store: they are in no sprint's rows, and the table is the same in every sprint's report.\n";
+
+    /// <summary>The line on the second table when the sprint's own rows are read in part too, and the line on those has said why.</summary>
+    public const string BetweenSprintsRestOnTheSameReads =
+        "- The second table rests on the same reads as this sprint's rows, and on a host's start date (collectFrom) wherever one is set, whenever the issue was delivered: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n";
+
+    /// <summary>What the sprint's offset line ends with: what the offset is, and that a missing time is never filled in.</summary>
+    public const string OffsetExplained =
+        "The offset is the first commit time minus the first entry into a work status, in elapsed hours: a negative offset means the commit is the earlier of the two. "
+        + "An issue has an offset only when both times are there to compare: a missing one is never filled in from the other.\n";
+
     /// <summary>
     /// Turns the evidence on (<c>firstCommitEvidence</c>, owner decision D117) with no issue type left out,
     /// or with the types given.
@@ -79,6 +97,44 @@ public static class FirstCommitScenarios
             .Moved(DefiningDelivery, Workflow.Done);
         return github;
     }
+
+    /// <summary>
+    /// An issue whose cycle starts with a brief visit, as the defining case's does: created on Tuesday 6
+    /// January 2026 at 09:00, in Development for twenty seconds from <paramref name="firstWorkEntry"/>, then
+    /// in Review until it is delivered at <paramref name="delivered"/>. Its Sprint field lists sprint 41;
+    /// which sprint it is delivered in is a matter of the delivery moment alone. Development has to be listed
+    /// for brief visits, as <see cref="AddDefiningCase"/> lists it.
+    /// </summary>
+    public static FakeIssue AddIssueWithABriefStart(PipelineHarness pipeline, string key, DateTimeOffset firstWorkEntry, DateTimeOffset delivered) =>
+        pipeline.Jira.AddIssue(key, Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(firstWorkEntry, Workflow.Development)
+            .Moved(firstWorkEntry.AddSeconds(20), Workflow.Review)
+            .Moved(delivered, Workflow.Done);
+
+    /// <summary>
+    /// An issue delivered between sprints, whose cycle starts with a brief visit: it enters Development on
+    /// Friday 16 January 2026 at noon and is done on Monday the 19th at 10:15, after sprint 41 was completed
+    /// (10:00) and before sprint 42 started (10:30). Both sprints have to be there as
+    /// <see cref="FakeJira.AddSprint41"/> and <see cref="FakeJira.AddSprint42"/> give them, and Development
+    /// listed for brief visits. Its delivery is in no sprint's window, so it is in no sprint's rows.
+    /// </summary>
+    public static FakeIssue AddIssueDeliveredBetweenSprints(PipelineHarness pipeline, string key) =>
+        AddIssueWithABriefStart(pipeline, key, firstWorkEntry: Local(2026, 1, 16, 12), delivered: Local(2026, 1, 19, 10, 15));
+
+    /// <summary>
+    /// An issue of the type <see cref="FakeIssueType.Spike"/>, which a test leaves out of the evidence by
+    /// turning the setting on with that type's ID (<see cref="TurnOn"/>). But for its type it is an issue
+    /// whose cycle starts with a brief visit (<see cref="AddIssueWithABriefStart"/>).
+    /// </summary>
+    public static FakeIssue AddIssueOfAnExcludedType(PipelineHarness pipeline, string key, DateTimeOffset firstWorkEntry, DateTimeOffset delivered) =>
+        AddIssueWithABriefStart(pipeline, key, firstWorkEntry, delivered).OfType(FakeIssueType.Spike);
+
+    /// <summary>
+    /// A pull request with one commit, opened from a branch that holds <paramref name="key"/> and no other
+    /// key: it is the issue's, and the commit's author time is the earliest of its history.
+    /// </summary>
+    public static FakePullRequest AddPullRequestWithOneCommit(FakeGitHub github, int number, string key, DateTimeOffset opened, DateTimeOffset authored) =>
+        github.AddPullRequest(number, Accounts.AuthorOne, opened).OnBranch($"feature/{key}-work").Commit(Sha(number), authored);
 
     /// <summary>The report's first-commit section, from its heading to the line before the method note; empty when the report has none.</summary>
     public static string SectionOf(string report)
