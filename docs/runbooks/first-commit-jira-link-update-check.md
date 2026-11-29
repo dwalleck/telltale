@@ -7,7 +7,7 @@ This runbook finds out, on the work machine, against the real Jira. It is about 
 **Rules for this run**
 
 - Results stay on the work machine. What comes back to the repository is the answer table at the end: yes, no, a number of minutes. No issue keys, project keys, repository names, people or dates.
-- Part 1 only reads. Part 2 has you open and close one draft pull request by hand; the tool writes nothing.
+- Part 1 only reads. Part 2 has you open and close one draft pull request by hand, and part 3 push one commit to a throwaway branch; the tool writes nothing.
 - `<site>` is the Jira site's address and `<KEY>` an issue key. Read both from your own notes; write neither down here.
 
 ## What "moved" means
@@ -47,6 +47,18 @@ Use an issue you may change freely and a repository that is connected to Jira. D
 
 If the repository is on Azure DevOps, or both hosts are connected, repeat steps 1 to 7 there: the two integrations need not behave alike.
 
+## 3. The same question for a commit
+
+Jira also lists commits on an issue, and the tool reads those by the same rule: again when the issue's `updated` time has moved, and at every `backfill`. Whether a commit that names an issue moves that time is not documented either.
+
+1. Read the issue's `updated` and note it. Wait two minutes.
+2. On the throwaway branch of part 2, or a new one, push one commit whose message holds the issue's key. Open no pull request for it.
+3. Reload the issue until its development panel shows the commit. Note how many minutes that took.
+4. Read `updated` again.
+5. Delete the branch.
+
+If part 1 turned up an issue whose panel shows a commit made after the issue's last change of any kind, it answers this without a push: compare the commit's time, the issue's last change and `updated`, as for a pull request.
+
 ## Answer table
 
 Bring back only this table.
@@ -58,10 +70,13 @@ Bring back only this table.
 | Is a history entry written for the link? | | |
 | Minutes until the development panel showed the pull request | | |
 | Does closing the pull request move `updated`? | | |
-| Which part gave the answer (1, 2 or both) | | |
+| Does `updated` move when a commit that names the issue appears in its development panel? | | |
+| Minutes until the development panel showed the commit | | |
+| Which part gave the answer (1, 2, 3 or several) | | |
 
 ## What follows from the answers
 
 - **Yes for a done issue, on every connected host:** D137's rule is sound. Record the answer beside D137 in `docs/decisions.md`. Nothing changes in the tool.
 - **No for a done issue, on any connected host:** a link made after delivery waits for a `backfill`. Until the rule is changed, run `backfill` before any report whose first-commit figures matter. Open a ticket to ask about the delivered issues of the sprint being reported at every sync, which costs one request for each such issue.
+- **No for a commit:** a commit Jira lists after an issue last changed is not searched for until the next `backfill`, so a candidate may be missing from the third and fourth table. The same remedy holds: `backfill` before a report whose candidates matter, and the same ticket.
 - **The panel takes long to show the pull request:** a `sync` that runs in that gap sees the issue without the link. If `updated` moves when the link appears, the next sync catches it; if it moved earlier and not again, treat it as a "no".
