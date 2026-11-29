@@ -579,4 +579,39 @@ public class DevelopmentLinkCollectionTests
             + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
             + "- An issue's pull requests are");
     }
+
+    [Test]
+    public async Task On_Azure_DevOps_a_pull_request_that_only_a_link_of_Jiras_names_has_its_commits_read_and_keeps_them_when_its_row_is_written_again()
+    {
+        // The defining case's issue, and Azure DevOps alone. Its one pull request has no key in its branch or
+        // its title; Jira lists it for the issue, from another connected tool than GitHub's. Its threads are
+        // refused at the first run.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningIssueWithoutAHost(pipeline);
+        var ado = FakeAdo.For(pipeline);
+        ado.AddPullRequest(7401, AdoIdentities.AuthorOne, Local(2026, 1, 6, 10)).Commit(Sha(1), authored: Local(2026, 1, 5, 12)).Completed(Local(2026, 1, 8, 17));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeAdo.PullRequestWebUrl(7401), "fake-azure-devops.synthetic");
+        var threadsRefused = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.ThreadsPath(7401), _ => threadsRefused, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.NotFound));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The link names the pull request as the store names it, and that is enough for its commits to be
+        // asked for (owner decision D122): the issue has its first commit time, 72 hours before its first work-status entry.
+        await Assert.That((await pipeline.QueryAsync<(string, string, long)>("SELECT host, repository, pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { ("ado", FakeAdo.RepositoryKey, 7401L) });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_issue_key")).IsEquivalentTo(new[] { 0L });
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        await Assert.That((await pipeline.QueryAsync<(string, string, long)>("SELECT history, commits, (SELECT COUNT(*) FROM pull_request_commit) FROM pull_request")).ToArray()).IsEquivalentTo(new[] { ("failed", "read", 1L) });
+        await Assert.That((await pipeline.QueryAsync<(string, double, long)>("SELECT e.first_commit, e.offset_days * 24, p.jira_link FROM first_commit_issue e JOIN first_commit_pr p ON p.issue_id = e.issue_id")).ToArray())
+            .IsEquivalentTo(new[] { ("2026-01-05T18:00:00.000Z", -72d, 1L) });
+
+        // The threads can be read at the next run, so the row is written again for them. The pull request
+        // is closed as stored, so its commits are not asked for again, and the ones the store holds stay.
+        threadsRefused = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        await Assert.That((await pipeline.QueryAsync<(string, string, long)>("SELECT history, commits, (SELECT COUNT(*) FROM pull_request_commit) FROM pull_request")).ToArray()).IsEquivalentTo(new[] { ("read", "read", 1L) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
 }

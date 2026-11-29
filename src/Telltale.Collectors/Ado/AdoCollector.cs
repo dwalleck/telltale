@@ -24,9 +24,10 @@ namespace Telltale.Collectors.Ado;
 /// <para>
 /// With the first-commit evidence turned on it also looks at each pull request's source branch name and title
 /// for issue keys, in memory, and keeps only the keys found, each with where it was found (owner decision
-/// D119); and for a pull request with a key it reads the commit history and keeps each commit's SHA and
-/// author time, nothing of who wrote or committed it and no comment (D120, D122). With the evidence off
-/// neither is done, and nothing more is asked of Azure DevOps than without it.
+/// D119); and for a pull request with a key, or one that Jira lists among an issue's development links, it
+/// reads the commit history and keeps each commit's SHA and author time, nothing of who wrote or committed
+/// it and no comment (D120, D122). With the evidence off neither is done, and nothing more is asked of Azure
+/// DevOps than without it.
 /// </para>
 /// </summary>
 public sealed class AdoCollector : IPullRequestCollector
@@ -100,6 +101,12 @@ public sealed class AdoCollector : IPullRequestCollector
         // written again without its commits being asked for is given the stored ones back.
         var keysKnown = stored.PullRequestIssueKeys.Where(found => found.Host == Host).ToLookup(found => (found.Repository, found.Number));
         var commitsKnown = stored.PullRequestCommits.Where(commit => commit.Host == Host).ToLookup(commit => (commit.Repository, commit.Number));
+
+        // The pull requests of the host that Jira lists among an issue's development links, as the read of
+        // those links stored them before this host was asked (owner decision D121). With the evidence off none counts.
+        var linked = _issueKeys is null
+            ? []
+            : stored.PullRequestLinks.Where(link => link.Host == Host).Select(link => (link.Repository, link.Number)).ToHashSet();
 
         var rows = new List<RawPullRequest>();
         var events = new List<RawPullRequestEvent>();
@@ -234,13 +241,13 @@ public sealed class AdoCollector : IPullRequestCollector
 
                 // The first-commit evidence, only while it is on. Whether the commit history of this pull
                 // request is wanted is said here and nowhere else: it is wanted of a pull request that has a
-                // key (owner decision D122). A wanted history is asked for by the rule for threads: when the
+                // key or that Jira links to (owner decision D122). A wanted history is asked for by the rule for threads: when the
                 // pull request is new to the store, its closing or completion differs, or it is open, since
                 // nothing in the list says whether an open pull request got a commit, so the commits of an
                 // open one are asked for at every sync (owner decision D135); and when the store does not
                 // hold the history. A closed one stored as truncated is not asked for again for that
                 // alone: the host would give the same list.
-                var historyWanted = itsKeys.Count > 0;
+                var historyWanted = itsKeys.Count > 0 || linked.Contains((row.Repository, row.Number));
                 var readCommits = historyWanted
                     && (before is null || before.Merged != row.Merged || before.Closed != row.Closed || row.Closed is null
                         || before.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated));
