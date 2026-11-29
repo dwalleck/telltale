@@ -27,6 +27,10 @@ public class FirstCommitCoverageTests
         + "So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
         + "An issue's first pull request is the first one that was collected, which need not be the first it had.\n";
 
+    /// <summary>The line after it: the second table, of the issues delivered between sprints, rests on the same reads.</summary>
+    private const string TheSameOfTheSecondTable =
+        "- The second table rests on the same reads as this sprint's rows: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n";
+
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
     {
@@ -51,9 +55,15 @@ public class FirstCommitCoverageTests
             "| All issues | 1 | not known | not known | not known | not known |\n"
             + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
             + "\n"
-            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have both a first commit time and a first entry into a work status, so no offset is given. "
-            + "The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.\n"
-            + NotEverythingIsInTheStore);
+            + BetweenSprintsTableHead
+            + "| All issues | 0 | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 0 | not known | not known | not known | not known |\n"
+            + "\n"
+            + BetweenSprintsExplained
+            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: it is not known how many have one, so no median is given.\n"
+            + NotEverythingIsInTheStore
+            + TheSameOfTheSecondTable);
     }
 
     [Test]
@@ -80,7 +90,7 @@ public class FirstCommitCoverageTests
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known |\n");
-        await Assert.That(section).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -26.0 hours.");
-        await Assert.That(section).Contains(NotEverythingIsInTheStore);
+        await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.");
+        await Assert.That(section).Contains(NotEverythingIsInTheStore + TheSameOfTheSecondTable);
     }
 }

@@ -78,8 +78,8 @@ A collector returns a batch and writes nothing. A read that stops part-way hands
 - a host whose collector looks at branch names says so in `RawPullRequestHost.IssueKeysRead`; until it does, `FirstCommitEvidence.Sources` counts the host as read in part;
 - which pull requests are an issue's: `Derive/IssueAttribution.cs`. Which one is the first and why an issue has no first commit time: `Derive/FirstCommitEvidence.cs`, with the reasons in `FirstCommitReasons`. `Derivation.Derive` hands over each delivered issue with its first work-status entry before any treatment;
 - derived: `first_commit_issue`, `first_commit_pr`, `first_commit_source`; the offsets' median goes through `duration_sample.sql` (measure `first commit offset`);
-- the metric view `first_commit_evidence_per_sprint` and the report's `AppendFirstCommitEvidence`, which is written only when `DerivedSource.FirstCommitEvidenceBuilt`;
-- tests: `Harness/FirstCommitScenarios.cs` (the setting, the defining case), `FakePullRequest.OnBranch`, `.Titled` and `.Commit`, `FakeGitHub.Shas`. A SHA and an issue key may be in `store.db` and nowhere else, so they are scanned for in the report and in what `query` prints, not in `ForbiddenText`.
+- the metric view `first_commit_evidence_per_sprint` and the report's `AppendFirstCommitEvidence`, which is written only when `DerivedSource.FirstCommitEvidenceBuilt`. The view's rows with no sprint (issues delivered between sprints, of the whole store) are the report's second table and second offset line: a column added to the view's rows is added to both tables, and a note that says "this sprint" is given the sprint's rows only;
+- tests: `Harness/FirstCommitScenarios.cs` (the setting, the defining case, an issue delivered between sprints, an issue of an excluded type, and the lines of the section that several test classes pin), `FakePullRequest.OnBranch`, `.Titled` and `.Commit`, `FakeGitHub.Shas`. A SHA and an issue key may be in `store.db` and nowhere else, so they are scanned for in the report and in what `query` prints, not in `ForbiddenText`.
 
 ## Rules that live in one place
 
