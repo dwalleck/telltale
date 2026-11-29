@@ -1,0 +1,218 @@
+using System.Text.Json.Nodes;
+using Telltale.Pipeline.Tests.Harness;
+using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
+using static Telltale.Pipeline.Tests.Harness.HarnessSteps;
+using static Telltale.Tests.Shared.TeamTime;
+
+namespace Telltale.Pipeline.Tests;
+
+/// <summary>
+/// The <c>firstCommitEvidence</c> setting (first-commit start, ticket 02; owner decisions D117, D118 and
+/// D123): what it refuses, that nothing is asked, stored or reported without it, and what happens when it is
+/// turned on, changed or turned off over a store that is already filled. The fixture is
+/// <see cref="AddDefiningCase"/>.
+/// </summary>
+public class FirstCommitEvidenceSettingTests
+{
+    /// <summary>Stands for a secret pasted into the wrong place: nothing printed may hold any part of it.</summary>
+    private const string Pasted = "synthetic-pasted";
+
+    private const string OffsetOfSprint41 = "SELECT median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'";
+
+    /// <summary>What the store holds of the evidence: issues with a key, pull requests whose commits are stored, key rows, commit rows, and whether the last read of GitHub looked at branch names.</summary>
+    private const string Stored =
+        """
+        SELECT (SELECT COUNT(*) FROM issue WHERE issue_key IS NOT NULL),
+               (SELECT COUNT(*) FROM pull_request WHERE commits <> 'not read'),
+               (SELECT COUNT(*) FROM pull_request_issue_key),
+               (SELECT COUNT(*) FROM pull_request_commit),
+               (SELECT issue_keys_read FROM pull_request_host WHERE host = 'github')
+        """;
+
+    [Test]
+    [Arguments("""{"excludedIssueTypeIds":["synthetic-pasted"]}""", "firstCommitEvidence.excludedIssueTypeIds: every entry must be a Jira issue type ID (digits only), and one is not.")]
+    [Arguments("""{"excludedIssueTypeIds":["800001",""]}""", "firstCommitEvidence.excludedIssueTypeIds: every entry must be a Jira issue type ID (digits only), and one is not.")]
+    public async Task A_setting_the_tool_cannot_use_is_refused_by_name_before_anything_is_asked_and_is_not_repeated(string evidence, string refusal)
+    {
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Config["firstCommitEvidence"] = JsonNode.Parse(evidence);
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo($"The configuration file {pipeline.ConfigPath} is not valid: {refusal}\n");
+        await Assert.That(pipeline.Jira.Handler.Requests).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("""{}""")]
+    [Arguments("""{"excludedIssueTypeIds":null}""")]
+    [Arguments("""{"excludedIssueTypeIds":[],"token":"synthetic-pasted"}""")]
+    public async Task A_setting_without_its_list_or_with_a_member_the_tool_does_not_know_is_refused_before_anything_is_asked(string evidence)
+    {
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Config["firstCommitEvidence"] = JsonNode.Parse(evidence);
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString()).Contains("telltale.json is not valid: ").And.DoesNotContain(Pasted);
+        await Assert.That(pipeline.Jira.Handler.Requests).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_setting_without_a_pull_request_host_is_refused_before_anything_is_asked()
+    {
+        // The evidence is read from pull requests: with no host it would be on and say nothing (owner decision D117).
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Config.Remove("github");
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"The configuration file {pipeline.ConfigPath} is not valid: firstCommitEvidence needs a pull request host, and none is configured: the evidence is read from pull requests. Configure github or ado, or take the setting out.\n");
+        await Assert.That(pipeline.Jira.Handler.Requests).IsEmpty();
+    }
+
+    [Test]
+    public async Task Without_the_setting_no_commit_is_asked_for_no_key_or_commit_is_stored_and_the_report_and_the_view_say_nothing_of_it()
+    {
+        // The defining case with its pull request host and without the setting: the branches hold the issue's key all the same.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        pipeline.Config.Remove("firstCommitEvidence");
+
+        await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
+
+        // The roster, the list, and the reviews of the two pull requests, once: nothing else is asked of GitHub.
+        await Assert.That(github.CommitsAskedFor).IsEmpty();
+        await Assert.That(github.Requests.Count).IsEqualTo(4 + 2);
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L, 0L, 0L) });
+        await Assert.That((await pipeline.ReadAllFilesAsync())["store.db"]).DoesNotContain("FAKE-");
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_evidence_per_sprint")).IsEquivalentTo(new[] { 0L });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT (SELECT COUNT(*) FROM first_commit_issue) + (SELECT COUNT(*) FROM first_commit_pr) + (SELECT COUNT(*) FROM first_commit_source)")).IsEquivalentTo(new[] { 0L });
+        await Assert.That(await pipeline.ReadReportAsync(41)).DoesNotContain("First commit").And.DoesNotContain("first commit");
+    }
+
+    [Test]
+    public async Task Turned_on_over_a_filled_store_derive_refuses_until_a_backfill_has_fetched_the_issue_keys()
+    {
+        // Filled without the setting: no issue has a key, and no branch name was looked at. Beside the
+        // defining case's issue there is one that was last changed in December, long before it.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        pipeline.Jira.AddIssue("FAKE-2", Local(2025, 12, 1, 9));
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Turned on. A sync fetches again only what changed lately, which is the defining case's issue: the
+        // older one still has no key, and derive says what repairs that (owner decision D123). The report is
+        // not written from the old derived data.
+        TurnOn(pipeline);
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored and no pull request can be matched to it. Run backfill to fetch it again. No figures were derived.\n");
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "The raw data changed since the derived data was built. Run derive first.\n");
+
+        // The sync of that run did read the pull requests anew: the last read had not looked at branch names,
+        // so it went through the whole list, though nothing in it had changed, and asked for the commits of
+        // the two pull requests that have a key.
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged });
+
+        // The backfill fetches the other key, and asks for no commit again.
+        await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (2L, 2L, 2L, 4L, 1L) });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged });
+        await Assert.That((await pipeline.QueryAsync<double?>(OffsetOfSprint41)).ToArray()).IsEquivalentTo(new double?[] { -72d });
+    }
+
+    [Test]
+    public async Task A_changed_list_of_issue_types_needs_a_derive_and_an_issue_of_a_type_left_out_is_in_no_number_of_the_evidence()
+    {
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The issue's own type is left out. Until a derive, the views are of the old list and nothing reads them.
+        TurnOn(pipeline, FakeJira.IssueTypeStoryId);
+        foreach (var command in new[] { new[] { "report", "--sprint", "41" }, ["query", "SELECT * FROM first_commit_evidence_per_sprint"] })
+        {
+            pipeline.Error.GetStringBuilder().Clear();
+            await Assert.That(await pipeline.RunAsync(command)).IsEqualTo(1);
+            await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+                "firstCommitEvidence in the configuration file changed since the derived data was built. Run derive first.\n");
+        }
+
+        await pipeline.RunAllAsync(["derive"], ["report", "--sprint", "41"]);
+
+        // The issue is in neither population and has no pair. Jira's own figures still count it.
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, double?)>(
+            "SELECT population, issue_count, attributed_issue_count, pair_count, median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position")).ToArray())
+            .IsEquivalentTo(new (string, long, long?, long?, double?)[] { ("delivered", 0, 0, null, null), ("brief start", 0, 0, 0, null) });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_issue")).IsEquivalentTo(new[] { 0L });
+        await Assert.That(await pipeline.QueryAsync<(long, long)>("SELECT d.delivered_count, b.issue_count FROM delivered_per_sprint d JOIN cycle_starts_with_brief_visit_per_sprint b ON b.sprint_id = d.sprint_id WHERE d.sprint_id = '41'"))
+            .IsEquivalentTo(new[] { (1L, 1L) });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            "| All issues | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n\n- Offset for the issues whose cycle starts with a brief visit: none has both a first commit time and a first entry into a work status, so there is no offset. The offset is");
+    }
+
+    [Test]
+    public async Task Turned_off_again_the_report_and_the_view_say_nothing_and_a_pull_request_written_since_keeps_no_key_or_commit_and_turned_on_again_they_are_read_anew()
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
+        var withTheEvidence = await pipeline.ReadReportAsync(41);
+
+        // Turned off: the next run writes each pull request as a run without the setting writes it, without
+        // keys or commits, and asks for nothing. The issue changed lately, so the sync fetched it again, and
+        // it is stored as a run without the setting stores it, without its key.
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L, 0L, 0L) });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_evidence_per_sprint")).IsEquivalentTo(new[] { 0L });
+        var withoutIt = await pipeline.ReadReportAsync(41);
+        await Assert.That(withoutIt).IsEqualTo(withTheEvidence.Replace("\n" + SectionOf(withTheEvidence), "", StringComparison.Ordinal));
+
+        // Turned on again, with the backfill D123 asks for: the keys and the commits are read anew, and the report is what it was.
+        TurnOn(pipeline);
+        await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged, FirstAttempt, Merged });
+        await Assert.That(await pipeline.ReadReportAsync(41)).IsEqualTo(withTheEvidence);
+    }
+
+    [Test]
+    public async Task A_rerun_of_discover_keeps_the_setting_as_the_file_has_it()
+    {
+        await using var pipeline = new PipelineHarness();
+        await pipeline.RunWithFilesAsTheyAreAsync(DiscoverTests.FirstDiscover);
+        var evidence = JsonNode.Parse("""{"excludedIssueTypeIds":["800009"]}""")!;
+        await EditWrittenConfigAsync(pipeline, config =>
+        {
+            config["github"] = JsonNode.Parse("""{"apiUrl":"https://github.example.invalid/api/v3/","repositories":["fake-org/fake-sample"]}""");
+            config["firstCommitEvidence"] = evidence.DeepClone();
+        });
+
+        var exit = await pipeline.RunWithFilesAsTheyAreAsync("discover");
+
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That((await ReadWrittenConfigAsync(pipeline))["firstCommitEvidence"]!.ToJsonString()).IsEqualTo(evidence.ToJsonString());
+    }
+}

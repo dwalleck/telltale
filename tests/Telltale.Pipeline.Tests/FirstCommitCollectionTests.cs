@@ -1,0 +1,316 @@
+using System.Globalization;
+using System.Net;
+using System.Text;
+using Telltale.Pipeline.Tests.Harness;
+using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
+using static Telltale.Tests.Shared.TeamTime;
+
+namespace Telltale.Pipeline.Tests;
+
+/// <summary>
+/// Collecting the first-commit evidence from GitHub (first-commit start, ticket 02; owner decisions D119, D120,
+/// D122, D126 and D127): which pull requests have their commits asked for, what is kept of a commit, and what a
+/// commit history that cannot be read does to the read and to the issue. The reads follow the rules the
+/// reviews have. The synthetic host is <see cref="FakeGitHub"/>; sprint 41 runs from Monday 5 January to
+/// Monday 19 January 2026, and the run's clock reads 3 February 2026, 18:00 UTC.
+/// </summary>
+public class FirstCommitCollectionTests
+{
+    private const string Commits = "SELECT pr_number || ': ' || commits FROM pull_request ORDER BY pr_number";
+    private const string HostState = "SELECT state || ', keys ' || issue_keys_read FROM pull_request_host WHERE host = 'github'";
+
+    /// <summary>The delivered issues of sprint 41: how many there are, have an attributed pull request and have a first commit time, and what the numbers rest on.</summary>
+    private const string Coverage =
+        "SELECT issue_count, attributed_issue_count, first_commit_issue_count, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'";
+
+    /// <summary>Why each issue without a first commit time has none, by the number its fixture gave it.</summary>
+    private const string Reasons = "SELECT p.pr_number || ': ' || e.reason FROM first_commit_issue e JOIN first_commit_pr p ON p.issue_id = e.issue_id WHERE e.reason IS NOT NULL ORDER BY p.pr_number";
+
+    private static readonly DateTimeOffset Now = new(2026, 2, 3, 18, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// The evidence turned on, sprint 41, and <paramref name="count"/> issues delivered in it, each with one
+    /// pull request numbered as the issue, opened on Tuesday the 6th from a branch that holds the issue's key,
+    /// with one commit written that morning and one review. The lowest number was updated last, so the list,
+    /// which gives the most recently updated first, gives the pull requests by number.
+    /// </summary>
+    private static FakeGitHub AddIssuesEachWithAPullRequest(PipelineHarness pipeline, int count)
+    {
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        foreach (var number in Enumerable.Range(1, count))
+        {
+            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+                .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+                .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+            github.AddPullRequest(number, Accounts.AuthorOne, Local(2026, 1, 6, 12)).OnBranch($"feature/FAKE-{number}-work")
+                .Commit(Sha(number), authored: Local(2026, 1, 6, 10))
+                .Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 27 - number, 12));
+        }
+
+        return github;
+    }
+
+    private static Func<StubRequest, HttpResponseMessage> Answer(string how) => how switch
+    {
+        "a refusal" => StubHttpHandler.Json("""{"message":"Synthetic refusal naming fake-author-one"}""", HttpStatusCode.NotFound),
+        "an unknown shape" => StubHttpHandler.Json("""{"commits":"Synthetic text of another shape naming fake-author-one"}"""),
+        "a SHA that is none" => StubHttpHandler.Json("""[{"sha":"Synthetic text naming fake-author-one","commit":{"author":{"date":"2026-01-06T16:00:00Z"}}}]"""),
+        _ => throw new ArgumentOutOfRangeException(nameof(how)),
+    };
+
+    private static string MessageOf(string how, int number) => how switch
+    {
+        "a refusal" => $"GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls/{number}/commits?per_page=100.",
+        "an unknown shape" => "GitHub's pull request commits answered in a shape this tool does not understand (InvalidOperationException).",
+        _ => "GitHub's pull request commits answered in a shape this tool does not understand (FormatException).",
+    };
+
+    [Test]
+    public async Task Only_a_pull_request_whose_branch_holds_a_key_of_a_configured_project_has_a_key_stored_and_its_commits_asked_for()
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 1);
+
+        // Two more pull requests: one on a branch without any key, one on a branch with text of a key's shape
+        // that names no configured project. And one whose key is typed in lower case, with an underscore after it.
+        github.AddPullRequest(2, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).Commit(Sha(2), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(3, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).OnBranch("other-1/utf-8-fix").Commit(Sha(3), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(4, Accounts.AuthorTwo, Local(2026, 1, 7, 12)).OnBranch("bugfix/fake-1_cleanup").Commit(Sha(4), authored: Local(2026, 1, 7, 10));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The key is kept as Jira spells it, with where it was found, and nothing else of a branch name is.
+        await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, route, issue_key FROM pull_request_issue_key ORDER BY pr_number")).ToArray())
+            .IsEquivalentTo(new[] { (1L, "branch", "FAKE-1"), (4L, "branch", "FAKE-1") });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 4 });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: not read", "3: not read", "4: read" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 4L });
+        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT attributed_pr_count, opened_by_delivery_pr_count FROM first_commit_issue")).ToArray()).IsEquivalentTo(new[] { (2L, 2L) });
+
+        // The next sync finds every pull request as stored, and asks for no commit.
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 4 });
+    }
+
+    [Test]
+    [Arguments("a refusal")]
+    [Arguments("an unknown shape")]
+    [Arguments("a SHA that is none")]
+    public async Task A_pull_request_whose_commits_cannot_be_read_is_stored_without_them_with_its_reviews_and_the_others_are_read(string how)
+    {
+        // Five pull requests, two a page; the fifth, whose commits cannot be read, is on the last page.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 5);
+        github.PageSize = 2;
+        var unreadable = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(5), _ => unreadable, Answer(how));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The read ends: the host is read, and the console says what was not, quoting nothing of the answer.
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"GitHub: the commits of a pull request could not be read ({MessageOf(how, 5)}). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read", "4: read", "5: failed" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+
+        // Its reviews were read before its commits were asked for, and are stored: it has its wait.
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history FROM pull_request WHERE pr_number = 5")).ToArray()).IsEquivalentTo(new[] { "5: read" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT sample_count FROM pr_timing_per_sprint WHERE sprint_id IS NULL AND measure = 'first_code_review'")).ToArray()).IsEquivalentTo(new[] { 5L });
+
+        // Its issue is still an issue with a pull request, and has no first commit time: the history is missing.
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 4, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "5: missing history" });
+
+        // The next sync stops at the first page, on which nothing is new, and still asks for those commits
+        // again, and for nothing else of any pull request.
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5, 5 });
+        await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5 });
+        await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2", "3", "1" });
+
+        // Once they can be read they are, and the issue has its first commit time.
+        unreadable = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read", "4: read", "5: read" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
+    }
+
+    [Test]
+    public async Task A_commit_history_that_cannot_be_read_counts_toward_the_three_failures_in_a_row_that_stop_the_read()
+    {
+        // Owner decision D127. Six pull requests: the reviews of the third are refused, and the commits of the fourth and the fifth.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 6);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls/3/reviews", _ => true, Answer("a refusal"));
+        foreach (var number in new[] { 4, 5 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // The third failure in a row is the host failing: the read stops, and what was read before it is
+        // kept, the two stored without what could not be read among it.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
+            "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls/5/commits?per_page=100. "
+            + "It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped. "
+            + "The reviews and commits of 2 of 6 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history || ', ' || commits FROM pull_request ORDER BY pr_number")).ToArray())
+            .IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, not read", "4: read, failed" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
+
+        // At the next sync the two stored as failed fail again, which says nothing new about the host: only
+        // the fifth counts, and the read comes to its end. The commits of the third were never asked for
+        // while its reviews were refused.
+        pipeline.Error.GetStringBuilder().Clear();
+        await pipeline.RunAllAsync(["sync"]);
+
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 4, 5, 4, 5, 6 });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history || ', ' || commits FROM pull_request ORDER BY pr_number")).ToArray())
+            .IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, not read", "4: read, failed", "5: read, failed", "6: read, read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+    }
+
+    [Test]
+    public async Task A_limit_used_up_at_a_commit_history_stops_the_read_keeps_what_was_read_whole_and_the_next_run_reads_only_what_is_left()
+    {
+        // Five pull requests, read by number. The limit is used up when the commits of the third are asked for, for an hour.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 5);
+        var limited = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(3), _ => limited, _ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("""{"message":"Synthetic rate limit message naming fake-author-one"}""", Encoding.UTF8, "application/json") };
+            response.Headers.TryAddWithoutValidation("x-ratelimit-remaining", "0");
+            response.Headers.TryAddWithoutValidation("x-ratelimit-reset", Now.AddHours(1).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+            return response;
+        });
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // A used-up limit is the client giving up, never one pull request's failure: the read stops at once.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "GitHub's rate limit is used up: it answered 403 (Forbidden) to GET repos/fake-org/fake-sample/pulls/3/commits?per_page=100 and takes requests again at 2026-02-03 19:00:00 UTC. Run the command again after that. "
+            + "The reviews and commits of 2 of 5 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+
+        // The two read whole are stored with their commits. The third is not there at all, though its
+        // reviews had been read: a pull request counts as read only with everything asked of it.
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_event ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 2L });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
+
+        // The run still derived and reported. The numbers are of what the store holds and say so: the
+        // section is marked as not resting on a full read.
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 2, 2, "partial") });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | 2 | 2 | 2 | not known |\n").And.Contains("- Not every pull request of the configured repositories is in the store for this sprint");
+
+        // The limit is lifted. The next run asks for the reviews and the commits of the three that are left, and of no other.
+        limited = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 3, 4, 5 });
+        await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 3, 4, 5 });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("Not every pull request");
+    }
+
+    [Test]
+    public async Task A_list_of_exactly_250_commits_is_kept_as_truncated_and_gives_no_first_commit_time_and_one_of_249_is_whole()
+    {
+        // Owner decision D126: GitHub lists at most 250 commits of a pull request, so a list of 250 cannot be
+        // shown to be whole. The first pull request has 251 commits, of which the host gives 250; the second has 249.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 2);
+        foreach (var (pullRequest, more) in new[] { (github.PullRequests[0], 250), (github.PullRequests[1], 248) })
+        {
+            foreach (var index in Enumerable.Range(0, more))
+            {
+                pullRequest.Commit(Sha((pullRequest.Number * 1000) + index), authored: Local(2026, 1, 6, 11));
+            }
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: truncated", "2: read" });
+        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT pr_number, COUNT(*) FROM pull_request_commit GROUP BY pr_number ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, 250L), (2L, 249L) });
+
+        // The issue of the truncated history stays an issue with a pull request, and has no first commit time.
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 2, 1, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "1: missing history" });
+
+        // The host would give the same 250 again, so the next sync does not ask.
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.CommitsAskedFor.Count(number => number == 1)).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task A_history_with_a_commit_that_has_no_author_time_gives_no_first_commit_time_and_none_is_taken_over_the_rest()
+    {
+        // Owner decision D127. The second commit of the pull request comes without an author date.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 1);
+        github.PullRequests[0].Commit(Sha(2), authored: null, committed: Local(2026, 1, 6, 11));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(string, string?)>("SELECT sha, authored FROM pull_request_commit ORDER BY sha")).ToArray())
+            .IsEquivalentTo(new (string, string?)[] { (Sha(1), "2026-01-06T16:00:00.000Z"), (Sha(2), null) });
+        await Assert.That((await pipeline.QueryAsync<(string, string?)>("SELECT commits, earliest_commit FROM first_commit_pr")).ToArray()).IsEquivalentTo(new (string, string?)[] { ("read", null) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 0, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "1: unusable date" });
+    }
+
+    [Test]
+    public async Task A_pull_request_written_again_for_its_reviews_alone_keeps_the_commits_the_store_holds_and_they_are_not_asked_for_again()
+    {
+        // The Ops team's members cannot be read at the first sync, so no review is read: the pull request is
+        // stored as one whose reviews were not read, with its commits, which do not depend on the team.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 1);
+        var rosterUnreadable = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, "/api/v3/orgs/fake-org/teams/fake-ops/members", _ => rosterUnreadable, Answer("a refusal"));
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT history || ', ' || commits FROM pull_request")).ToArray()).IsEquivalentTo(new[] { "not read, read" });
+
+        // At the next sync the team is read. The list entry is as stored, so only the reviews are asked for,
+        // and the row is written again with them: its commits are the ones the store held.
+        rosterUnreadable = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT history || ', ' || commits FROM pull_request")).ToArray()).IsEquivalentTo(new[] { "read, read" });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1 });
+        await Assert.That((await pipeline.QueryAsync<(string, string)>("SELECT sha, authored FROM pull_request_commit")).ToArray()).IsEquivalentTo(new[] { (Sha(1), "2026-01-06T16:00:00.000Z") });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
+    public async Task A_backfill_under_a_changed_GitHub_address_removes_the_keys_and_commits_read_from_the_old_one()
+    {
+        // Two issues, each with a pull request on the first server.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 2);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT (SELECT COUNT(*) FROM pull_request_issue_key), (SELECT COUNT(*) FROM pull_request_commit)")).ToArray()).IsEquivalentTo(new[] { (2L, 2L) });
+
+        // The setting is pointed at another server. Its pull request 1 is on a branch without a key, and it
+        // has no pull request 2; its pull request 3 is the second issue's.
+        pipeline.Config["github"]!["apiUrl"] = "https://github-other.example.invalid/api/v3/";
+        github.PullRequests.Clear();
+        github.AddPullRequest(1, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).Commit(Sha(11), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(3, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).OnBranch("feature/FAKE-2-again").Commit(Sha(13), authored: Local(2026, 1, 5, 10));
+        await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
+
+        // Nothing of the first server is left: not the key or the commit of its pull request 1, which the
+        // other server's pull request 1 took the place of, nor those of its pull request 2, which went with it.
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (3L, "FAKE-2") });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit")).ToArray()).IsEquivalentTo(new[] { (3L, Sha(13)) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
+    }
+}

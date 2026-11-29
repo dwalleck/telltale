@@ -1,5 +1,7 @@
+using System.Text.Json.Nodes;
 using Telltale.Pipeline.Tests.Harness;
 using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
+using static Telltale.Tests.Shared.TeamTime;
 
 namespace Telltale.Pipeline.Tests;
 
@@ -54,5 +56,159 @@ public class FirstCommitEvidenceTests
             ("brief start", 1, 1, 1, 1, 1, 1, -72d, "complete"),
         });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
+    }
+
+    [Test]
+    public async Task The_evidence_of_both_pull_requests_is_kept_and_the_earliest_time_is_an_author_time_from_the_last_page_of_the_history()
+    {
+        // Two rows a page: the first attempt's three commits are two pages, and the Monday commit is on the second.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        github.PageSize = 2;
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Every commit of both pull requests, each with its author time and never its committer time: the
+        // Sunday on which one commit was committed is nowhere.
+        await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, sha, authored FROM pull_request_commit ORDER BY pr_number, authored")).ToArray()).IsEquivalentTo(new[]
+        {
+            (7301L, Sha(3), "2026-01-05T18:00:00.000Z"),
+            (7301L, Sha(1), "2026-01-06T15:30:00.000Z"),
+            (7301L, Sha(2), "2026-01-06T15:45:00.000Z"),
+            (7302L, Sha(4), "2026-01-07T16:00:00.000Z"),
+        });
+        await Assert.That(github.Requests.Where(request => request.Path == FakeGitHub.CommitsPath(FirstAttempt)).Select(request => request.Query.GetValueOrDefault("page", "1"))).IsEquivalentTo(new[] { "1", "2" });
+
+        // Both are the issue's, each with the earliest author time of its own history. The one opened first is
+        // the selected one, though it was closed without a merge and the other was merged.
+        await Assert.That((await pipeline.QueryAsync<(long, string, string, string, long, long)>(
+            "SELECT pr_number, opened, commits, earliest_commit, opened_after_delivery, selected FROM first_commit_pr ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[]
+        {
+            (7301L, "2026-01-06T16:00:00.000Z", "read", "2026-01-05T18:00:00.000Z", 0L, 1L),
+            (7302L, "2026-01-07T17:00:00.000Z", "read", "2026-01-07T16:00:00.000Z", 0L, 0L),
+        });
+
+        // The time is before the issue was created (Tuesday 15:00 UTC) and is kept as it is, flagged.
+        await Assert.That((await pipeline.QueryAsync<(string, string, long, long, string, string?, long, double)>(
+            "SELECT e.issue_id, e.first_work_entry, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.reason, e.commit_predates_creation, e.offset_days FROM first_commit_issue e")).ToArray()).IsEquivalentTo(new (string, string, long, long, string, string?, long, double)[]
+        {
+            (pipeline.Jira.IdOf("FAKE-1"), "2026-01-08T18:00:00.000Z", 2L, 2L, "2026-01-05T18:00:00.000Z", null, 1L, -3d),
+        });
+    }
+
+    [Test]
+    public async Task A_later_sync_and_a_rebuild_neither_count_the_issue_twice_nor_move_its_first_commit_to_the_pull_request_that_changed_last()
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        github.PageSize = 2;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var first = (await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray();
+
+        // The merged pull request changes after the first read: a review moves its last update, so it is read
+        // again and written last. The abandoned one is as stored, and nothing of it is asked for again.
+        github.PullRequests.Single(pullRequest => pullRequest.Number == Merged).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 20, 12));
+        await pipeline.RunAllAsync(["run", "--sprint", "41"], ["backfill"], ["derive"], ["report", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(first);
+        await Assert.That(first.Select(row => (row.Item1, row.Item2, row.Item8)).ToArray()).IsEquivalentTo(new (string, long, double?)[] { ("delivered", 1, null), ("brief start", 1, -72d) });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM first_commit_pr WHERE selected = 1")).ToArray()).IsEquivalentTo(new[] { 7301L });
+
+        // One issue, two pull requests and four commits, as after the first read.
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long)>(
+            "SELECT (SELECT COUNT(*) FROM issue), (SELECT COUNT(*) FROM pull_request), (SELECT COUNT(*) FROM pull_request_commit), (SELECT COUNT(*) FROM pull_request_issue_key)")).ToArray())
+            .IsEquivalentTo(new[] { (1L, 2L, 4L, 2L) });
+
+        // The first read asked for the first attempt's two pages and the merged one's page; the second for the
+        // merged one's again, since its entry had changed; the backfill for none, since nothing had.
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, FirstAttempt, Merged, Merged });
+    }
+
+    [Test]
+    [Arguments("count")]
+    [Arguments("exclude")]
+    public async Task Every_Jira_figure_is_what_it_is_without_the_evidence_under_either_treatment_of_brief_visits(string treatment)
+    {
+        // The same store twice: once with a pull request host and no evidence, once with the evidence turned on.
+        await using var withoutEvidence = new PipelineHarness();
+        await using var withEvidence = new PipelineHarness();
+        foreach (var pipeline in new[] { withoutEvidence, withEvidence })
+        {
+            AddDefiningCase(pipeline);
+            pipeline.Config["briefVisitTreatment"] = new JsonObject { ["timeInStatus"] = treatment, ["cycleTime"] = treatment };
+        }
+
+        withoutEvidence.Config.Remove("firstCommitEvidence");
+
+        await withoutEvidence.RunAllAsync(["run", "--sprint", "41"]);
+        await withEvidence.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Every metric view there was before the evidence prints the same rows, and the report is the same but for the new section.
+        string[] existing = [.. MetricViews.All.Where(view => view != "first_commit_evidence_per_sprint").Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
+        await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(await HarnessSteps.QueryAsync(withoutEvidence, existing));
+        var report = await withEvidence.ReadReportAsync(41);
+        await Assert.That(SectionOf(report)).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
+        await Assert.That(report.Replace("\n" + SectionOf(report), "", StringComparison.Ordinal)).IsEqualTo(await withoutEvidence.ReadReportAsync(41));
+
+        // Under exclude the issue has no cycle time and no cycle start, and its first entry into a work status is still the one Jira recorded.
+        await Assert.That((await withEvidence.QueryAsync<(long, string)>("SELECT c.cycle_start IS NULL, e.first_work_entry FROM issue_cycle c JOIN first_commit_issue e ON e.issue_id = c.issue_id")).ToArray())
+            .IsEquivalentTo(new[] { (treatment == "exclude" ? 1L : 0L, "2026-01-08T18:00:00.000Z") });
+    }
+
+    [Test]
+    public async Task No_issue_key_pull_request_number_commit_or_branch_is_in_the_report_in_what_query_prints_or_on_the_console()
+    {
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var ran = pipeline.Out.ToString().Replace(pipeline.Directory, "", StringComparison.Ordinal);
+        var queried = await HarnessSteps.QueryEveryMetricViewAsync(pipeline);
+
+        // The scan reads what the evidence is in: the store holds the key and the commits, and the report and the view the section.
+        var files = await pipeline.ReadAllFilesAsync();
+        var report = files[Path.Combine("reports", "sprint-41.md")];
+        await Assert.That(files["store.db"]).Contains("FAKE-1").And.Contains(Sha(3));
+        await Assert.That(report).Contains(Heading);
+        await Assert.That(queried).Contains("| brief start |");
+
+        // What may be stored and never shown: the issue's key, the pull requests' numbers, the commits.
+        string[] notShown = ["FAKE-", "7301", "7302", .. github.Shas];
+        var shown = new[] { (Where: "the report", Text: report), (Where: "query", Text: queried), (Where: "standard output", Text: ran), (Where: "standard error", Text: pipeline.Error.ToString()) };
+        await Assert.That((from place in shown from text in notShown where place.Text.Contains(text, StringComparison.OrdinalIgnoreCase) select $"'{text}' in {place.Where}").ToList()).IsEmpty();
+
+        // What may not be written anywhere, the store included: a branch name or a title, whoever wrote or
+        // committed a commit, its message, an account.
+        string[] forbidden = [.. github.ForbiddenText, .. pipeline.Jira.ForbiddenText];
+        await Assert.That(forbidden).Contains("feature/FAKE-1-first-attempt").And.Contains(FakeCommit.AuthorName).And.Contains(FakeCommit.CommitterEmail).And.Contains(github.PullRequests[0].Commits[0].Message);
+        var written = files.Select(file => (Where: file.Key, Text: file.Value)).Concat(shown);
+        await Assert.That((from place in written from text in forbidden where place.Text.Contains(text, StringComparison.OrdinalIgnoreCase) select $"'{text}' in {place.Where}").ToList()).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_issue_with_an_ordinary_start_has_its_evidence_kept_and_is_in_no_pair()
+    {
+        // Beside the defining case, FAKE-2: in Development from Wednesday 09:00 for two days, so its cycle does
+        // not start with a brief visit. Its one pull request has a commit written two hours before that.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9)).AssignedTo(People.Two).InSprints(41)
+            .Moved(Local(2026, 1, 7, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 9, 9), Workflow.Done);
+        github.AddPullRequest(7303, Accounts.AuthorTwo, Local(2026, 1, 7, 8)).OnBranch("feature/FAKE-2-work").Commit(Sha(5), authored: Local(2026, 1, 7, 7));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Both issues are covered. The pair and the median are of the brief-start issue alone (owner decision D125).
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (string, long, long?, long?, long?, long?, long?, double?, string)[]
+        {
+            ("delivered", 2, 2, 2, 2, 1, null, null, "complete"),
+            ("brief start", 1, 1, 1, 1, 1, 1, -72d, "complete"),
+        });
+
+        // The ordinary start's evidence is in the store all the same, its offset with it.
+        await Assert.That((await pipeline.QueryAsync<(string, double)>("SELECT first_commit, offset_days * 24 FROM first_commit_issue WHERE issue_id = @id", new { id = pipeline.Jira.IdOf("FAKE-2") })).ToArray())
+            .IsEquivalentTo(new[] { ("2026-01-07T13:00:00.000Z", -2d) });
     }
 }

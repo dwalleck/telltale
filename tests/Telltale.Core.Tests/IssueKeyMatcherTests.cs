@@ -1,0 +1,89 @@
+using Telltale.Core.Evidence;
+
+namespace Telltale.Core.Tests;
+
+/// <summary>
+/// Which issue keys a branch name holds (owner decision D119): the key of a configured project, a hyphen and
+/// a number, in whatever case, with a boundary on each side. Every text here is invented.
+/// </summary>
+public class IssueKeyMatcherTests
+{
+    private static IReadOnlyList<string> Found(string text, params string[] projects) => new IssueKeyMatcher(projects.Length == 0 ? ["PAY"] : projects).FoundIn(text);
+
+    [Test]
+    [Arguments("PAY-12")]
+    [Arguments("feature/PAY-12-add-refunds")]
+    [Arguments("feature/PAY-12_add_refunds")]
+    [Arguments("feature_PAY-12")]
+    [Arguments("PAY-12.fix")]
+    [Arguments("users/someone/PAY-12")]
+    [Arguments("(PAY-12) add refunds")]
+    public async Task A_key_is_found_with_a_boundary_on_each_side_and_a_hyphen_or_an_underscore_after_the_number_ends_it(string text)
+    {
+        await Assert.That(Found(text)).IsEquivalentTo(new[] { "PAY-12" });
+    }
+
+    [Test]
+    [Arguments("pay-12-add-refunds")]
+    [Arguments("Pay-12")]
+    public async Task A_key_typed_in_another_case_is_the_same_key_and_is_given_as_Jira_spells_it(string text)
+    {
+        await Assert.That(Found(text)).IsEquivalentTo(new[] { "PAY-12" });
+    }
+
+    [Test]
+    [Arguments("PAY-123")]
+    [Arguments("PAY-12a")]
+    [Arguments("PAY-12é")]
+    public async Task A_longer_number_or_a_letter_after_the_number_does_not_end_the_key(string text)
+    {
+        await Assert.That(Found(text)).DoesNotContain("PAY-12");
+    }
+
+    [Test]
+    public async Task A_longer_number_is_its_own_key_and_never_the_key_of_its_first_digits()
+    {
+        await Assert.That(Found("feature/PAY-123-refunds")).IsEquivalentTo(new[] { "PAY-123" });
+    }
+
+    [Test]
+    [Arguments("REPAY-12")]
+    [Arguments("2PAY-12")]
+    [Arguments("PAY12")]
+    [Arguments("PAY-")]
+    [Arguments("PAY-x12")]
+    [Arguments("PAY 12")]
+    public async Task Text_that_only_ends_in_or_resembles_a_key_is_no_key(string text)
+    {
+        await Assert.That(Found(text)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("utf-8-fix")]
+    [Arguments("ISO-8601-dates")]
+    [Arguments("OTHER-12")]
+    public async Task Text_of_a_keys_shape_that_names_no_configured_project_is_no_key(string text)
+    {
+        await Assert.That(Found(text)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Every_distinct_key_is_found_once_in_the_order_it_first_appears()
+    {
+        await Assert.That(string.Join(' ', Found("WEB-7/pay-12-and-PAY-12-and-PAY-3", "PAY", "WEB"))).IsEqualTo("WEB-7 PAY-12 PAY-3");
+    }
+
+    [Test]
+    public async Task Where_two_configured_projects_could_be_read_the_longer_one_is_the_key()
+    {
+        // A project key may hold an underscore. With both configured the text names the longer project.
+        await Assert.That(Found("fix/WEB_API-7", "API", "WEB_API")).IsEquivalentTo(new[] { "WEB_API-7" });
+        await Assert.That(Found("fix/WEB_API-7", "WEB_API", "API")).IsEquivalentTo(new[] { "WEB_API-7" });
+    }
+
+    [Test]
+    public async Task An_underscore_before_a_key_is_a_boundary_when_the_longer_project_is_not_configured()
+    {
+        await Assert.That(Found("fix/WEB_API-7", "API")).IsEquivalentTo(new[] { "API-7" });
+    }
+}
