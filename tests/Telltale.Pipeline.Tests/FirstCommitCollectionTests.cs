@@ -350,6 +350,33 @@ public class FirstCommitCollectionTests
     }
 
     [Test]
+    public async Task A_pull_request_whose_reviews_and_commits_both_fail_counts_once_toward_the_failures_in_a_row()
+    {
+        // Three pull requests. GitHub refuses the reviews and the commits of the first and of the second:
+        // four requests fail in a row, of two pull requests. The third can be read.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithAPullRequest(pipeline, 3);
+        foreach (var number in new[] { 1, 2 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls/{number}/reviews", _ => true, Answer("a refusal"));
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // Two pull requests failed, not three: the read is not stopped, and each is stored without what could not be read.
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history || ', ' || commits FROM pull_request ORDER BY pr_number")).ToArray())
+            .IsEquivalentTo(new[] { "1: failed, failed", "2: failed, failed", "3: read, read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(string.Concat(new[] { 1, 2 }.Select(number =>
+            $"GitHub: the reviews of a pull request could not be read (GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls/{number}/reviews?per_page=100.). "
+            + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.\n"
+            + $"GitHub: the commits of a pull request could not be read ({MessageOf("a refusal", number)}). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n")));
+    }
+
+    [Test]
     public async Task A_pull_request_left_out_because_the_limit_was_used_up_at_its_commits_is_not_said_to_be_stored_without_its_reviews()
     {
         // Five pull requests, read by number. The reviews of the second are refused, and so are those of the
