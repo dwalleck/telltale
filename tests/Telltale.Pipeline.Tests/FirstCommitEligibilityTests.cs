@@ -28,6 +28,12 @@ public class FirstCommitEligibilityTests
         ORDER BY population_position
         """;
 
+    /// <summary>The two counts of this ticket and the pairs, as the owner asks for them with the <c>query</c> command.</summary>
+    private const string OwnerQuery =
+        "SELECT population, commit_after_delivery_issue_count, work_observed_issue_count, pair_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position;";
+
+    private const string OwnerQueryHead = "| population | commit_after_delivery_issue_count | work_observed_issue_count | pair_count |\n| --- | --- | --- | --- |\n";
+
     /// <summary>What derive keeps of the one issue: its first commit time, why it has none, the two flags, the weaker date and the offset in hours.</summary>
     private const string TheIssue =
         "SELECT first_commit, reason, commit_predates_creation, commit_after_delivery, work_observed_by, offset_days * 24 FROM first_commit_issue";
@@ -234,6 +240,9 @@ public class FirstCommitEligibilityTests
             "- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), "
             + "and another of its pull requests opened by the delivery has a whole history whose earliest author time is not after the delivery. "
             + "That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n");
+
+        // The owner's query gives the same counts, and no date of the issue.
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, OwnerQuery)).IsEqualTo(OwnerQueryHead + "| delivered | 0 | 1 | NULL |\n| brief start | 0 | 1 | 0 |\n");
     }
 
     /// <summary>The pull requests of the issue as derive keeps them: number, state of the history, earliest author time, and whether it is the first.</summary>
@@ -387,6 +396,7 @@ public class FirstCommitEligibilityTests
         await Assert.That(HoursGivenIn(section)).IsEmpty();
         await Assert.That(section).Contains(
             "- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n");
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, OwnerQuery)).IsEqualTo(OwnerQueryHead + "| delivered | 1 | 0 | NULL |\n| brief start | 1 | 0 | 0 |\n");
     }
 
     [Test]
@@ -436,6 +446,7 @@ public class FirstCommitEligibilityTests
             TableHead
             + "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |");
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, OwnerQuery)).IsEqualTo(OwnerQueryHead + "| delivered | NULL | NULL | NULL |\n| brief start | NULL | NULL | NULL |\n");
     }
 
     [Test]
