@@ -130,6 +130,47 @@ public class FirstCommitByDeliverySprintTests
     }
 
     [Test]
+    public async Task When_the_sprints_rows_are_read_in_part_too_the_report_says_the_second_table_rests_on_the_same_reads()
+    {
+        // Owner decision D124. Pull requests are collected from Saturday 10 January, after sprint 41 began.
+        // Of the defining case's two, the abandoned first attempt was last updated on Wednesday the 7th and is
+        // not collected; the merged one got a review on Monday the 12th and is, with its commit of Wednesday
+        // 10:00, 26 hours before the first entry. FAKE-2 is delivered between the sprints, and its pull
+        // request, opened on the 16th, is collected.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        pipeline.Jira.AddSprint42();
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-10";
+        github.PullRequests.Single(pullRequest => pullRequest.Number == Merged).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 12, 12));
+        AddIssueDeliveredBetweenSprints(pipeline, "FAKE-2");
+        AddPullRequestWithOneCommit(github, 7311, "FAKE-2", opened: Local(2026, 1, 16, 10), authored: Local(2026, 1, 15, 12));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Both the sprint's rows and the rows with no sprint are partial, each with an issue and its pair.
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT sprint_id, population, coverage, issue_count, first_commit_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id IS NOT '42' ORDER BY sprint_id IS NULL, population_position;")).IsEqualTo(
+            """
+            | sprint_id | population | coverage | issue_count | first_commit_issue_count | pair_count | median_offset_hours | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
+            | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+            | 41 | delivered | partial | 1 | 1 | NULL | NULL | NULL | NULL | NULL |
+            | 41 | brief start | partial | 1 | 1 | 1 | -26 | 1 | NULL | NULL |
+            | NULL | delivered | partial | 1 | 1 | NULL | NULL | NULL | NULL | NULL |
+            | NULL | brief start | partial | 1 | 1 | 1 | -24 | 1 | NULL | NULL |
+
+            """.ReplaceLineEndings("\n"));
+
+        // The line on the sprint's rows comes first and says why; the line on the second table follows it
+        // and gives no reason of its own.
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(
+            "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
+            + "- The pull requests of the configured repositories were not all read for this sprint: ");
+        await Assert.That(section).Contains(
+            "\n- The second table rests on the same reads as this sprint's rows: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n"
+            + "- An issue's pull requests are");
+    }
+
+    [Test]
     public async Task An_issue_of_an_excluded_type_is_in_no_number_of_the_evidence_in_its_sprint_or_between_sprints_and_Jira_still_counts_it()
     {
         // Beside the defining case, two issues of the Spike type, each with a pull request of its own and a
