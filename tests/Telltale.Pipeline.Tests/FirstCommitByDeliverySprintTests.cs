@@ -382,7 +382,7 @@ public class FirstCommitByDeliverySprintTests
             + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
-            + "Jira's own figures count them, but for an epic or a sub-task, which the tool does not collect: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
+            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
             + "- The second table is of the issues delivered between sprint windows, in the whole store, but for the types left out: they are in no sprint's rows, and the table is the same in every sprint's report.\n"
             + "- Offset for the issues whose cycle starts with a brief visit: ");
 
@@ -461,7 +461,7 @@ public class FirstCommitByDeliverySprintTests
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
             "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
-            + "Jira's own figures count them, but for an epic or a sub-task, which the tool does not collect: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
     }
 
     [Test]

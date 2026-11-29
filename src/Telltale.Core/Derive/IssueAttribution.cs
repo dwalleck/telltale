@@ -132,12 +132,15 @@ public sealed class IssueAttribution
         // Which routes name which issue, attributed or not. A key names an issue when it is one stored
         // issue's key: by every route that found it for a stored pull request of a configured repository.
         // A link names its issue also when the store does not hold the pull request, since the row that
-        // names it is there.
+        // names it is there; it stands for the issue's key, so it names the issue under the same condition
+        // as a key does. A key two stored issues share names neither, by any route, as it attributes to
+        // neither: an issue is never named by a route and without a match at once.
+        bool NamesOneIssue(string issueId) => keyOfIssue.TryGetValue(issueId, out var key) && issuesByKey[key].Count() == 1;
         var routesNaming = named
             .SelectMany(one => found[(one.PullRequest.Host, one.PullRequest.Repository, one.PullRequest.Number)])
             .Where(one => issuesByKey[one.IssueKey].Count() == 1)
             .Select(one => (IssueId: issuesByKey[one.IssueKey].Single(), one.Route))
-            .Concat(raw.PullRequestLinks.Where(link => Configured(link.Host, link.Repository) && keyOfIssue.ContainsKey(link.IssueId)).Select(link => (link.IssueId, Route: IssueKeyRoutes.JiraLink)))
+            .Concat(raw.PullRequestLinks.Where(link => Configured(link.Host, link.Repository) && NamesOneIssue(link.IssueId)).Select(link => (link.IssueId, Route: IssueKeyRoutes.JiraLink)))
             .ToLookup(one => one.IssueId, one => one.Route, StringComparer.Ordinal);
         return new IssueAttribution(
             attributed,

@@ -7,9 +7,10 @@
 -- links' (the pull requests Jira lists for an issue) or 'jira commit links' (the commits it lists), and
 -- source_position orders them: the hosts as they are configured, then the two of Jira.
 --
--- state is what first_commit_source holds of the source, made a matter of the sprint in two ways.
+-- state says what the sprint's rows rest on of the source.
 --
--- For a pull request host it is one of:
+-- For a pull request host it is what first_commit_source holds of the host, with its start date made a matter
+-- of the sprint:
 --   'read'              the host's last collection ended, went through every configured repository and
 --                       looked at every listed pull request for issue keys, and no start date counts against
 --                       the sprint's rows;
@@ -23,20 +24,24 @@
 --   'failed read'       the host's last collection failed;
 --   'not read'          the host is configured and no collection of it has ever ended or failed.
 --
--- For the pull requests Jira lists, and for the commits it lists, each by its own reads (owner decision D142):
---   'read'        their last read ended, and the store holds them, as the issue is now, for every issue in
---                 the sprint's rows (first_commit_issue.links_not_held, .commits_not_held);
---   'partial'     their last read ended, and for an issue in the sprint's rows they are not held as the
---                 issue is now: they could not be read for it, or were not asked for since it was fetched or
---                 last changed. Such an issue makes read in part the rows of the sprint it was delivered in,
---                 or the rows with no sprint, and those of no other sprint (owner decision D138);
---   'failed read' their last read failed: it stopped part-way, or came to its end with those of none of the
---                 three or more issues it asked about (owner decisions D140 and D145). Every sprint's rows
---                 are then read in part, as they are while a host's last collection failed (owner decision
---                 D121), whichever issues the store holds them for;
---   'not read'    they were never read.
--- An issue that is in no row (one that is not delivered, or of a type the setting leaves out) changes no
--- sprint's state here.
+-- For the pull requests Jira lists, and for the commits it lists, each by its own reads (owner decision D142),
+-- it rests on the issues in the sprint's rows and on nothing else (owner decision D138):
+--   'read'    the store holds them, as the issue is now, for every issue in the sprint's rows
+--             (first_commit_issue.links_not_held, .commits_not_held), whatever became of the last read;
+--   'partial' for an issue in the sprint's rows they are not held as the issue is now: they could not be
+--             read for it, or were not asked for since it was fetched or last changed, which is also so of an
+--             issue that a read which stopped never came to, and of every issue while they were never read.
+-- Such an issue makes read in part the rows of the sprint it was delivered in, or the rows with no sprint,
+-- and those of no other sprint. So a failed read of what Jira lists does not by itself make any sprint's rows
+-- read in part: a sprint whose issues are all held from an earlier read rests on them as before, and stays
+-- as it is from one sync to the next while nothing of it changes. An issue that is in no row (one that is not
+-- delivered, or of a type the setting leaves out) changes no sprint's state here.
+--
+-- source_state is what first_commit_source holds of the source over the whole store, the same in every row of
+-- the source: 'read', 'partial', 'failed read' or 'not read'. For what Jira lists it says what the last read
+-- came to ('failed read': it stopped part-way, or came to its end with those of none of the three or more
+-- issues it asked about, owner decisions D140 and D145), which a report says beside what the sprint's rows
+-- rest on (owner decision D121).
 --
 -- Only under 'read' in every row of a sprint but that of the commits is an issue without an attributed pull
 -- request an issue the sources were searched for: first_commit_evidence_per_sprint.coverage is 'complete'
@@ -59,13 +64,13 @@ SELECT w.sprint_id,
        s.source,
        s.position AS source_position,
        CASE
-           WHEN s.state NOT IN ('read', 'partial') THEN s.state
            WHEN s.source = 'jira development links' THEN CASE WHEN COALESCE(n.links, 0) = 1 THEN 'partial' ELSE 'read' END
            WHEN s.source = 'jira commit links' THEN CASE WHEN COALESCE(n.commits, 0) = 1 THEN 'partial' ELSE 'read' END
-           WHEN s.state = 'partial' THEN 'partial'
+           WHEN s.state <> 'read' THEN s.state
            WHEN s.collect_from IS NOT NULL AND (w.sprint_id IS NULL OR w.started < s.collect_from) THEN 'from a start date'
            ELSE 'read'
-       END AS state
+       END AS state,
+       s.state AS source_state
 FROM counted_in w
 CROSS JOIN first_commit_source s
 LEFT JOIN not_held n ON n.sprint_id IS w.sprint_id;

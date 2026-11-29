@@ -251,6 +251,32 @@ public class IssueAttributionRulesTests
     }
 
     [Test]
+    public async Task A_key_that_two_stored_issues_share_names_neither_by_any_route_as_it_attributes_to_neither()
+    {
+        // Two stored issues hold the key FAKE-1. Pull request 1 has that key in its branch name, and Jira
+        // lists pull request 2 for the first of the two. Which issue the key means is not known, so neither
+        // pull request is attributed, and neither route names an issue: an issue is never named by a route
+        // and without a match at once.
+        var raw = Rows([PullRequest(1), PullRequest(2)]) with
+        {
+            Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-1")],
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-1")],
+            PullRequestLinks = [Link("1", 2)],
+            IssueLinkReads = [Read("1"), Read("2")],
+        };
+
+        var evidence = FirstCommitEvidence.WithCandidatesOf(
+            raw,
+            new FirstCommitEvidenceSettings(new HashSet<string>()),
+            Repositories,
+            [.. raw.Issues.Select(issue => new FirstCommitEvidence.DeliveredIssue(issue, Delivered, Local(2026, 1, 8, 12)))]);
+
+        await Assert.That(evidence.PullRequests).IsEmpty();
+        await Assert.That(evidence.Issues.Select(issue => $"{issue.IssueId}: {issue.Reason}")).IsEquivalentTo(new[] { "1: no match in readable scope", "2: no match in readable scope" });
+        await Assert.That(evidence.IssueRoutes).IsEmpty();
+    }
+
+    [Test]
     public async Task What_Jira_lists_is_held_for_an_issue_only_when_it_was_read_for_the_issue_as_it_is_now_and_each_kind_is_judged_for_itself()
     {
         // FAKE-1: both kinds read as the issue is now. FAKE-2: its pull requests could not be read, and its

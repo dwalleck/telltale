@@ -52,10 +52,10 @@ public class SharedCommitCandidateTests
         FROM issue i ORDER BY i.issue_id
         """;
 
-    /// <summary>The line under the third and the fourth table while the commits Jira lists are not held for every issue as it is now.</summary>
+    /// <summary>The line under the third and the fourth table while the commits Jira lists are not held, as the issue is now, for an issue of the third table and for none of the fourth.</summary>
     private const string CommitsNotAllRead =
         "- The commits Jira lists are not held for every issue as the issue is now: what Jira says of an issue's commits could not be read, or was not asked for since the issue was fetched or last changed. "
-        + "So a number in the third and the fourth table may be short of what Jira has, and \"not known\" stands in them where the store holds nothing: that is not a count of zero. "
+        + "So a number in the third table may be short of what Jira has, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
         + "The first two tables do not rest on those commits.\n";
 
     private static string StoredWithoutCommits(string because) =>

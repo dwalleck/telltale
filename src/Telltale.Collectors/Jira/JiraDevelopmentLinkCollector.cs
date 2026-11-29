@@ -425,12 +425,12 @@ public sealed class JiraDevelopmentLinkCollector
                 + $"Each is stored without {(theReadStopped ? "its links" : "them")} and is asked about again at the next sync.",
         };
 
-        // What a report says of a kind whose read failed, and until when. The report's table of what was
-        // read gives the kind as one whose last read failed, in every sprint's report, for as long as that
-        // is the kind's state: until a read of it ends without failing. That holds whichever way the read
-        // failed. It does not say more: after a read that ended with one or two issues unanswered (owner
-        // decision D140) the kind is no longer a failed read, and a report then says of those issues' own
-        // sprint that the kind is not held for every issue (owner decision D138), which is another sentence.
+        // What a report says of a kind whose read failed, and until when. Under its table of what was
+        // read, every sprint's report says that the kind's last read failed, for as long as that is the
+        // kind's state: until a read of it ends without failing. That holds whichever way the read failed.
+        // It does not say more: which rows are read in part is a matter of the issues the kind is not
+        // held for, each in its own sprint (owner decision D138), during a failed read and after a read
+        // that ended with one or two issues unanswered (owner decision D140) alike.
         const string LinksUntil = "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.";
         const string CommitsUntil = "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.";
         const string BothUntil = "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.";

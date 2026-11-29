@@ -85,7 +85,7 @@ public class FirstCommitEvidenceTests
         | Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
         - The fifth and the sixth table say why an issue has no first commit time. "Without a first commit time" is the number of such issues, and each of them is counted once, in one of the columns after it.
-        - No match: no pull request of the configured repositories names the issue by its key or through a link in Jira, Jira lists none for it outside those repositories, and no commit Jira lists for it is in a commit history the store holds; and none of that rests on something that was not read in full (the table under "What was read", and for a commit Jira lists the third and the fourth table). Such an issue may be one that needed no code: nothing here says that a delivered issue had a pull request.
+        - No match: no pull request of the configured repositories names the issue by its key or through a link in Jira, Jira lists none for it outside those repositories, and no commit Jira lists for it is in a commit history the store holds; and for this issue nothing that could say otherwise was left unread: the hosts and the pull requests Jira lists were read for its row (the table under "What was read"), the commits Jira lists for the issue itself are held, and where it lists one, every history that could hold it was read whole (the third and the fourth table). Such an issue may be one that needed no code: nothing here says that a delivered issue had a pull request.
         - No match, search not complete: nothing was found for the issue either, and that is not a finding that there is nothing: a source of its row was not read in full, or the commits Jira lists for it are not held as the issue is now, or one of them was looked for and the search was not complete.
         - Outside scope: Jira lists for the issue a pull request outside the configured repositories, which the tool does not read, and nothing else was found for it.
         - Candidate only: a commit Jira lists for the issue is in the commit history of a pull request, and no pull request of the configured repositories was found that names the issue by its key or through a link. A shared commit attributes nothing.
@@ -119,7 +119,7 @@ public class FirstCommitEvidenceTests
         | Commits Jira lists | held for every issue | held for every issue |
 
         - The table says what each source of this section's numbers was when they were built. The first two tables, and the seventh and the eighth, rest on the pull request hosts and on the pull requests Jira lists among an issue's development links. The third and the fourth rest on the commits Jira lists there as well, and so do the fifth and the sixth.
-        - "Read" is said of a host whose last read ended, went through every repository configured for it and ran with this evidence turned on, when no start date counts against the column's rows. "Held for every issue" is said of the pull requests Jira lists, and of the commits it lists, when their last read ended and the store holds them for every issue in the column's rows as the issue is now.
+        - "Read" is said of a host whose last read ended, went through every repository configured for it and ran with this evidence turned on, when no start date counts against the column's rows. "Held for every issue" is said of the pull requests Jira lists, and of the commits it lists, when the store holds them for every issue in the column's rows as the issue is now, whatever became of the last read of them.
 
         """;
 

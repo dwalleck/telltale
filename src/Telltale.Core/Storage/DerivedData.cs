@@ -633,11 +633,12 @@ public static class FirstCommitSources
 }
 
 /// <summary>
-/// The values of <c>state</c> in the metric view <c>first_commit_source_per_sprint</c>: what a source of the
-/// first-commit evidence was for one sprint's rows. They are <see cref="FirstCommitSource.State"/>'s four,
-/// made a matter of the sprint: a host that was read is <see cref="FromAStartDate"/> for a sprint its start
-/// date counts against (owner decision D124), and what Jira lists is <see cref="PullRequestCoverageStates.Partial"/>
-/// only for the sprint in which an issue it is not held for was delivered (owner decision D138).
+/// The values of <c>state</c> in the metric view <c>first_commit_source_per_sprint</c>: what one sprint's
+/// rows rest on of a source of the first-commit evidence. For a host they are <see cref="FirstCommitSource.State"/>'s
+/// four, and a host that was read is <see cref="FromAStartDate"/> for a sprint its start date counts
+/// against (owner decision D124). What Jira lists is <see cref="PullRequestCoverageStates.Read"/> for a sprint
+/// whose issues it is all held for and <see cref="PullRequestCoverageStates.Partial"/> for the sprint in which
+/// an issue it is not held for was delivered, whatever became of its last read (owner decision D138).
 /// </summary>
 public static class FirstCommitSourceStates
 {
