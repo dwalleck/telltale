@@ -183,11 +183,33 @@ public sealed record DerivedSource(
     /// <summary>Whether the rebuild built the first-commit evidence: the setting was there. A report has the section only then.</summary>
     public bool FirstCommitEvidenceBuilt => FirstCommitEvidence != NoFirstCommitEvidence;
 
+    /// <summary>
+    /// How many issue types the rebuild left out of the first-commit evidence (owner decision D117): the
+    /// length of the list in <see cref="FirstCommitEvidence"/>, and 0 when the setting was left out. A report
+    /// says that types are left out only when this is not 0.
+    /// </summary>
+    public int IssueTypesLeftOutOfFirstCommitEvidence
+    {
+        get
+        {
+            if (!FirstCommitEvidenceBuilt)
+            {
+                return 0;
+            }
+
+            using var evidence = System.Text.Json.JsonDocument.Parse(FirstCommitEvidence);
+            return evidence.RootElement.GetProperty(ExcludedIssueTypeIdsName).GetArrayLength();
+        }
+    }
+
+    /// <summary>The name of the list of issue types in <see cref="FirstCommitEvidence"/>. The one place that spells it.</summary>
+    private const string ExcludedIssueTypeIdsName = "excludedIssueTypeIds";
+
     /// <summary><see cref="FirstCommitEvidence"/> for the setting as derive applies it: the form the store keeps.</summary>
     public static string FirstCommitEvidenceOf(FirstCommitEvidenceSettings? evidence) =>
         evidence is null
             ? NoFirstCommitEvidence
-            : System.Text.Json.JsonSerializer.Serialize(new SortedDictionary<string, string[]>(StringComparer.Ordinal) { ["excludedIssueTypeIds"] = [.. evidence.ExcludedIssueTypeIds.Order(StringComparer.Ordinal)] });
+            : System.Text.Json.JsonSerializer.Serialize(new SortedDictionary<string, string[]>(StringComparer.Ordinal) { [ExcludedIssueTypeIdsName] = [.. evidence.ExcludedIssueTypeIds.Order(StringComparer.Ordinal)] });
 
     /// <summary><see cref="PullRequestRepositories"/> when no pull request host is configured. The one place that spells it.</summary>
     public const string NoPullRequestRepositories = "{}";

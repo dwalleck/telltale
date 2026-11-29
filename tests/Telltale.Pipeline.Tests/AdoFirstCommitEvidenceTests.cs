@@ -76,7 +76,7 @@ public class AdoFirstCommitEvidenceTests
         // The same section, word for word: one covered issue, a first commit before the issue was created, 72 hours before the first work-status entry.
         var section = SectionOf(await onAzureDevOps.ReadReportAsync(41));
         await Assert.That(section).IsEqualTo(SectionOf(await onGitHub.ReadReportAsync(41)));
-        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |\n").And.Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -72.0 hours.");
+        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |\n").And.Contains("1 has one, and the median offset is -72.0 hours.");
 
         // Every commit of both pull requests, each with its author time and never its committer time: the
         // Sunday on which one commit was committed is nowhere.
@@ -281,7 +281,7 @@ public class AdoFirstCommitEvidenceTests
             "SELECT population, issue_count, attributed_issue_count, pair_count, median_offset_hours, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position")).ToArray())
             .IsEquivalentTo(new (string, long, long?, long?, double?, string)[] { ("delivered", 1, 1, null, null, "partial"), ("brief start", 1, 1, 1, -26d, "partial") });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -26.0 hours.");
+        await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours.");
         await Assert.That(section).Contains("its pull requests are collected from a start date (collectFrom) and this sprint began before it. ").And.Contains("An issue's first pull request is the first one that was collected, which need not be the first it had.\n");
     }
 }
