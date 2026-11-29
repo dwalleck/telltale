@@ -23,9 +23,15 @@ public class FirstCommitCoverageTests
         """;
 
     private const string NotEverythingIsInTheStore =
-        "- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. "
+        "- The sources of this evidence were not all read for this sprint: the table under \"What was read\" says which, and why. "
         + "So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
         + "An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
+
+    /// <summary>The head of the table of what was read, the section's last, and the two notes that every report has under it.</summary>
+    private const string WhatWasRead =
+        "\n### What was read\n\n"
+        + "| Source | This sprint's rows | Rows of the issues delivered between sprints |\n"
+        + "| --- | --- | --- |\n";
 
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
@@ -65,8 +71,16 @@ public class FirstCommitCoverageTests
             + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
             + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: it is not known how many have one, so no median is given.\n"
             + NotEverythingIsInTheStore
-            + BetweenSprintsRestOnTheSameReads
+            + BetweenSprintsSourcesNotAllRead
             + "- An issue's pull requests are");
+
+        // Which source it is, and that Jira's own two were read, is in the section's last table.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            WhatWasRead
+            + "| GitHub | last read failed | last read failed |\n"
+            + "| Pull requests Jira lists | held for every issue | held for every issue |\n"
+            + "| Commits Jira lists | held for every issue | held for every issue |\n").And.EndsWith(
+            "- GitHub's last read failed: GitHub could not be read when pull requests were last collected. The store holds what earlier reads brought in, and what that read had read whole before it stopped.\n");
     }
 
     [Test]
@@ -95,5 +109,11 @@ public class FirstCommitCoverageTests
         await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known | not known | not known |\n");
         await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.");
         await Assert.That(section).Contains(NotEverythingIsInTheStore);
+
+        // The last table says which source and why. The start date counts against the issues delivered
+        // between sprints too, whichever sprint's report this is.
+        await Assert.That(section).Contains(WhatWasRead + "| GitHub | read from a start date | read from a start date |\n").And.EndsWith(
+            "- GitHub is read from a start date: its pull requests are collected from a start date (collectFrom), and one last updated before it is not collected. "
+            + "That counts against a sprint that began before the date, and against the issues delivered between sprints in every sprint's report: no sprint that began after the date says of them that their pull requests are all in the store.\n");
     }
 }

@@ -44,11 +44,13 @@
 -- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
 -- commit before it, though a report prints the offset as 0.0.
 --
--- coverage says what the counts up to here rest on: 'complete' when every source of that evidence
--- (first_commit_source: each pull request host, and Jira's development links, which are the pull requests
--- Jira lists) was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
--- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
--- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
+-- coverage says what the counts up to here rest on: 'complete' when every source of that evidence is 'read'
+-- for the row's sprint (first_commit_source_per_sprint: each pull request host, and Jira's development
+-- links, which are the pull requests Jira lists), and 'partial' otherwise. That view makes a source a matter
+-- of the sprint: a host whose pull requests are collected from a start date is not 'read' for a sprint that
+-- began before it (owner decision D124; the row with no sprint is 'partial' whenever there is such a date),
+-- and the pull requests Jira lists are not 'read' for the sprint in which an issue they are not held for was
+-- delivered, and for that sprint alone (owner decision D138). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
 -- null where the row has issues and the store holds nothing for the count: what a source that was not read
 -- would add is not known, and is not zero. A row with no issue in it has 0 in every count, also under
 -- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
@@ -76,12 +78,46 @@
 -- the commit agrees with that route, and the pull request is one pull request in every count above.
 --
 -- commit_link_coverage says what those counts rest on beside coverage: 'complete' when the commits Jira
--- lists were read for every issue (the row 'jira commit links' of first_commit_source is 'read'), and
--- 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
+-- lists are held for every issue in the row's sprint (the row 'jira commit links' of
+-- first_commit_source_per_sprint is 'read' for it; owner decision D138 holds for the commits as for the
+-- pull requests), and 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
 -- the pull request links were read, and then coverage and every count before these are as they are without
 -- any commit. Those counts follow the rule for a count of nothing (null where the row has issues, 0 in a
 -- row with none) when either coverage or commit_link_coverage is 'partial'; the counts before them follow
 -- it by coverage alone.
+--
+-- The ten counts after those say why an issue has no first commit time (first_commit_issue.reason; the
+-- spec's "Report"). no_first_commit_issue_count is how many issues have none, and each of them is in exactly
+-- one of the nine after it: one for each reason, with 'no match in readable scope' divided in two (owner
+-- decision D147).
+-- no_match_issue_count is how many such issues were searched for everywhere: the row's coverage is
+-- 'complete', and the commits Jira lists for the issue are held and there are none, or every history that
+-- could hold one was read whole (candidate_lookup is null or 'no candidate'). It is the one count that says
+-- a search found nothing, and the member step decides it for each issue (searched_whole).
+-- no_match_search_incomplete_issue_count is how many issues nothing was found for by a search that was not
+-- of everything: a source of the row was not read whole, or the commits Jira lists for the issue are not
+-- held, or one was looked for and the search was not complete. That is never a finding that the issue has
+-- no pull request. It is a count the store can always give, so it is a number in every row, also in a row
+-- read in part (owner decision D147).
+-- outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count,
+-- post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count and
+-- unusable_date_issue_count count the issues of the other seven reasons, by what the store holds. They
+-- follow the rule for a count of nothing by coverage. no_match_issue_count and candidate_only_issue_count
+-- rest on the commits Jira lists as well, but only on those of an issue that could still come under them: one
+-- nothing was found for (or, for a candidate only, one with nothing but a pull request outside the configured
+-- repositories) whose commits are not held. An issue with a first commit time, or with another reason, can
+-- come under neither whatever its commits are. So under 'complete' coverage the two are counts, 0 too, unless
+-- the row has such an issue, and then a count of none is null; where no issue of the row is without a first
+-- commit time every reason is 0 (owner decision D131: a count over no issues is 0). Under 'partial' coverage a
+-- row with issues has null in no_match_issue_count, whatever the store holds.
+--
+-- The last four counts are of the routes by which a pull request of a configured repository names an issue
+-- (first_commit_issue_route): key_in_branch_issue_count, key_in_title_issue_count and jira_link_issue_count
+-- are how many issues each route names, and any_route_issue_count how many are named by at least one. The
+-- routes overlap, so the last is counted for itself and is not the sum of the three. A route names an issue
+-- whether or not the pull request is attributed to it (owner decision D146): any_route_issue_count is attributed_issue_count and,
+-- beside it, the issues that only a pull request with another issue's key or one the store does not hold
+-- names. They follow the rule for a count of nothing by coverage.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
@@ -104,17 +140,24 @@ population AS (
 ),
 covered AS (
     SELECT w.sprint_id,
-           COALESCE(MIN(s.source = 'jira commit links' OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS complete,
+           COALESCE(MIN(s.source = 'jira commit links' OR s.state = 'read'), 0) AS complete,
            COALESCE(MIN(s.source <> 'jira commit links' OR s.state = 'read'), 0) AS commits_complete
     FROM counted_in w
-    LEFT JOIN first_commit_source s ON 1 = 1
+    LEFT JOIN first_commit_source_per_sprint s ON s.sprint_id IS w.sprint_id
     GROUP BY w.sprint_id
 ),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole,
+           e.reason, e.commits_not_held,
+           (d.complete = 1 AND (e.candidate_lookup IS NULL OR e.candidate_lookup = 'no candidate')) AS searched_whole,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'branch')    AS key_in_branch,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'title')     AS key_in_title,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'jira link') AS jira_link,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id)                           AS any_route
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
+    JOIN covered d ON d.sprint_id IS c.delivery_sprint_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
 ),
 counted AS (
@@ -135,7 +178,23 @@ counted AS (
            SUM(COALESCE(m.candidate_lookup = 'no candidate', 0))        AS no_candidate_issue_count,
            SUM(COALESCE(m.candidate_lookup = 'incomplete', 0))          AS candidate_lookup_incomplete_issue_count,
            SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count,
-           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count
+           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count,
+           SUM(m.first_commit IS NULL)                                                            AS no_first_commit_issue_count,
+           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.searched_whole = 1, 0))     AS no_match_issue_count,
+           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.searched_whole = 0, 0))     AS no_match_search_incomplete_issue_count,
+           SUM(COALESCE(m.reason = 'outside scope', 0))                                           AS outside_scope_issue_count,
+           SUM(COALESCE(m.reason = 'candidate only', 0))                                          AS candidate_only_issue_count,
+           SUM(COALESCE(m.reason = 'conflicting attribution', 0))                                 AS conflicting_attribution_issue_count,
+           SUM(COALESCE(m.reason = 'post-delivery PR only', 0))                                   AS post_delivery_only_issue_count,
+           SUM(COALESCE(m.reason = 'first PR ambiguous', 0))                                      AS ambiguous_first_pr_issue_count,
+           SUM(COALESCE(m.reason = 'missing history', 0))                                         AS missing_history_issue_count,
+           SUM(COALESCE(m.reason = 'unusable date', 0))                                           AS unusable_date_issue_count,
+           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.commits_not_held = 1, 0))   AS could_be_no_match,
+           SUM(COALESCE(m.reason IN ('no match in readable scope', 'outside scope') AND m.commits_not_held = 1, 0)) AS could_be_candidate_only,
+           SUM(m.key_in_branch)                                                                   AS key_in_branch_issue_count,
+           SUM(m.key_in_title)                                                                    AS key_in_title_issue_count,
+           SUM(m.jira_link)                                                                       AS jira_link_issue_count,
+           SUM(m.any_route)                                                                       AS any_route_issue_count
     FROM member m
     GROUP BY m.population, m.sprint_id
 ),
@@ -172,7 +231,21 @@ SELECT w.sprint_id,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.no_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.no_candidate_issue_count, 0), 0) END AS no_candidate_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_lookup_incomplete_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_lookup_incomplete_issue_count, 0), 0) END AS candidate_lookup_incomplete_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count,
-       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.no_first_commit_issue_count, 0) ELSE NULLIF(COALESCE(c.no_first_commit_issue_count, 0), 0) END AS no_first_commit_issue_count,
+       CASE WHEN v.complete = 1 AND COALESCE(c.could_be_no_match, 0) = 0 THEN COALESCE(c.no_match_issue_count, 0) ELSE NULLIF(COALESCE(c.no_match_issue_count, 0), 0) END AS no_match_issue_count,
+       COALESCE(c.no_match_search_incomplete_issue_count, 0) AS no_match_search_incomplete_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.outside_scope_issue_count, 0) ELSE NULLIF(COALESCE(c.outside_scope_issue_count, 0), 0) END AS outside_scope_issue_count,
+       CASE WHEN v.complete = 1 AND COALESCE(c.could_be_candidate_only, 0) = 0 THEN COALESCE(c.candidate_only_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_only_issue_count, 0), 0) END AS candidate_only_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.conflicting_attribution_issue_count, 0) ELSE NULLIF(COALESCE(c.conflicting_attribution_issue_count, 0), 0) END AS conflicting_attribution_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.post_delivery_only_issue_count, 0) ELSE NULLIF(COALESCE(c.post_delivery_only_issue_count, 0), 0) END AS post_delivery_only_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.ambiguous_first_pr_issue_count, 0) ELSE NULLIF(COALESCE(c.ambiguous_first_pr_issue_count, 0), 0) END AS ambiguous_first_pr_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.missing_history_issue_count, 0) ELSE NULLIF(COALESCE(c.missing_history_issue_count, 0), 0) END AS missing_history_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.unusable_date_issue_count, 0) ELSE NULLIF(COALESCE(c.unusable_date_issue_count, 0), 0) END AS unusable_date_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_branch_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_branch_issue_count, 0), 0) END AS key_in_branch_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_title_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_title_issue_count, 0), 0) END AS key_in_title_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.jira_link_issue_count, 0) ELSE NULLIF(COALESCE(c.jira_link_issue_count, 0), 0) END AS jira_link_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.any_route_issue_count, 0) ELSE NULLIF(COALESCE(c.any_route_issue_count, 0), 0) END AS any_route_issue_count
 FROM counted_in w
 CROSS JOIN population p
 JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population

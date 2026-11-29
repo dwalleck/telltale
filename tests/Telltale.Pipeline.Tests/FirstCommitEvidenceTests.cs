@@ -52,9 +52,11 @@ public class FirstCommitEvidenceTests
         - Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. A pull request linked to an issue without moving that time is seen at the next backfill.
         - A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.
         - A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.
-        - Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. That time says work existed by then. It is not the first commit time, and such an issue is in no offset.
+        - Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns "History missing" and "No usable date" of the fifth and the sixth table), and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. That time says work existed by then. It is not the first commit time, and such an issue is in no offset.
         - This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.
         - A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.
+
+        ### Commits Jira lists for an issue
 
         | Commits Jira lists for the issues delivered in this sprint | Found in one pull request | Found in several pull requests | In none | Search not complete | In a pull request of the issue |
         | --- | ---: | ---: | ---: | ---: | ---: |
@@ -69,6 +71,55 @@ public class FirstCommitEvidenceTests
         - The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. An issue is counted once: under one pull request when one of those histories holds such a commit, under several when more than one does, and under none when none does and everything that could hold one was read whole. The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. An issue for which Jira lists no commit is in none of the four. "Not known" stands in these tables as in the first two: it is not a count of zero.
         - A pull request that holds such a commit is a candidate for the issue and no more: a commit two things share does not say that the pull request is the issue's. Holding the commit does not put it among the issue's pull requests in the first two tables, gives the issue no first commit time and no offset, and never makes it the issue's first pull request; and it takes no pull request from an issue that has one by its key or by a link. The last column counts the issues of which a pull request that is the issue's own, by a key or a link, holds such a commit: there the commit agrees with the key or the link, and the pull request is still counted once.
         - The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. A commit that names an issue without moving that time is seen at the next backfill.
+
+        ### Why an issue has no first commit time
+
+        | Delivered in this sprint | Without a first commit time | No match | No match, search not complete | Outside scope | Candidate only | Conflicting attribution | Opened after the delivery only | First pull request ambiguous | History missing | No usable date |
+        | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+        | All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+        | Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+        | Delivered between sprints, in the whole store | Without a first commit time | No match | No match, search not complete | Outside scope | Candidate only | Conflicting attribution | Opened after the delivery only | First pull request ambiguous | History missing | No usable date |
+        | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+        | All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+        | Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+        - The fifth and the sixth table say why an issue has no first commit time. "Without a first commit time" is the number of such issues, and each of them is counted once, in one of the columns after it.
+        - No match: no pull request of the configured repositories names the issue by its key or through a link in Jira, Jira lists none for it outside those repositories, and no commit Jira lists for it is in a commit history the store holds; and for this issue nothing that could say otherwise was left unread: the hosts and the pull requests Jira lists were read for its row (the table under "What was read"), the commits Jira lists for the issue itself are held, and where it lists one, every history that could hold it was read whole (the third and the fourth table). Such an issue may be one that needed no code: nothing here says that a delivered issue had a pull request.
+        - No match, search not complete: nothing was found for the issue either, and that is not a finding that there is nothing: a source of its row was not read in full, or the commits Jira lists for it are not held as the issue is now, or one of them was looked for and the search was not complete.
+        - Outside scope: Jira lists for the issue a pull request outside the configured repositories, which the tool does not read, and nothing else was found for it.
+        - Candidate only: a commit Jira lists for the issue is in the commit history of a pull request, and no pull request of the configured repositories was found that names the issue by its key or through a link. A shared commit attributes nothing.
+        - Conflicting attribution: every pull request of the configured repositories that names the issue has another issue's key found for it as well, so none is attributed to it.
+        - Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.
+        - First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.
+        - History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.
+        - No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.
+
+        ### By which route a pull request names an issue
+
+        | Delivered in this sprint | Key in the source branch | Key in the title | Link in Jira | By any route |
+        | --- | ---: | ---: | ---: | ---: |
+        | All issues | 1 | 0 | 0 | 1 |
+        | Cycle starts with a brief visit | 1 | 0 | 0 | 1 |
+
+        | Delivered between sprints, in the whole store | Key in the source branch | Key in the title | Link in Jira | By any route |
+        | --- | ---: | ---: | ---: | ---: |
+        | All issues | 0 | 0 | 0 | 0 |
+        | Cycle starts with a brief visit | 0 | 0 | 0 | 0 |
+
+        - The seventh and the eighth table count the issues that a pull request of the configured repositories names, by the route that names them: the issue's key is in the pull request's source branch name, or in its title, or Jira lists the pull request among the issue's development links. The routes overlap: an issue named by two of them is in both columns, and once under "By any route", so the three need not add up to it.
+        - An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: such an issue is under "Conflicting attribution" or "History missing" in the fifth and the sixth table.
+
+        ### What was read
+
+        | Source | This sprint's rows | Rows of the issues delivered between sprints |
+        | --- | --- | --- |
+        | GitHub | read | read |
+        | Pull requests Jira lists | held for every issue | held for every issue |
+        | Commits Jira lists | held for every issue | held for every issue |
+
+        - The table says what each source of this section's numbers was when they were built. The first two tables, and the seventh and the eighth, rest on the pull request hosts and on the pull requests Jira lists among an issue's development links. The third and the fourth rest on the commits Jira lists there as well, and so do the fifth and the sixth.
+        - "Read" is said of a host whose last read ended, went through every repository configured for it and ran with this evidence turned on, when no start date counts against the column's rows. "Held for every issue" is said of the pull requests Jira lists, and of the commits it lists, when the store holds them for every issue in the column's rows as the issue is now, whatever became of the last read of them.
 
         """;
 
@@ -169,7 +220,7 @@ public class FirstCommitEvidenceTests
         await withEvidence.RunAllAsync(["run", "--sprint", "41"]);
 
         // Every metric view there was before the evidence prints the same rows, and the report is the same but for the new section.
-        string[] existing = [.. MetricViews.All.Where(view => view != "first_commit_evidence_per_sprint").Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
+        string[] existing = [.. MetricViews.All.Except(MetricViews.OfTheFirstCommitEvidence).Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
         var figures = await HarnessSteps.QueryAsync(withoutEvidence, existing);
         await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(figures);
 

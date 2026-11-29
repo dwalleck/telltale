@@ -204,6 +204,7 @@ public static class Derivation
             FirstCommitPullRequests = firstCommit.PullRequests,
             FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories),
             FirstCommitCandidates = firstCommit.Candidates,
+            FirstCommitIssueRoutes = firstCommit.IssueRoutes,
         };
     }
 

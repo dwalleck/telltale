@@ -40,9 +40,16 @@ public class DevelopmentLinkCollectionTests
 
     /// <summary>The whole line on a sprint's rows that do not rest on sources that were all read: every sentence of it has to be true when Jira's links are the one source not read.</summary>
     private const string SourcesNotAllReadWhole =
-        "- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. "
+        "- The sources of this evidence were not all read for this sprint: the table under \"What was read\" says which, and why. "
         + "So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
         + "An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
+
+    /// <summary>What the report says under its table of what was read of a kind of Jira's links that is not held for an issue in the sprint's rows.</summary>
+    private static string NotHeldForEveryIssue(string what) =>
+        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
+        + (what == "The pull requests Jira lists"
+            ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
+            : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n");
 
     /// <summary>
     /// The evidence turned on, sprint 41, and <paramref name="count"/> issues delivered in it, FAKE-1 onwards.
@@ -93,7 +100,7 @@ public class DevelopmentLinkCollectionTests
             + StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-2")}.")
             + $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}. It was the third issue in a row whose development links could not be read, so the read was stopped. "
             + "The development links of 0 of 5 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3);
 
         // The failure is the source's state. Nothing else was lost to it: Jira's own data is stored, GitHub was read, and the run derived and reported.
@@ -128,7 +135,7 @@ public class DevelopmentLinkCollectionTests
                 StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}.")
                 + "Jira gave the development links of none of the 5 issues it was asked about, so the read of them failed. "
                 + "Each is stored without its links and is asked about again at the next sync. "
-                + "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
+                + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
             await Assert.That(pipeline.Error.ToString()).DoesNotContain("so the read was stopped");
             await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
             await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + (5 * (sync - 1)));
@@ -219,7 +226,16 @@ public class DevelopmentLinkCollectionTests
             .IsEquivalentTo(new[] { "github: read", "jira development links: partial", pullRequestsAlone ? "jira commit links: read" : "jira commit links: partial" });
         // GitHub was read whole: every pull request was collected, and what may be missing is a match.
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (3, 2, 2, "partial") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(SourcesNotAllReadWhole);
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(SourcesNotAllReadWhole);
+
+        // The table of what was read says which source it is, and of which kind: GitHub was read, and the
+        // commits are held unless the answer that failed was the one both kinds share.
+        await Assert.That(section).Contains(
+            "| GitHub | read | read |\n"
+            + "| Pull requests Jira lists | not held for every issue | held for every issue |\n"
+            + $"| Commits Jira lists | {(pullRequestsAlone ? "held for every issue" : "not held for every issue")} | held for every issue |\n");
+        await Assert.That(section).EndsWith(NotHeldForEveryIssue("The pull requests Jira lists") + (pullRequestsAlone ? "" : NotHeldForEveryIssue("The commits Jira lists")));
 
         // The next sync asks about that issue again, and about no other.
         var asked = pipeline.Jira.DevelopmentSummariesAskedFor.Count;
@@ -251,7 +267,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-3")}. "
             + "The development links of 2 of 5 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
 
         // The two read before it are stored with their links, and the one the read stopped at as one whose
         // links could not be read. GitHub was still read: every pull request has its commits, and those of
@@ -516,7 +532,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
             + "The development links of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n"
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n"
             + "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls?state=all&sort=updated&direction=desc&per_page=100.\n");
         await Assert.That((await pipeline.QueryAsync<(string, string)>("SELECT (SELECT state FROM jira_link_source), (SELECT state FROM pull_request_host)")).ToArray()).IsEquivalentTo(new[] { ("failed", "failed") });
     }
@@ -571,7 +587,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-2")}. "
             + "The development links of 2 of 3 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: read, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: read, outside 0", "FAKE-4: read, outside 0" });
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-3 -> 7403", "FAKE-4 -> 7404" });
@@ -601,7 +617,7 @@ public class DevelopmentLinkCollectionTests
             StoredWithoutLinks($"Jira answered 403 (Forbidden) to {SummaryRequest(pipeline, "FAKE-3")}.")
             + $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
             + "The development links of 2 of 4 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: failed, outside 0", "FAKE-2: read, outside 0", "FAKE-3: failed, outside 0", "FAKE-4: read, outside 0" });
 
@@ -648,33 +664,47 @@ public class DevelopmentLinkCollectionTests
     }
 
     [Test]
-    public async Task When_Jiras_links_are_the_one_source_not_read_the_line_on_the_second_table_says_nothing_that_is_untrue_of_a_host_read_whole()
+    [Arguments("not delivered")]
+    [Arguments("of a type left out")]
+    public async Task An_issue_that_is_in_no_row_and_whose_links_cannot_be_read_makes_no_row_read_in_part(string theOther)
     {
-        // GitHub is read whole and has no start date. Nothing was delivered in sprint 41. FAKE-1 is delivered
-        // between the sprints and has a linked pull request; FAKE-2 is not delivered, and its links are refused.
+        // Owner decision D138. GitHub is read whole and has no start date. FAKE-1 is delivered between the
+        // sprints and has a linked pull request. FAKE-2's links are refused, and FAKE-2 is in no row: it is
+        // not delivered, or it is delivered in sprint 41 and of a type the setting leaves out. An issue
+        // makes read in part the rows of the sprint it was delivered in, and this one is in none.
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
-        TurnOn(pipeline);
         var github = FakeGitHub.For(pipeline);
         AddIssueDeliveredBetweenSprints(pipeline, "FAKE-1");
         github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 16, 10)).Commit(Sha(1), authored: Local(2026, 1, 15, 12));
         pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
-        var second = pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9)).Id;
+        var other = pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9));
+        if (theOther == "of a type left out")
+        {
+            TurnOn(pipeline, FakeIssueType.Spike.Id);
+            other.OfType(FakeIssueType.Spike).AssignedTo(People.Two).InSprints(41).Moved(Local(2026, 1, 7, 9), Workflow.Development).Moved(Local(2026, 1, 9, 9), Workflow.Done);
+        }
+        else
+        {
+            TurnOn(pipeline);
+        }
+
+        var second = other.Id;
         pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == second,
             StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // The sprint's rows have no issue, so no line speaks of them. The second table has one and rests on
-        // links that were not all read: its line names that, and what it says of the numbers is true of it.
+        // Over the whole store both kinds are read in part, and the issue is asked about again at every
+        // sync. No row has it: every row rests on a full read, every count is a count, and the report says
+        // of each kind that it is held for every issue in its rows.
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: partial", "jira commit links: partial" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT COALESCE(sprint_id, 'none') || ': ' || coverage || ', ' || commit_link_coverage FROM first_commit_evidence_per_sprint WHERE population = 'delivered' ORDER BY sprint_id IS NULL, sprint_id")).ToArray())
+            .IsEquivalentTo(new[] { "41: complete, complete", "42: complete, complete", "none: complete, complete" });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).DoesNotContain("for this sprint");
-        await Assert.That(section).Contains(
-            "- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom), or Jira's development links were not read for every issue. "
-            + "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
-            + "- An issue's pull requests are");
+        await Assert.That(section).Contains(BetweenSprintsTableHead + (theOther == "of a type left out" ? "| All issues but the types left out" : "| All issues") + " | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
+        await Assert.That(section).DoesNotContain("were not all read").And.DoesNotContain("not known").And.DoesNotContain("not held for every issue");
+        await Assert.That(section).Contains("| Pull requests Jira lists | held for every issue | held for every issue |\n| Commits Jira lists | held for every issue | held for every issue |\n");
     }
 
     [Test]

@@ -363,6 +363,9 @@ public sealed record DerivedData(
 
     /// <summary>The pull requests that hold a commit Jira lists for one of those issues: one row per issue and pull request. Empty when the evidence is off.</summary>
     public IReadOnlyList<FirstCommitCandidate> FirstCommitCandidates { get; init; } = [];
+
+    /// <summary>The routes by which a pull request names one of those issues: one row per issue and route, attributed or not. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitIssueRoute> FirstCommitIssueRoutes { get; init; } = [];
 }
 
 /// <summary>
@@ -442,6 +445,22 @@ public sealed record FirstCommitIssue(
     /// were found; where it is false and none was found, that is why the lookup is incomplete.
     /// </summary>
     public bool CandidateSearchWhole { get; init; }
+
+    /// <summary>
+    /// The store does not hold the pull requests Jira lists for the issue as the issue is now
+    /// (<see cref="RawIssueLinkRead.IsCurrentFor"/>): they could not be read for it, or they were not asked
+    /// for since it was fetched or last changed. A pull request that only such a link would name is not
+    /// among the issue's, so the rows of the sprint the issue was delivered in are read in part, and no
+    /// other sprint's (owner decision D138).
+    /// </summary>
+    public bool LinksNotHeld { get; init; }
+
+    /// <summary>
+    /// The same of the commits Jira lists for the issue (<see cref="RawIssueCommitRead.IsCurrentFor"/>), which
+    /// are read on their own (owner decision D142): only the numbers that rest on those commits are read in
+    /// part for it, and only in the rows of the sprint the issue was delivered in.
+    /// </summary>
+    public bool CommitsNotHeld { get; init; }
 }
 
 /// <summary>
@@ -481,6 +500,21 @@ public static class CandidateLookups
 /// issue's, and nothing of it is the issue's evidence.
 /// </param>
 public sealed record FirstCommitCandidate(string IssueId, string Host, string Repository, long Number, bool Attributed);
+
+/// <summary>
+/// A route by which a pull request of a configured repository names a delivered issue (the spec's "Report":
+/// distinct issues per route): one row per issue and route, however many pull requests name the issue by it.
+/// The issue's key is in a stored pull request's source branch name (<see cref="IssueKeyRoutes.Branch"/>) or
+/// in its title (<see cref="IssueKeyRoutes.Title"/>), or Jira lists a pull request of a configured repository
+/// among the issue's development links (<see cref="IssueKeyRoutes.JiraLink"/>), whether or not the store
+/// holds that pull request. A route that names an issue does not attribute by itself: the pull request may
+/// hold another issue's key as well (<see cref="FirstCommitReasons.ConflictingAttribution"/>), or may be one
+/// the store does not hold (owner decision D136). So an issue can have a row here and no attributed pull
+/// request; an issue with an attributed pull request always has a row. A commit Jira lists is no route: it
+/// makes a candidate (<see cref="FirstCommitCandidate"/>).
+/// </summary>
+/// <param name="Route">One of <see cref="IssueKeyRoutes"/>.</param>
+public sealed record FirstCommitIssueRoute(string IssueId, string Route);
 
 /// <summary>
 /// The values of <see cref="FirstCommitIssue.Reason"/>: why an issue's evidence stops short of a first commit
@@ -596,6 +630,24 @@ public static class FirstCommitSources
     /// search for those commits came to rest on it; which pull requests are an issue's does not.
     /// </summary>
     public const string JiraCommitLinks = "jira commit links";
+}
+
+/// <summary>
+/// The values of <c>state</c> in the metric view <c>first_commit_source_per_sprint</c>: what one sprint's
+/// rows rest on of a source of the first-commit evidence. For a host they are <see cref="FirstCommitSource.State"/>'s
+/// four, and a host that was read is <see cref="FromAStartDate"/> for a sprint its start date counts
+/// against (owner decision D124). What Jira lists is <see cref="PullRequestCoverageStates.Read"/> for a sprint
+/// whose issues it is all held for and <see cref="PullRequestCoverageStates.Partial"/> for the sprint in which
+/// an issue it is not held for was delivered, whatever became of its last read (owner decision D138).
+/// </summary>
+public static class FirstCommitSourceStates
+{
+    /// <summary>
+    /// A host that was read, whose pull requests are collected from a start date, for a sprint that began
+    /// before that date and for the issues delivered between sprints: a pull request last active before the
+    /// date is not in the store.
+    /// </summary>
+    public const string FromAStartDate = "from a start date";
 }
 
 /// <summary>

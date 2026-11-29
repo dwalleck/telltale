@@ -241,9 +241,15 @@ public class FirstCommitEligibilityTests
             + "| Cycle starts with a brief visit | 1 | 1 | 1 | 0 | 0 | 0 | 1 |");
         await Assert.That(HoursGivenIn(section)).IsEmpty();
         await Assert.That(section).Contains(
-            "- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), "
-            + "and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. "
+            "- Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns \"History missing\" and \"No usable date\" of the fifth and the sixth table), "
+            + "and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: "
+            + "another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. "
             + "That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n");
+
+        // The fifth table has the issue under the column the note names for it.
+        await Assert.That(section).Contains(reason == "unusable date"
+            ? "| All issues | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |\n"
+            : "| All issues | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |\n");
 
         // The owner's query gives the same counts, and no date of the issue.
         await Assert.That(await HarnessSteps.QueryAsync(pipeline, OwnerQuery)).IsEqualTo(OwnerQueryHead + "| delivered | 0 | 1 | NULL |\n| brief start | 0 | 1 | 0 |\n");

@@ -81,7 +81,8 @@ public sealed class SharedCommitCandidates
     /// </summary>
     public bool SearchWasOfEverythingFor(RawIssue issue) => CommitsCurrentFor(issue) && _everythingHeldWhole;
 
-    private bool CommitsCurrentFor(RawIssue issue) => _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
+    /// <summary>Whether the store holds the commits Jira lists for the issue as the issue is now: read, and not changed since.</summary>
+    public bool CommitsCurrentFor(RawIssue issue) => _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
 
     /// <summary>
     /// Whether the store holds every pull request of every configured host: each host's last read ended,

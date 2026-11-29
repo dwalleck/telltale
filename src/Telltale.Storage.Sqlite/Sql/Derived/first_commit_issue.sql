@@ -47,6 +47,12 @@
 -- candidate_search_whole is 1 when the search was of everything that could hold such a commit (the three
 -- conditions of 'no candidate'), and 0 otherwise. With a candidate found and 0 here, more pull requests may
 -- hold the commit than were found: 'single candidate' says that one was found, never that no other holds it.
+-- links_not_held is 1 when the store does not hold the pull requests Jira lists for the issue as the issue is
+-- now (jira_link_read): they could not be read for it, or were not asked for since it was fetched or last
+-- changed. commits_not_held is the same of the commits Jira lists for it (jira_commit_read), which are a read
+-- of their own (owner decision D142). Either makes read in part the rows of the sprint the issue was
+-- delivered in, or the rows of the issues delivered between sprints, and no other sprint's (owner decision
+-- D138): first_commit_source_per_sprint says so for each sprint.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -62,5 +68,7 @@ CREATE TABLE first_commit_issue (
     candidate_pr_count          INTEGER NOT NULL,
     corroborating_pr_count      INTEGER NOT NULL,
     candidate_lookup            TEXT NULL,
-    candidate_search_whole      INTEGER NOT NULL
+    candidate_search_whole      INTEGER NOT NULL,
+    links_not_held              INTEGER NOT NULL,
+    commits_not_held            INTEGER NOT NULL
 ) STRICT;

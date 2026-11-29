@@ -21,7 +21,10 @@
 -- Under anything but 'read' in a row other than that of the commits, an issue without an attributed pull
 -- request is not an issue the source was searched for. collect_from is the start date the host's stored pull requests were collected under
 -- (pull_request_host.collect_from), null when none bounded them: a pull request last active before it is not
--- in the store, which makes the state a matter of the sprint as well. The metric view applies that.
+-- in the store, which makes the state a matter of the sprint as well. What Jira lists is a matter of the
+-- sprint too: 'partial' here says that some stored issue's links are not held, and only the rows of the
+-- sprint that issue was delivered in are read in part for it (owner decision D138). The metric view
+-- first_commit_source_per_sprint applies both, and is what a report and the other metric view read.
 CREATE TABLE first_commit_source (
     source       TEXT PRIMARY KEY,
     position     INTEGER NOT NULL,

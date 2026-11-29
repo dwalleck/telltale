@@ -425,35 +425,34 @@ public sealed class JiraDevelopmentLinkCollector
                 + $"Each is stored without {(theReadStopped ? "its links" : "them")} and is asked about again at the next sync.",
         };
 
-        // What a report says of the pull request links, and until when. A read that came to its end with
-        // none answered did finish, so that does not last "until a read finishes". Nor does it end when
-        // Jira answers for one issue: the report says it while any issue's links are not held, so it lasts
-        // until Jira has given them for every issue it is asked about.
-        static string LinksUntil(KindFailure failure) => failure.Form == KindFailureForm.NoneAnswered
-            ? "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read."
-            : "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.";
-        static string CommitsUntil(KindFailure failure) => failure.Form == KindFailureForm.NoneAnswered
-            ? "Until Jira gives the commits of every issue it is asked about, a report says that the commits Jira lists are not held for every issue as the issue is now."
-            : "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.";
+        // What a report says of a kind whose read failed, and until when. Under its table of what was
+        // read, every sprint's report says that the kind's last read failed, for as long as that is the
+        // kind's state: until a read of it ends without failing. That holds whichever way the read failed.
+        // It does not say more: which rows are read in part is a matter of the issues the kind is not
+        // held for, each in its own sprint (owner decision D138), during a failed read and after a read
+        // that ended with one or two issues unanswered (owner decision D140) alike.
+        const string LinksUntil = "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.";
+        const string CommitsUntil = "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.";
+        const string BothUntil = "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.";
 
         if (links is not null && commits is not null && (links.Form, links.Cause, links.Read, links.Of) == (commits.Form, commits.Cause, commits.Read, commits.Of))
         {
-            return $"{Sentence("development links", links, theReadStopped: true)} {LinksUntil(links)}";
+            return $"{Sentence("development links", links, theReadStopped: true)} {BothUntil}";
         }
 
         // One client that gave up while both kinds had issues left is one cause, said once, with what was kept of each.
         if (links is { Form: KindFailureForm.GaveUp } && commits is { Form: KindFailureForm.GaveUp })
         {
             return $"{links.Cause} The {links.Kind.Name} of {Of(links)} and the {commits.Kind.Name} of {Of(commits)} were read before that and are stored, and the next sync reads the rest. "
-                + $"{LinksUntil(links)} {CommitsUntil(commits)}";
+                + $"{LinksUntil} {CommitsUntil}";
         }
 
         return string.Join(' ', new[]
         {
             links is null ? null : Sentence(links.Kind.Name, links, theReadStopped: false),
             commits is null ? null : Sentence(commits.Kind.Name, commits, theReadStopped: false),
-            links is null ? null : LinksUntil(links),
-            commits is null ? null : CommitsUntil(commits),
+            links is null ? null : LinksUntil,
+            commits is null ? null : CommitsUntil,
         }.OfType<string>());
     }
 
