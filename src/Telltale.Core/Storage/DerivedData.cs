@@ -353,13 +353,15 @@ public sealed record DerivedData(
 /// <param name="OpenedByDelivery">How many of them were opened by the delivery moment; one opened exactly then counts.</param>
 /// <param name="FirstCommit">
 /// The first commit time: the earliest author time of the pull request opened first among those opened by
-/// the delivery. Null when the evidence does not give one; <paramref name="Reason"/> then says why.
+/// the delivery, or the one earliest author time of several opened at that same moment when all their
+/// histories give the same. Null when the evidence does not give one; <paramref name="Reason"/> then says why.
 /// </param>
 /// <param name="Reason">One of <see cref="FirstCommitReasons"/> when there is no <paramref name="FirstCommit"/>; null when there is one.</param>
 /// <param name="CommitPredatesCreation">The first commit time is before the issue was created. The time is kept as it is.</param>
 /// <param name="OffsetDays">
 /// The first commit time minus <paramref name="FirstWorkEntry"/>, in elapsed days (divided by 24 hours):
-/// negative when the commit is the earlier. Null unless the issue has both; it is never filled from board time.
+/// negative when the commit is the earlier. Null unless the issue has both, and null when the first commit
+/// time is after the delivery (<see cref="CommitAfterDelivery"/>); it is never filled from board time.
 /// </param>
 public sealed record FirstCommitIssue(
     string IssueId,
@@ -369,7 +371,23 @@ public sealed record FirstCommitIssue(
     DateTimeOffset? FirstCommit,
     string? Reason,
     bool CommitPredatesCreation,
-    double? OffsetDays);
+    double? OffsetDays)
+{
+    /// <summary>
+    /// The first commit time is after the issue's delivery moment; at that very moment is not after it. The
+    /// time is kept as it is, as evidence, and is compared with nothing: the issue has no <see cref="OffsetDays"/>.
+    /// </summary>
+    public bool CommitAfterDelivery { get; init; }
+
+    /// <summary>
+    /// The moment by which work on the issue is known to have existed, when its first pull request gives no
+    /// first commit time (<see cref="Reason"/> is <see cref="FirstCommitReasons.MissingHistory"/> or
+    /// <see cref="FirstCommitReasons.UnusableDate"/>): the earliest author time, not after the delivery, in the
+    /// whole history of another of its pull requests opened by the delivery. It is weaker than a first commit
+    /// time and never stands in for one: it gives no offset. Null in every other case.
+    /// </summary>
+    public DateTimeOffset? WorkObservedBy { get; init; }
+}
 
 /// <summary>
 /// The values of <see cref="FirstCommitIssue.Reason"/>: why an issue's evidence stops short of a first commit
@@ -392,7 +410,11 @@ public static class FirstCommitReasons
     /// <summary>Every attributed pull request was opened after the delivery, and none of those can give the first commit time.</summary>
     public const string PostDeliveryOnly = "post-delivery PR only";
 
-    /// <summary>More than one pull request was opened at the earliest moment, and the tie is never broken by pull request number.</summary>
+    /// <summary>
+    /// More than one pull request was opened at the earliest moment, and their histories do not all give the
+    /// same earliest author time: one of them is not whole or has no usable date, or they differ. The tie is
+    /// never broken by pull request number.
+    /// </summary>
     public const string AmbiguousFirstPullRequest = "first PR ambiguous";
 
     /// <summary>The commit history of the first pull request was not read, could not be read, or cannot be shown to be whole.</summary>
@@ -415,12 +437,16 @@ public static class FirstCommitPopulations
 /// <summary>
 /// One pull request attributed to a delivered issue, with what it gives as evidence. Every attributed pull
 /// request has a row, whatever became of it: merged, closed without a merge, still open, opened after the
-/// delivery. Exactly one of an issue's rows is <paramref name="Selected"/> when the issue has a first pull request.
+/// delivery. Exactly one of an issue's rows is <paramref name="Selected"/> when the issue has a first pull
+/// request, and every row of those tied on the earliest opening when their histories agree.
 /// </summary>
 /// <param name="OpenedAfterDelivery">It was opened after the issue's delivery moment: it is kept as evidence and never selected.</param>
 /// <param name="Commits">One of <see cref="PullRequestCommitStates"/>: what the store holds of its commit history.</param>
 /// <param name="EarliestCommit">The earliest author time of its commits; null unless the history was read whole and every commit has one.</param>
-/// <param name="Selected">It is the issue's first pull request: the one opened first among those opened by the delivery.</param>
+/// <param name="Selected">
+/// It is the issue's first pull request: the one opened first among those opened by the delivery, or one of
+/// several opened at that same moment whose histories all give the same earliest author time.
+/// </param>
 public sealed record FirstCommitPullRequest(
     string Host,
     string Repository,

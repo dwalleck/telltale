@@ -48,8 +48,8 @@ public class FirstCommitCoverageTests
             ("brief start", "partial", 1, null, null, null, null, null, null),
         });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues | 1 | not known | not known | not known | not known |\n"
-            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
+            "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "\n"
             + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have both a first commit time and a first entry into a work status, so no offset is given. "
             + "The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.\n"
@@ -79,7 +79,7 @@ public class FirstCommitCoverageTests
             ("brief start", "partial", 1, 1, 1, 1, null, 1, -26d),
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known |\n");
+        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known | not known | not known |\n");
         await Assert.That(section).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -26.0 hours.");
         await Assert.That(section).Contains(NotEverythingIsInTheStore);
     }

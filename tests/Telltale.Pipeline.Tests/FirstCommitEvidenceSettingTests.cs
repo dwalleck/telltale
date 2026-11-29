@@ -174,7 +174,7 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That(await pipeline.QueryAsync<(long, long)>("SELECT d.delivered_count, b.issue_count FROM delivered_per_sprint d JOIN cycle_starts_with_brief_visit_per_sprint b ON b.sprint_id = d.sprint_id WHERE d.sprint_id = '41'"))
             .IsEquivalentTo(new[] { (1L, 1L) });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n\n- Offset for the issues whose cycle starts with a brief visit: none has both a first commit time and a first entry into a work status, so there is no offset. The offset is");
+            "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n\n- Offset for the issues whose cycle starts with a brief visit: none has both a first commit time and a first entry into a work status, so there is no offset. The offset is");
     }
 
     [Test]

@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, pair_count, median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId ORDER BY population_position;",
+                "SELECT population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId ORDER BY population_position;",
                 new { sprintId },
                 cancellationToken));
         }
@@ -599,8 +599,9 @@ public static class SprintReport
     /// <summary>
     /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): one row for each
     /// population the view gives for the sprint, with the number of delivered issues and how many of them
-    /// have an attributed pull request, one opened by the delivery, a first commit time, and a first commit
-    /// time before the issue was created; then the offset to the first entry into a work status, for the
+    /// have an attributed pull request, one opened by the delivery, a first commit time, a first commit time
+    /// before the issue was created, one after its delivery, and no first commit time but work observed by a
+    /// known date; then the offset to the first entry into a work status, for the
     /// issues whose cycle starts with a brief visit and for no others; then what the numbers rest on and
     /// mean. It is written only when the derived data was built with the firstCommitEvidence setting; a
     /// report without it is what it was before. The section holds numbers of issues and one median: no issue
@@ -610,7 +611,16 @@ public static class SprintReport
     {
         const string View = "first_commit_evidence_per_sprint";
         report.Append("\n## First commit evidence\n\n");
-        AppendTableHead(report, "Delivered in this sprint", "Issues", "With an attributed pull request", "With one opened by the delivery", "With a first commit time", "First commit before the issue was created");
+        AppendTableHead(
+            report,
+            "Delivered in this sprint",
+            "Issues",
+            "With an attributed pull request",
+            "With one opened by the delivery",
+            "With a first commit time",
+            "First commit before the issue was created",
+            "First commit after the delivery",
+            "Work observed by a known date");
         foreach (var row in rows)
         {
             AppendTableRow(
@@ -620,7 +630,9 @@ public static class SprintReport
                 Number(row.AttributedIssueCount),
                 Number(row.OpenedByDeliveryIssueCount),
                 Number(row.FirstCommitIssueCount),
-                Number(row.CommitPredatesCreationIssueCount));
+                Number(row.CommitPredatesCreationIssueCount),
+                Number(row.CommitAfterDeliveryIssueCount),
+                Number(row.WorkObservedIssueCount));
         }
 
         report.Append('\n');
@@ -667,12 +679,22 @@ public static class SprintReport
         }
     }
 
-    /// <summary>The first-commit section's own notes: which pull requests are an issue's, which one gives the first commit time, what is done with a time before the issue's creation, and that no Jira figure changes.</summary>
+    /// <summary>
+    /// The first-commit section's own notes: which pull requests are an issue's, which one gives the first
+    /// commit time and what a tie gives, what is done with a time before the issue's creation and with one
+    /// after its delivery, what "work observed by a known date" says, and that no Jira figure changes.
+    /// </summary>
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
     {
         report
-            .Append("- An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.\n")
-            .Append("- A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.\n")
+            .Append("- An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. ")
+            .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
+            .Append("A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.\n")
+            .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
+            .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
+            .Append("- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), ")
+            .Append("and another of its pull requests opened by the delivery has a whole history whose earliest author time is not after the delivery. ")
+            .Append("That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");
     }
@@ -1053,6 +1075,8 @@ public static class SprintReport
         public long? OpenedByDeliveryIssueCount { get; init; }
         public long? FirstCommitIssueCount { get; init; }
         public long? CommitPredatesCreationIssueCount { get; init; }
+        public long? CommitAfterDeliveryIssueCount { get; init; }
+        public long? WorkObservedIssueCount { get; init; }
         public long? PairCount { get; init; }
         public double? MedianOffsetHours { get; init; }
     }

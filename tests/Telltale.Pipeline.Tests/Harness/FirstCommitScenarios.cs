@@ -15,6 +15,9 @@ public static class FirstCommitScenarios
     public const int FirstAttempt = 7301;
     public const int Merged = 7302;
 
+    /// <summary>The moment the issue of the defining case is delivered: Friday 9 January 2026 at 15:00, 27 hours after its first entry into a work status.</summary>
+    public static readonly DateTimeOffset DefiningDelivery = Local(2026, 1, 9, 15);
+
     /// <summary>The section's heading in a report.</summary>
     public const string Heading = "## First commit evidence";
 
@@ -45,16 +48,7 @@ public static class FirstCommitScenarios
     /// </summary>
     public static FakeGitHub AddDefiningCase(PipelineHarness pipeline)
     {
-        pipeline.Jira.AddSprint41();
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        TurnOn(pipeline);
-        var github = FakeGitHub.For(pipeline);
-
-        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).Estimated(3).InSprints(41)
-            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
-            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
-            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
-
+        var github = AddDefiningIssue(pipeline);
         github.AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 6, 10)).OnBranch("feature/FAKE-1-first-attempt")
             .Commit(Sha(1), authored: Local(2026, 1, 6, 9, 30), committed: Local(2026, 1, 4, 12))
             .Commit(Sha(2), authored: Local(2026, 1, 6, 9, 45))
@@ -63,6 +57,26 @@ public static class FirstCommitScenarios
         github.AddPullRequest(Merged, Accounts.AuthorTwo, Local(2026, 1, 7, 11)).OnBranch("feature/FAKE-1-second-attempt")
             .Commit(Sha(4), authored: Local(2026, 1, 7, 10))
             .Merged(Local(2026, 1, 8, 17));
+        return github;
+    }
+
+    /// <summary>
+    /// The issue of the defining case without its pull requests, for a test that gives it its own: sprint 41,
+    /// the evidence turned on, Development listed for brief visits (five minutes), a synthetic GitHub, and
+    /// FAKE-1, created on Tuesday the 6th at 09:00, in Development on Thursday the 8th at noon for twenty
+    /// seconds and delivered on Friday the 9th at 15:00 (<see cref="DefiningDelivery"/>).
+    /// </summary>
+    public static FakeGitHub AddDefiningIssue(PipelineHarness pipeline)
+    {
+        pipeline.Jira.AddSprint41();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).Estimated(3).InSprints(41)
+            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
+            .Moved(DefiningDelivery, Workflow.Done);
         return github;
     }
 

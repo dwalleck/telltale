@@ -35,14 +35,16 @@ public class FirstCommitEvidenceTests
         """
         ## First commit evidence
 
-        | Delivered in this sprint | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created |
-        | --- | ---: | ---: | ---: | ---: | ---: |
-        | All issues | 1 | 1 | 1 | 1 | 1 |
-        | Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |
+        | Delivered in this sprint | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created | First commit after the delivery | Work observed by a known date |
+        | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+        | All issues | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
+        | Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
 
         - Offset for the issues whose cycle starts with a brief visit: 1 has both a first commit time and a first entry into a work status, and the median offset is -72.0 hours. The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.
-        - An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.
-        - A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.
+        - An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.
+        - A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.
+        - A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.
+        - Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), and another of its pull requests opened by the delivery has a whole history whose earliest author time is not after the delivery. That time says work existed by then. It is not the first commit time, and such an issue is in no offset.
         - This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.
         - A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.
 
@@ -248,7 +250,7 @@ public class FirstCommitEvidenceTests
             ("delivered", 1, 1, 1, 1, 1, null, null, "complete"),
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 |\n\n- An issue's pull requests are");
+        await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n\n- An issue's pull requests are");
         await Assert.That(section).DoesNotContain("brief visit:").And.DoesNotContain("Cycle starts with a brief visit |");
     }
 

@@ -7,12 +7,20 @@
 -- attributed_pr_count is the number of pull requests attributed to the issue (first_commit_pr), and
 -- opened_by_delivery_pr_count how many of them were opened by the delivery moment (at that moment counts).
 -- first_commit is the first commit time: the earliest author time of the pull request opened first among
--- those. It is null when the evidence gives none, and reason then says why, in one of the words of
+-- those, or the one earliest author time of several opened at that same moment when all their histories give
+-- the same. It is null when the evidence gives none, and reason then says why, in one of the words of
 -- FirstCommitReasons ('no match in readable scope', 'post-delivery PR only', 'first PR ambiguous', 'missing
 -- history', 'unusable date', and the words of the routes that are not built yet); reason is null otherwise.
 -- commit_predates_creation is 1 when first_commit is before the issue was created: the time is kept as it is.
+-- commit_after_delivery is 1 when first_commit is after the issue's delivery moment (at that very moment is
+-- not after it): the time is kept as it is, as evidence, and is compared with nothing.
+-- work_observed_by is the moment by which work on the issue is known to have existed, when its first pull
+-- request gives no first commit time (reason is 'missing history' or 'unusable date'): the earliest author
+-- time, not after the delivery, in the whole history of another of the issue's pull requests opened by the
+-- delivery. It never stands in for first_commit and gives no offset; it is null in every other case.
 -- offset_days is first_commit minus first_work_entry in elapsed days (the difference divided by 24 hours),
--- negative when the commit is the earlier; null unless the issue has both.
+-- negative when the commit is the earlier; null unless the issue has both, and null when first_commit is after
+-- the delivery.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -21,5 +29,7 @@ CREATE TABLE first_commit_issue (
     first_commit                TEXT NULL,
     reason                      TEXT NULL,
     commit_predates_creation    INTEGER NOT NULL,
+    commit_after_delivery       INTEGER NOT NULL,
+    work_observed_by            TEXT NULL,
     offset_days                 REAL NULL
 ) STRICT;
