@@ -77,6 +77,10 @@ Four more, on 2026-11-29, after the review of ticket 03:
 - **D138.** An issue whose development links could not be read makes read in part only the rows of the sprint it was delivered in, or the between-sprints row, and not every sprint's rows.
 - **D139.** After `firstCommitEvidence` is turned on over a filled store, a `sync` run before the `backfill` D123 asks for reads every issue's links, and the `backfill` reads them again. The extra pass is accepted; the README names the `backfill` as the first step.
 
+One more, on 2026-11-29, after the merge of ticket 03:
+
+- **D140.** A read of Jira's development links is a failed read of that source when three or more issues were asked about and none was answered: the command ends with an error at every such sync. With one or two issues asked about and none answered the read counts as finished, and those issues are stored as failed and make the rows read in part, so that one issue that can never be read does not fail every run.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.
