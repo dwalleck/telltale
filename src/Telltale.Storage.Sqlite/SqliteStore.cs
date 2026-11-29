@@ -145,6 +145,24 @@ public sealed class SqliteStore : ITelltaleStore
             }
         }
 
+        // A backfill with the first-commit evidence turned off (owner decision D128): what the evidence
+        // stored of pull requests goes with the issue keys, in the batch's transaction. Every pull request,
+        // of every host, also one this backfill's read of the hosts will not write again: one the host no
+        // longer lists, or one of a host that is no longer configured. The deleted rows are overwritten
+        // (secure_delete), so no key and no SHA stays in the file.
+        if (batch.RemovesFirstCommitEvidence)
+        {
+            await connection.ExecuteAsync(Command(
+                cancellationToken,
+                """
+                DELETE FROM pull_request_issue_key;
+                DELETE FROM pull_request_commit;
+                UPDATE pull_request SET commits = 'not read' WHERE commits <> 'not read';
+                UPDATE pull_request_host SET issue_keys_read = 0 WHERE issue_keys_read <> 0;
+                """,
+                transaction: transaction));
+        }
+
         // An issue that is out of scope now may have been stored while it was in scope (owner decision D13).
         // Its rows go in the same transaction as the batch, so the store never holds half of the change.
         // One statement per table, however many issues: the IDs travel as one JSON array.
@@ -157,8 +175,8 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO issue (issue_id, issue_type_id, created, status_id, resolution_id, story_points, assignee_hash, updated, sprint_ids)
-            VALUES (@issueId, @issueTypeId, @created, @statusId, @resolutionId, @storyPoints, @assigneeHash, @updated, @sprintIds)
+            INSERT INTO issue (issue_id, issue_type_id, created, status_id, resolution_id, story_points, assignee_hash, updated, sprint_ids, issue_key)
+            VALUES (@issueId, @issueTypeId, @created, @statusId, @resolutionId, @storyPoints, @assigneeHash, @updated, @sprintIds, @issueKey)
             ON CONFLICT (issue_id) DO UPDATE SET
                 issue_type_id = excluded.issue_type_id,
                 created = excluded.created,
@@ -167,13 +185,14 @@ public sealed class SqliteStore : ITelltaleStore
                 story_points = excluded.story_points,
                 assignee_hash = excluded.assignee_hash,
                 updated = excluded.updated,
-                sprint_ids = excluded.sprint_ids;
+                sprint_ids = excluded.sprint_ids,
+                issue_key = excluded.issue_key;
             """,
-            ["@issueId", "@issueTypeId", "@created", "@statusId", "@resolutionId", "@storyPoints", "@assigneeHash", "@updated", "@sprintIds"],
+            ["@issueId", "@issueTypeId", "@created", "@statusId", "@resolutionId", "@storyPoints", "@assigneeHash", "@updated", "@sprintIds", "@issueKey"],
             rows.Issues.Select(issue => new object?[]
             {
                 issue.IssueId, issue.IssueTypeId, StoredTime.ToStored(issue.Created), issue.StatusId, issue.ResolutionId,
-                issue.StoryPoints, issue.AssigneeHash, StoredTime.ToStored(issue.Updated), issue.SprintIds,
+                issue.StoryPoints, issue.AssigneeHash, StoredTime.ToStored(issue.Updated), issue.SprintIds, issue.IssueKey,
             }),
             cancellationToken);
 
@@ -285,7 +304,7 @@ public sealed class SqliteStore : ITelltaleStore
         {
             await connection.ExecuteAsync(Command(
                 cancellationToken,
-                "DELETE FROM pull_request_past_closure WHERE host = @Host; DELETE FROM pull_request_event WHERE host = @Host; DELETE FROM pull_request WHERE host = @Host;",
+                "DELETE FROM pull_request_past_closure WHERE host = @Host; DELETE FROM pull_request_event WHERE host = @Host; DELETE FROM pull_request_issue_key WHERE host = @Host; DELETE FROM pull_request_commit WHERE host = @Host; DELETE FROM pull_request WHERE host = @Host;",
                 new { batch.HostState.Host },
                 transaction));
         }
@@ -334,23 +353,60 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO pull_request (host, repository, pr_number, opened, merged, closed, updated, author_hash, history)
-            VALUES (@host, @repository, @number, @opened, @merged, @closed, @updated, @authorHash, @history)
+            INSERT INTO pull_request (host, repository, pr_number, opened, merged, closed, updated, author_hash, history, commits)
+            VALUES (@host, @repository, @number, @opened, @merged, @closed, @updated, @authorHash, @history, @commits)
             ON CONFLICT (host, repository, pr_number) DO UPDATE SET
                 opened = excluded.opened,
                 merged = excluded.merged,
                 closed = excluded.closed,
                 updated = excluded.updated,
                 author_hash = excluded.author_hash,
-                history = excluded.history;
+                history = excluded.history,
+                commits = excluded.commits;
             """,
-            ["@host", "@repository", "@number", "@opened", "@merged", "@closed", "@updated", "@authorHash", "@history"],
+            ["@host", "@repository", "@number", "@opened", "@merged", "@closed", "@updated", "@authorHash", "@history", "@commits"],
             batch.PullRequests.Select(pullRequest => new object?[]
             {
                 pullRequest.Host, pullRequest.Repository, pullRequest.Number, StoredTime.ToStored(pullRequest.Opened),
                 StoredTime.ToStored(pullRequest.Merged), StoredTime.ToStored(pullRequest.Closed), StoredTime.ToStored(pullRequest.Updated), pullRequest.AuthorHash,
-                pullRequest.History,
+                pullRequest.History, pullRequest.Commits,
             }),
+            cancellationToken);
+
+        // The issue keys found for a pull request and its commits are part of what it is now, and are
+        // replaced with it: what the store held of them for a pull request of the batch goes, and what the
+        // batch gives comes in its place. So a key no longer found, or a history that could not be read
+        // again, leaves no row behind, and a row written while the first-commit evidence is off takes the
+        // pull request's keys and commits with it. Pull requests the batch does not write keep theirs.
+        foreach (var table in new[] { "pull_request_issue_key", "pull_request_commit" })
+        {
+            await ExecuteForEachRowAsync(
+                connection,
+                transaction,
+                $"DELETE FROM {table} WHERE host = @host AND repository = @repository AND pr_number = @number;",
+                ["@host", "@repository", "@number"],
+                batch.PullRequests.Select(pullRequest => new object?[] { pullRequest.Host, pullRequest.Repository, pullRequest.Number }),
+                cancellationToken);
+        }
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            "INSERT INTO pull_request_issue_key (host, repository, pr_number, route, issue_key) VALUES (@host, @repository, @number, @route, @issueKey);",
+            ["@host", "@repository", "@number", "@route", "@issueKey"],
+            batch.IssueKeys.Select(found => new object?[] { found.Host, found.Repository, found.Number, found.Route, found.IssueKey }),
+            cancellationToken);
+
+        // A host lists a commit once; one given twice, as can happen when the list changes while it is read, is one.
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO pull_request_commit (host, repository, pr_number, sha, authored) VALUES (@host, @repository, @number, @sha, @authored)
+            ON CONFLICT (host, repository, pr_number, sha) DO NOTHING;
+            """,
+            ["@host", "@repository", "@number", "@sha", "@authored"],
+            batch.Commits.Select(commit => new object?[] { commit.Host, commit.Repository, commit.Number, commit.Sha, StoredTime.ToStored(commit.Authored) }),
             cancellationToken);
 
         // An event is stored as it was first classified and is not classified again (RawPullRequestEvent): the
@@ -373,8 +429,8 @@ public sealed class SqliteStore : ITelltaleStore
         await connection.ExecuteAsync(Command(
             cancellationToken,
             """
-            INSERT INTO pull_request_host (host, state, roster, collect_from, repositories, source) VALUES (@Host, @State, @Roster, @CollectFrom, @Repositories, @Source)
-            ON CONFLICT (host) DO UPDATE SET state = excluded.state, roster = excluded.roster, collect_from = excluded.collect_from, repositories = excluded.repositories, source = excluded.source;
+            INSERT INTO pull_request_host (host, state, roster, collect_from, repositories, source, issue_keys_read) VALUES (@Host, @State, @Roster, @CollectFrom, @Repositories, @Source, @IssueKeysRead)
+            ON CONFLICT (host) DO UPDATE SET state = excluded.state, roster = excluded.roster, collect_from = excluded.collect_from, repositories = excluded.repositories, source = excluded.source, issue_keys_read = excluded.issue_keys_read;
             """,
             new
             {
@@ -384,6 +440,7 @@ public sealed class SqliteStore : ITelltaleStore
                 CollectFrom = StoredTime.ToStored(batch.HostState.CollectFrom),
                 Repositories = batch.HostState.Repositories is { } repositories ? JsonSerializer.Serialize(repositories) : null,
                 batch.HostState.Source,
+                IssueKeysRead = batch.HostState.IssueKeysRead ? 1L : 0L,
             },
             transaction));
 
@@ -476,6 +533,8 @@ public sealed class SqliteStore : ITelltaleStore
         var pullRequestEvents = await connection.QueryAsync<PullRequestEventRow>(Command(cancellationToken, "SELECT * FROM pull_request_event ORDER BY host, repository, pr_number, kind, event_id;", transaction: transaction));
         var pullRequestPastClosures = await connection.QueryAsync<PullRequestPastClosureRow>(Command(cancellationToken, "SELECT * FROM pull_request_past_closure ORDER BY host, repository, pr_number, closed;", transaction: transaction));
         var pullRequestHosts = await ReadPullRequestHostsAsync(connection, transaction, cancellationToken);
+        var pullRequestIssueKeys = await connection.QueryAsync<PullRequestIssueKeyRow>(Command(cancellationToken, "SELECT * FROM pull_request_issue_key ORDER BY host, repository, pr_number, route, issue_key;", transaction: transaction));
+        var pullRequestCommits = await connection.QueryAsync<PullRequestCommitRow>(Command(cancellationToken, "SELECT * FROM pull_request_commit ORDER BY host, repository, pr_number, sha;", transaction: transaction));
 
         return new RawData(
             [.. issues.Select(row => new RawIssue
@@ -489,6 +548,7 @@ public sealed class SqliteStore : ITelltaleStore
                 AssigneeHash = row.AssigneeHash,
                 Updated = StoredTime.FromStored(row.Updated),
                 SprintIds = row.SprintIds,
+                IssueKey = row.IssueKey,
             })],
             [.. changes.Select(row => new RawChange(row.HistoryId, row.IssueId, StoredTime.FromStored(row.At), row.Field, row.FromValue, row.ToValue))],
             [.. sprints.Select(row => new RawSprint(row.SprintId, row.BoardId, row.Name, row.State, StoredTime.FromStoredOrNull(row.Started), StoredTime.FromStoredOrNull(row.PlannedEnd), StoredTime.FromStoredOrNull(row.Completed)))],
@@ -505,6 +565,7 @@ public sealed class SqliteStore : ITelltaleStore
                 Updated = StoredTime.FromStoredOrNull(row.Updated),
                 AuthorHash = row.AuthorHash,
                 History = row.History,
+                Commits = row.Commits,
             })],
             PullRequestEvents = [.. pullRequestEvents.Select(row => new RawPullRequestEvent
             {
@@ -522,6 +583,8 @@ public sealed class SqliteStore : ITelltaleStore
                 Reopened = row.Reopened is { } reopened ? StoredTime.FromStored(reopened) : null,
             })],
             PullRequestHosts = pullRequestHosts,
+            PullRequestIssueKeys = [.. pullRequestIssueKeys.Select(row => new RawPullRequestIssueKey(row.Host, row.Repository, row.PrNumber, row.Route, row.IssueKey))],
+            PullRequestCommits = [.. pullRequestCommits.Select(row => new RawPullRequestCommit(row.Host, row.Repository, row.PrNumber, row.Sha, StoredTime.FromStoredOrNull(row.Authored)))],
         };
     }
 
@@ -539,6 +602,7 @@ public sealed class SqliteStore : ITelltaleStore
                 CollectFrom = StoredTime.FromStoredOrNull(row.CollectFrom),
                 Repositories = row.Repositories is null ? null : JsonSerializer.Deserialize<string[]>(row.Repositories),
                 Source = row.Source,
+                IssueKeysRead = row.IssueKeysRead != 0,
             }),
     ];
 
@@ -634,13 +698,13 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO run (as_of, raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories, objects_version)
-            VALUES (@asOf, @rawDigest, @timeZone, @holidays, @baselineSprintIds, @statusRoles, @abandonedResolutionIds, @briefVisitThresholds, @briefVisitTreatment, @pullRequestRepositories, @objectsVersion);
+            INSERT INTO run (as_of, raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories, first_commit_evidence, objects_version)
+            VALUES (@asOf, @rawDigest, @timeZone, @holidays, @baselineSprintIds, @statusRoles, @abandonedResolutionIds, @briefVisitThresholds, @briefVisitTreatment, @pullRequestRepositories, @firstCommitEvidence, @objectsVersion);
             """,
-            ["@asOf", "@rawDigest", "@timeZone", "@holidays", "@baselineSprintIds", "@statusRoles", "@abandonedResolutionIds", "@briefVisitThresholds", "@briefVisitTreatment", "@pullRequestRepositories", "@objectsVersion"],
+            ["@asOf", "@rawDigest", "@timeZone", "@holidays", "@baselineSprintIds", "@statusRoles", "@abandonedResolutionIds", "@briefVisitThresholds", "@briefVisitTreatment", "@pullRequestRepositories", "@firstCommitEvidence", "@objectsVersion"],
             [[
                 StoredTime.ToStored(derived.AsOf), source.RawDigest, source.TimeZone, source.Holidays, source.BaselineSprintIds, source.StatusRoles, source.AbandonedResolutionIds,
-                source.BriefVisitThresholds, source.BriefVisitTreatment, source.PullRequestRepositories, DerivedObjectsVersion,
+                source.BriefVisitThresholds, source.BriefVisitTreatment, source.PullRequestRepositories, source.FirstCommitEvidence, DerivedObjectsVersion,
             ]],
             cancellationToken);
 
@@ -681,6 +745,44 @@ public sealed class SqliteStore : ITelltaleStore
             "INSERT INTO pr_host_coverage (host, position, measure, coverage, collect_from) VALUES (@host, @position, @measure, @coverage, @collectFrom);",
             ["@host", "@position", "@measure", "@coverage", "@collectFrom"],
             derived.PullRequestCoverage.Select(coverage => new object?[] { coverage.Host, coverage.Position, coverage.Measure, coverage.Coverage, StoredTime.ToStored(coverage.CollectFrom) }),
+            cancellationToken);
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO first_commit_issue (issue_id, first_work_entry, attributed_pr_count, opened_by_delivery_pr_count, first_commit, reason, commit_predates_creation, offset_days)
+            VALUES (@issueId, @firstWorkEntry, @attributed, @openedByDelivery, @firstCommit, @reason, @commitPredatesCreation, @offsetDays);
+            """,
+            ["@issueId", "@firstWorkEntry", "@attributed", "@openedByDelivery", "@firstCommit", "@reason", "@commitPredatesCreation", "@offsetDays"],
+            derived.FirstCommitIssues.Select(issue => new object?[]
+            {
+                issue.IssueId, StoredTime.ToStored(issue.FirstWorkEntry), (long)issue.AttributedPullRequests, (long)issue.OpenedByDelivery, StoredTime.ToStored(issue.FirstCommit),
+                issue.Reason, issue.CommitPredatesCreation ? 1L : 0L, issue.OffsetDays,
+            }),
+            cancellationToken);
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            """
+            INSERT INTO first_commit_pr (host, repository, pr_number, issue_id, opened, opened_after_delivery, commits, earliest_commit, selected)
+            VALUES (@host, @repository, @number, @issueId, @opened, @openedAfterDelivery, @commits, @earliestCommit, @selected);
+            """,
+            ["@host", "@repository", "@number", "@issueId", "@opened", "@openedAfterDelivery", "@commits", "@earliestCommit", "@selected"],
+            derived.FirstCommitPullRequests.Select(pullRequest => new object?[]
+            {
+                pullRequest.Host, pullRequest.Repository, pullRequest.Number, pullRequest.IssueId, StoredTime.ToStored(pullRequest.Opened), pullRequest.OpenedAfterDelivery ? 1L : 0L,
+                pullRequest.Commits, StoredTime.ToStored(pullRequest.EarliestCommit), pullRequest.Selected ? 1L : 0L,
+            }),
+            cancellationToken);
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            "INSERT INTO first_commit_source (source, position, state, collect_from) VALUES (@source, @position, @state, @collectFrom);",
+            ["@source", "@position", "@state", "@collectFrom"],
+            derived.FirstCommitSources.Select(source => new object?[] { source.Source, source.Position, source.State, StoredTime.ToStored(source.CollectFrom) }),
             cancellationToken);
 
         await ExecuteForEachRowAsync(
@@ -731,7 +833,7 @@ public sealed class SqliteStore : ITelltaleStore
         await RequireDerivedByThisVersionAsync(connection, cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<DerivedSource?>(Command(
             cancellationToken,
-            "SELECT raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories FROM run;"));
+            "SELECT raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories, first_commit_evidence FROM run;"));
     }
 
     /// <summary>
@@ -745,7 +847,7 @@ public sealed class SqliteStore : ITelltaleStore
         var version = recordsVersion ? await connection.QuerySingleOrDefaultAsync<string?>(Command(cancellationToken, "SELECT objects_version FROM run;")) : null;
         if (version != DerivedObjectsVersion)
         {
-            throw new UserFacingException("The derived data in the store was built by another version of this tool. Run derive first.");
+            throw new DeriveFirstException("The derived data in the store was built by another version of this tool.");
         }
     }
 
@@ -890,7 +992,7 @@ public sealed class SqliteStore : ITelltaleStore
     {
         if (!await connection.ExecuteScalarAsync<bool>(Command(cancellationToken, "SELECT EXISTS (SELECT 1 FROM derived_object WHERE name = 'run');")))
         {
-            throw new UserFacingException("The store has no derived data yet. Run derive first.");
+            throw new DeriveFirstException("The store has no derived data yet.");
         }
 
         await RequireDerivedByThisVersionAsync(connection, cancellationToken);
@@ -900,7 +1002,7 @@ public sealed class SqliteStore : ITelltaleStore
         var present = (await connection.QueryAsync<string>(Command(cancellationToken, "SELECT name FROM sqlite_master WHERE type = 'view';"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (views.FirstOrDefault(view => !present.Contains(view)) is { } missing)
         {
-            throw new UserFacingException($"The metric view {missing} is not in the store. Run derive first.");
+            throw new DeriveFirstException($"The metric view {missing} is not in the store.");
         }
 
         foreach (var view in views.Where(view => sql.Contains(view, StringComparison.OrdinalIgnoreCase)))
@@ -913,7 +1015,7 @@ public sealed class SqliteStore : ITelltaleStore
             {
                 // SQLITE_ERROR is a fault in the statement, here in the view: a table it reads is gone or changed.
                 // A locked or damaged file has other codes and is reported as what it is.
-                throw new UserFacingException($"The metric view {view} could not be read. Run derive first.", exception);
+                throw new DeriveFirstException($"The metric view {view} could not be read.", exception);
             }
         }
 
@@ -1046,6 +1148,7 @@ public sealed class SqliteStore : ITelltaleStore
         public string? AssigneeHash { get; init; }
         public string Updated { get; init; } = "";
         public string? SprintIds { get; init; }
+        public string? IssueKey { get; init; }
     }
 
     private sealed class ChangeRow
@@ -1090,6 +1193,25 @@ public sealed class SqliteStore : ITelltaleStore
         public string? Updated { get; init; }
         public string? AuthorHash { get; init; }
         public string History { get; init; } = "";
+        public string Commits { get; init; } = "";
+    }
+
+    private sealed class PullRequestIssueKeyRow
+    {
+        public string Host { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public long PrNumber { get; init; }
+        public string Route { get; init; } = "";
+        public string IssueKey { get; init; } = "";
+    }
+
+    private sealed class PullRequestCommitRow
+    {
+        public string Host { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public long PrNumber { get; init; }
+        public string Sha { get; init; } = "";
+        public string? Authored { get; init; }
     }
 
     private sealed class PullRequestEventRow
@@ -1122,6 +1244,7 @@ public sealed class SqliteStore : ITelltaleStore
         public string? CollectFrom { get; init; }
         public string? Repositories { get; init; }
         public string? Source { get; init; }
+        public long IssueKeysRead { get; init; }
     }
 
     private sealed class StatusRow

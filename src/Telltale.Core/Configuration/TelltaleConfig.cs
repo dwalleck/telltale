@@ -84,6 +84,13 @@ public sealed record TelltaleConfig
     /// configured without the other.
     /// </summary>
     public AdoConfig? Ado { get; init; }
+
+    /// <summary>
+    /// Turns the first-commit evidence on (see <see cref="FirstCommitEvidenceConfig"/>; owner decision D117).
+    /// The setting may be left out: then nothing of it is collected, stored or reported. With it,
+    /// <see cref="GitHub"/> or <see cref="Ado"/> must be configured.
+    /// </summary>
+    public FirstCommitEvidenceConfig? FirstCommitEvidence { get; init; }
 }
 
 /// <summary>Where the team's work lives in Jira.</summary>

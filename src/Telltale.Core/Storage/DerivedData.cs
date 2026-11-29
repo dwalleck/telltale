@@ -164,6 +164,7 @@ public sealed record IssueAnomaly(string IssueId, ChangelogAnomalyKind Kind)
 /// <param name="BriefVisitThresholds">The brief visit thresholds (GLOSSARY: Brief visit) as a JSON object of status ID to minutes, the IDs in order, e.g. <c>{"10001":5,"10005":0.5}</c>; <c>{}</c> when no status is checked. The metric view <c>brief_visits_per_sprint</c> reads the listed statuses and their thresholds from the rebuild's record.</param>
 /// <param name="PullRequestRepositories">The repositories whose pull requests the rebuild counted, as a JSON object of host to repository names, both in order, e.g. <c>{"github":["owner/name"]}</c>; <see cref="NoPullRequestRepositories"/> when no pull request host is configured. Left out, it is that.</param>
 /// <param name="BriefVisitTreatment">The treatment of brief visits (GLOSSARY: Treatment) as a JSON object of each part and its label, the parts in order, e.g. <c>{"cycleTime":"count","timeInStatus":"exclude"}</c>. Left out, it is <see cref="BriefVisitsCounted"/>: a record made without it is of a rebuild that counted brief visits and changed nothing.</param>
+/// <param name="FirstCommitEvidence">The first-commit evidence the rebuild was made with (owner decision D117): <see cref="NoFirstCommitEvidence"/> when the setting was left out, and otherwise a JSON object with the issue type IDs left out, in order, e.g. <c>{"excludedIssueTypeIds":["10010"]}</c>. Left out, it is <see cref="NoFirstCommitEvidence"/>.</param>
 public sealed record DerivedSource(
     string RawDigest,
     string TimeZone,
@@ -173,8 +174,21 @@ public sealed record DerivedSource(
     string AbandonedResolutionIds,
     string BriefVisitThresholds,
     string BriefVisitTreatment = DerivedSource.BriefVisitsCounted,
-    string PullRequestRepositories = DerivedSource.NoPullRequestRepositories)
+    string PullRequestRepositories = DerivedSource.NoPullRequestRepositories,
+    string FirstCommitEvidence = DerivedSource.NoFirstCommitEvidence)
 {
+    /// <summary><see cref="FirstCommitEvidence"/> when the setting is left out. The one place that spells it; the metric view reads it from the rebuild's record.</summary>
+    public const string NoFirstCommitEvidence = "off";
+
+    /// <summary>Whether the rebuild built the first-commit evidence: the setting was there. A report has the section only then.</summary>
+    public bool FirstCommitEvidenceBuilt => FirstCommitEvidence != NoFirstCommitEvidence;
+
+    /// <summary><see cref="FirstCommitEvidence"/> for the setting as derive applies it: the form the store keeps.</summary>
+    public static string FirstCommitEvidenceOf(FirstCommitEvidenceSettings? evidence) =>
+        evidence is null
+            ? NoFirstCommitEvidence
+            : System.Text.Json.JsonSerializer.Serialize(new SortedDictionary<string, string[]>(StringComparer.Ordinal) { ["excludedIssueTypeIds"] = [.. evidence.ExcludedIssueTypeIds.Order(StringComparer.Ordinal)] });
+
     /// <summary><see cref="PullRequestRepositories"/> when no pull request host is configured. The one place that spells it.</summary>
     public const string NoPullRequestRepositories = "{}";
 
@@ -269,7 +283,7 @@ public sealed record DerivedSource(
             || label.ValueKind != System.Text.Json.JsonValueKind.String
             || !BriefVisitTreatments.TryParse(label.GetString(), out var treatment))
         {
-            throw new UserFacingException("The derived data in the store records a treatment of brief visits this version of the tool does not know. Run derive first.");
+            throw new DeriveFirstException("The derived data in the store records a treatment of brief visits this version of the tool does not know.");
         }
 
         return BriefVisitTreatments.LeavesOut(treatment);
@@ -315,7 +329,121 @@ public sealed record DerivedData(
 
     /// <summary>What the store holds of each configured pull request host for each measure: one row per host and measure. Empty when no pull request host is configured.</summary>
     public IReadOnlyList<PullRequestHostCoverage> PullRequestCoverage { get; init; } = [];
+
+    /// <summary>The first-commit evidence of each delivered issue that is not of a type left out: one row per issue. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitIssue> FirstCommitIssues { get; init; } = [];
+
+    /// <summary>The pull requests attributed to those issues, each with what its commit history gives: one row per pull request, selected or not. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitPullRequest> FirstCommitPullRequests { get; init; } = [];
+
+    /// <summary>What the store holds of each source the evidence is read from: one row per source. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitSource> FirstCommitSources { get; init; } = [];
 }
+
+/// <summary>
+/// What the first-commit evidence says of one delivered issue (GLOSSARY: First attributed PR commit; see
+/// <c>FirstCommitEvidence</c>). It stands beside the issue's <see cref="IssueCycle"/> and changes nothing in it.
+/// </summary>
+/// <param name="FirstWorkEntry">
+/// The issue's first entry into a work-role status as Jira recorded it: the start of its cycle before any
+/// treatment of brief visits. <see cref="IssueCycle.Cycle"/> has no start for a cycle the treatment leaves
+/// out, and this is the one place that keeps it then. Null when the issue never entered a work status.
+/// </param>
+/// <param name="AttributedPullRequests">How many pull requests are attributed to the issue.</param>
+/// <param name="OpenedByDelivery">How many of them were opened by the delivery moment; one opened exactly then counts.</param>
+/// <param name="FirstCommit">
+/// The first commit time: the earliest author time of the pull request opened first among those opened by
+/// the delivery. Null when the evidence does not give one; <paramref name="Reason"/> then says why.
+/// </param>
+/// <param name="Reason">One of <see cref="FirstCommitReasons"/> when there is no <paramref name="FirstCommit"/>; null when there is one.</param>
+/// <param name="CommitPredatesCreation">The first commit time is before the issue was created. The time is kept as it is.</param>
+/// <param name="OffsetDays">
+/// The first commit time minus <paramref name="FirstWorkEntry"/>, in elapsed days (divided by 24 hours):
+/// negative when the commit is the earlier. Null unless the issue has both; it is never filled from board time.
+/// </param>
+public sealed record FirstCommitIssue(
+    string IssueId,
+    DateTimeOffset? FirstWorkEntry,
+    int AttributedPullRequests,
+    int OpenedByDelivery,
+    DateTimeOffset? FirstCommit,
+    string? Reason,
+    bool CommitPredatesCreation,
+    double? OffsetDays);
+
+/// <summary>
+/// The values of <see cref="FirstCommitIssue.Reason"/>: why an issue's evidence stops short of a first commit
+/// time. The list is the spec's and is closed; each value is given by the rule that finds its case.
+/// </summary>
+public static class FirstCommitReasons
+{
+    /// <summary>No pull request the store holds is attributed to the issue. It does not say the issue involved no code.</summary>
+    public const string NoMatch = "no match in readable scope";
+
+    /// <summary>The issue is linked to a pull request outside the configured repositories.</summary>
+    public const string OutsideScope = "outside scope";
+
+    /// <summary>Only a commit Jira links to the issue points to a pull request; nothing attributes one.</summary>
+    public const string CandidateOnly = "candidate only";
+
+    /// <summary>The routes that name an issue for a pull request disagree, so it is attributed to no issue.</summary>
+    public const string ConflictingAttribution = "conflicting attribution";
+
+    /// <summary>Every attributed pull request was opened after the delivery, and none of those can give the first commit time.</summary>
+    public const string PostDeliveryOnly = "post-delivery PR only";
+
+    /// <summary>More than one pull request was opened at the earliest moment, and the tie is never broken by pull request number.</summary>
+    public const string AmbiguousFirstPullRequest = "first PR ambiguous";
+
+    /// <summary>The commit history of the first pull request was not read, could not be read, or cannot be shown to be whole.</summary>
+    public const string MissingHistory = "missing history";
+
+    /// <summary>The commit history of the first pull request was read and gives no earliest author time: it lists no commit, or one without an author time.</summary>
+    public const string UnusableDate = "unusable date";
+}
+
+/// <summary>The values of <c>population</c> in the metric view <c>first_commit_evidence_per_sprint</c>: which delivered issues a row is of.</summary>
+public static class FirstCommitPopulations
+{
+    /// <summary>Every delivered issue whose type the setting does not leave out.</summary>
+    public const string Delivered = "delivered";
+
+    /// <summary>Those of them whose cycle starts with a brief visit, whatever the treatment for cycle time.</summary>
+    public const string BriefStart = "brief start";
+}
+
+/// <summary>
+/// One pull request attributed to a delivered issue, with what it gives as evidence. Every attributed pull
+/// request has a row, whatever became of it: merged, closed without a merge, still open, opened after the
+/// delivery. Exactly one of an issue's rows is <paramref name="Selected"/> when the issue has a first pull request.
+/// </summary>
+/// <param name="OpenedAfterDelivery">It was opened after the issue's delivery moment: it is kept as evidence and never selected.</param>
+/// <param name="Commits">One of <see cref="PullRequestCommitStates"/>: what the store holds of its commit history.</param>
+/// <param name="EarliestCommit">The earliest author time of its commits; null unless the history was read whole and every commit has one.</param>
+/// <param name="Selected">It is the issue's first pull request: the one opened first among those opened by the delivery.</param>
+public sealed record FirstCommitPullRequest(
+    string Host,
+    string Repository,
+    long Number,
+    string IssueId,
+    DateTimeOffset Opened,
+    bool OpenedAfterDelivery,
+    string Commits,
+    DateTimeOffset? EarliestCommit,
+    bool Selected);
+
+/// <summary>
+/// What the store holds of one source the first-commit evidence is read from. Only when every source is
+/// <see cref="PullRequestCoverageStates.Read"/> is an issue without a match an issue the sources were searched for.
+/// </summary>
+/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>).</param>
+/// <param name="Position">The source's place among the sources, from 1.</param>
+/// <param name="State">
+/// One of <see cref="PullRequestCoverageStates.Read"/>, <see cref="PullRequestCoverageStates.FailedRead"/>,
+/// <see cref="PullRequestCoverageStates.NotRead"/> and <see cref="PullRequestCoverageStates.Partial"/>.
+/// </param>
+/// <param name="CollectFrom">The start date the host's stored pull requests were collected under, or null (<see cref="RawPullRequestHost.CollectFrom"/>).</param>
+public sealed record FirstCommitSource(string Source, long Position, string State, DateTimeOffset? CollectFrom);
 
 /// <summary>
 /// What the store holds of one configured pull request host for one measure (see <c>PullRequestTiming.Coverage</c>).

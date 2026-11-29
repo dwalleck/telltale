@@ -1,6 +1,7 @@
 using System.Globalization;
 using Telltale.Core.Calendar;
 using Telltale.Core.Derive;
+using Telltale.Core.Evidence;
 using Telltale.Core.Intervals;
 using Telltale.Core.Storage;
 using Telltale.Core.Workflow;
@@ -82,6 +83,19 @@ public sealed record TelltaleSettings
     ];
 
     /// <summary>
+    /// The first-commit evidence (GLOSSARY: First attributed PR commit; owner decision D117), or null when the
+    /// setting is left out: then no issue key is collected, no pull request is matched to an issue, no commit
+    /// history is read, and derive and the report leave the evidence out.
+    /// </summary>
+    public FirstCommitEvidenceSettings? FirstCommitEvidence { get; init; }
+
+    /// <summary>
+    /// What finds the issue keys of the configured projects in a pull request's branch name, for the
+    /// collectors; null while the first-commit evidence is off, and then no collector looks at one.
+    /// </summary>
+    public IssueKeyMatcher? IssueKeys => FirstCommitEvidence is null ? null : new IssueKeyMatcher(Jira.ProjectKeys);
+
+    /// <summary>
     /// The settings as a rebuild records them, apart from the raw data's digest, the brief visit thresholds and
     /// the treatment of brief visits, which <see cref="DerivedFrom"/> fills in: the thresholds are recorded from
     /// <see cref="BriefVisitThresholds"/> and the treatment from <see cref="BriefVisitTreatment"/>, the ones
@@ -90,11 +104,11 @@ public sealed record TelltaleSettings
     private DerivedSource Recorded { get; init; } = new("", "", "", "", "", "", DerivedSource.NoBriefVisitThresholds);
 
     /// <summary>Everything a rebuild is decided with besides the raw data and the as-of time.</summary>
-    public DerivationSettings Derivation => new(new DeliveryRules(StatusRoles, AbandonedResolutionIds), new BusinessCalendar(TimeZone, Holidays)) { BriefVisitThresholds = BriefVisitThresholds, BriefVisitTreatment = BriefVisitTreatment, PullRequestRepositories = PullRequestRepositories };
+    public DerivationSettings Derivation => new(new DeliveryRules(StatusRoles, AbandonedResolutionIds), new BusinessCalendar(TimeZone, Holidays)) { BriefVisitThresholds = BriefVisitThresholds, BriefVisitTreatment = BriefVisitTreatment, PullRequestRepositories = PullRequestRepositories, FirstCommitEvidence = FirstCommitEvidence };
 
     /// <summary>What a rebuild of raw data with the digest <paramref name="rawDigest"/> under these settings is built from.</summary>
     public DerivedSource DerivedFrom(string rawDigest) =>
-        Recorded with { RawDigest = rawDigest, BriefVisitThresholds = DerivedSource.BriefVisitThresholdsOf(BriefVisitThresholds), BriefVisitTreatment = DerivedSource.BriefVisitTreatmentOf(BriefVisitTreatment), PullRequestRepositories = DerivedSource.PullRequestRepositoriesOf(PullRequestRepositories) };
+        Recorded with { RawDigest = rawDigest, BriefVisitThresholds = DerivedSource.BriefVisitThresholdsOf(BriefVisitThresholds), BriefVisitTreatment = DerivedSource.BriefVisitTreatmentOf(BriefVisitTreatment), PullRequestRepositories = DerivedSource.PullRequestRepositoriesOf(PullRequestRepositories), FirstCommitEvidence = DerivedSource.FirstCommitEvidenceOf(FirstCommitEvidence) };
 
     /// <summary>
     /// Checks every setting and throws <see cref="SettingRefusedException"/> for the first that is refused.
@@ -135,6 +149,7 @@ public sealed record TelltaleSettings
             BriefVisitTreatment = briefVisitTreatment,
             GitHub = config.GitHub is null ? null : GitHubSettings.Checked(config.GitHub),
             Ado = config.Ado is null ? null : AdoSettings.Checked(config.Ado),
+            FirstCommitEvidence = CheckedFirstCommitEvidence(config.FirstCommitEvidence, hasPullRequestHost: config.GitHub is not null || config.Ado is not null),
             Recorded = new DerivedSource(
                 RawDigest: "",
                 config.TimeZone,
@@ -144,6 +159,25 @@ public sealed record TelltaleSettings
                 string.Join(",", abandonedResolutionIds.Order(StringComparer.Ordinal)),
                 DerivedSource.NoBriefVisitThresholds),
         };
+    }
+
+    /// <summary>
+    /// <c>firstCommitEvidence</c> (owner decision D117), or null when it is left out. The evidence is read
+    /// from pull requests, so the setting without a pull request host would collect and report nothing while
+    /// the owner believed it was on: it is refused. Every listed issue type must be a Jira ID.
+    /// </summary>
+    private static FirstCommitEvidenceSettings? CheckedFirstCommitEvidence(FirstCommitEvidenceConfig? written, bool hasPullRequestHost)
+    {
+        if (written is null)
+        {
+            return null;
+        }
+
+        RequireNotNull(written.ExcludedIssueTypeIds, $"{FirstCommitEvidenceSettings.Name}.excludedIssueTypeIds");
+        var excluded = CheckedIds(written.ExcludedIssueTypeIds, $"{FirstCommitEvidenceSettings.Name}.excludedIssueTypeIds", "issue type");
+        return hasPullRequestHost
+            ? new FirstCommitEvidenceSettings(excluded)
+            : throw new SettingRefusedException($"{FirstCommitEvidenceSettings.Name} needs a pull request host, and none is configured: the evidence is read from pull requests. Configure github or ado, or take the setting out.");
     }
 
     private static void RequireNotNull(object? value, string setting)

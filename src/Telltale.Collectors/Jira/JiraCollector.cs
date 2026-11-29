@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Telltale.Collectors.Http;
 using Telltale.Core;
 using Telltale.Core.Configuration;
 using Telltale.Core.Identity;
 using Telltale.Core.Intervals;
 using Telltale.Core.Secrets;
 using Telltale.Core.Storage;
-using Telltale.Collectors.Http;
 using static Telltale.Collectors.Jira.JiraJson;
 
 namespace Telltale.Collectors.Jira;
@@ -68,12 +68,19 @@ public sealed class JiraCollector
     private readonly CollectionSecrets _secrets;
     private readonly TimeProvider _clock;
     private readonly TextWriter _notices;
+    private readonly bool _keepsIssueKeys;
 
     /// <param name="secrets">The Jira account's email and API token, and the salt assignees are hashed with.</param>
     /// <param name="clock">Times the waits before a failed request is sent again, and how long a failed request took (see <see cref="HostClient"/>).</param>
     /// <param name="notices">Where each such wait is announced: standard error.</param>
-    public JiraCollector(HttpMessageHandler handler, JiraConfig config, CollectionSecrets secrets, TimeProvider clock, TextWriter notices)
+    /// <param name="keepsIssueKeys">
+    /// Keeps each issue's key beside its ID: true only while the first-commit evidence is turned on, which
+    /// matches pull requests to issues by it (owner decisions D113 and D118). Without it no key is read from
+    /// an answer and none is stored (D52).
+    /// </param>
+    public JiraCollector(HttpMessageHandler handler, JiraConfig config, CollectionSecrets secrets, TimeProvider clock, TextWriter notices, bool keepsIssueKeys = false)
     {
+        _keepsIssueKeys = keepsIssueKeys;
         _clock = clock;
         _notices = notices;
         _handler = handler;
@@ -132,6 +139,9 @@ public sealed class JiraCollector
         {
             OutOfScopeIssueIds = outOfScopeIssueIds,
             ReplacesEverything = mode == CollectionMode.Backfill,
+
+            // A backfill with the first-commit evidence off leaves nothing of it in the store (owner decision D128).
+            RemovesFirstCommitEvidence = mode == CollectionMode.Backfill && !_keepsIssueKeys,
         };
         await store.WriteRawAsync(batch, cancellationToken);
     }
@@ -310,6 +320,9 @@ public sealed class JiraCollector
                 AssigneeHash = Optional(fields, "assignee") is { } assignee ? IdentityHash.Of(Text(assignee, "accountId"), salt) : null,
                 Updated = JiraTime.Parse(fields.GetProperty("updated")),
                 SprintIds = Optional(fields, _config.SprintFieldId) is { } sprints ? SprintIds(sprints) : "",
+
+                // The search gives the key with every issue, beside its ID and outside the fields asked for.
+                IssueKey = _keepsIssueKeys ? IssueKey(issue) : null,
             };
         }
 
@@ -513,6 +526,19 @@ public sealed class JiraCollector
     {
         var id = Text(issue, "id");
         return id.Length > 0 && id.All(char.IsAsciiDigit) ? id : throw new FormatException("The issue ID is not digits.");
+    }
+
+    /// <summary>
+    /// An issue's key: a project key, a hyphen and a number (<c>PAY-12</c>). Anything else is an answer in an
+    /// unknown shape. The key is stored as it is, so no other text may travel in it.
+    /// </summary>
+    private static string IssueKey(JsonElement issue)
+    {
+        var key = Text(issue, "key");
+        var hyphen = key.LastIndexOf('-');
+        return hyphen > 0 && JiraProjectKey.IsValid(key[..hyphen]) && key.Length > hyphen + 1 && key.AsSpan(hyphen + 1).IndexOfAnyExceptInRange('0', '9') < 0
+            ? key
+            : throw new FormatException("The issue key is not a project key, a hyphen and a number.");
     }
 
     private static DateTimeOffset? OptionalTime(JsonElement parent, string name) =>

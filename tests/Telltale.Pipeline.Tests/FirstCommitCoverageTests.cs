@@ -1,0 +1,86 @@
+using System.Net;
+using Telltale.Pipeline.Tests.Harness;
+using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
+using static Telltale.Tests.Shared.TeamTime;
+
+namespace Telltale.Pipeline.Tests;
+
+/// <summary>
+/// What the numbers of the first-commit evidence rest on (first-commit start, ticket 02; owner decisions D124
+/// and D125): a number that rests on a host that was not read is "not known" and never 0, and a host whose
+/// pull requests are collected from a start date counts as read in part for a sprint that began before it.
+/// The fixture is <see cref="AddDefiningCase"/>.
+/// </summary>
+public class FirstCommitCoverageTests
+{
+    private const string Coverage =
+        """
+        SELECT population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count,
+               commit_predates_creation_issue_count, pair_count, median_offset_hours
+        FROM first_commit_evidence_per_sprint
+        WHERE sprint_id = '41'
+        ORDER BY population_position
+        """;
+
+    private const string NotEverythingIsInTheStore =
+        "- The pull requests of the configured repositories were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. "
+        + "So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
+        + "An issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+
+    [Test]
+    public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
+    {
+        // GitHub refuses its list of pull requests, so the store holds none. The issue is delivered all the same.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The run fails for the host, and has still derived and reported what the store holds.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source")).ToArray()).IsEquivalentTo(new[] { "github: failed read" });
+
+        // The number of issues is Jira's and is a count. Whether one has a pull request is not known.
+        await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?, long?, long?, long?, double?)>(Coverage)).ToArray()).IsEquivalentTo(new (string, string, long, long?, long?, long?, long?, long?, double?)[]
+        {
+            ("delivered", "partial", 1, null, null, null, null, null, null),
+            ("brief start", "partial", 1, null, null, null, null, null, null),
+        });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            "| All issues | 1 | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
+            + "\n"
+            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have both a first commit time and a first entry into a work status, so no offset is given. "
+            + "The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.\n"
+            + NotEverythingIsInTheStore);
+    }
+
+    [Test]
+    public async Task A_host_collected_from_a_start_date_is_read_in_part_for_a_sprint_that_began_before_it_and_the_pair_is_of_the_first_pull_request_collected()
+    {
+        // Owner decision D124. Pull requests are collected from Saturday 10 January: the abandoned first
+        // attempt was last updated on Wednesday the 7th and is not collected. The merged one got a review on
+        // Monday the 12th and is.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-10";
+        github.PullRequests.Single(pullRequest => pullRequest.Number == Merged).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 12, 12));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The host was read, and sprint 41 began before the start date: the row is partial. The pair is still
+        // given, from the pull request that was collected: its first commit, on Wednesday at 10:00, is 26
+        // hours before the first entry into a work status, and after the issue was created.
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state || ', from ' || collect_from FROM first_commit_source")).ToArray()).IsEquivalentTo(new[] { "github: read, from 2026-01-10T00:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?, long?, long?, long?, double?)>(Coverage)).ToArray()).IsEquivalentTo(new (string, string, long, long?, long?, long?, long?, long?, double?)[]
+        {
+            ("delivered", "partial", 1, 1, 1, 1, null, null, null),
+            ("brief start", "partial", 1, 1, 1, 1, null, 1, -26d),
+        });
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known |\n");
+        await Assert.That(section).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is -26.0 hours.");
+        await Assert.That(section).Contains(NotEverythingIsInTheStore);
+    }
+}

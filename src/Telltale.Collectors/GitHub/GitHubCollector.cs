@@ -6,6 +6,7 @@ using Telltale.Collectors.Jira;
 using Telltale.Collectors.PullRequests;
 using Telltale.Core;
 using Telltale.Core.Configuration;
+using Telltale.Core.Evidence;
 using Telltale.Core.Identity;
 using Telltale.Core.Storage;
 
@@ -17,6 +18,13 @@ namespace Telltale.Collectors.GitHub;
 /// closed, and for each review when it was submitted, what it said and what kind of actor it came from. The
 /// author's account ID is hashed before anything leaves this class (ADR-0003), and a reviewer's identity never
 /// leaves it at all: a review is classified here, by the Ops group's members as they are at this sync.
+/// <para>
+/// With the first-commit evidence turned on it also looks at each pull request's source branch name for
+/// issue keys, in memory, and keeps only the keys found (owner decision D119); and for a pull request with a
+/// key it reads the commit history and keeps each commit's SHA and author time, nothing of who wrote or
+/// committed it and no message (D120, D122). With the evidence off neither is done, and nothing more is asked
+/// of GitHub than without it.
+/// </para>
 /// </summary>
 public sealed class GitHubCollector : IPullRequestCollector
 {
@@ -31,20 +39,27 @@ public sealed class GitHubCollector : IPullRequestCollector
     // stopped as failed: the third such failure in a row stops it.
     private const int MaxUnreadHistoriesInARow = 3;
 
+    // The most commits GitHub lists for one pull request ("Lists a maximum of 250 commits for a pull request").
+    // A list of exactly this many cannot be shown to be whole, and is taken for truncated (owner decision D126).
+    private const int MostCommitsListed = 250;
+
     private readonly HttpMessageHandler _handler;
     private readonly GitHubSettings _settings;
     private readonly string _token;
     private readonly string _salt;
     private readonly TimeProvider _clock;
     private readonly TextWriter _notices;
+    private readonly IssueKeyMatcher? _issueKeys;
 
     /// <param name="handler">Carries every call: in production the one that uses the system proxy and certificate store.</param>
     /// <param name="token">The GitHub token, from the secret store.</param>
     /// <param name="salt">The salt authors are hashed with.</param>
     /// <param name="clock">Times the waits before a failed request is sent again (see <see cref="HostClient"/>).</param>
     /// <param name="notices">Where each such wait is announced: standard error.</param>
-    public GitHubCollector(HttpMessageHandler handler, GitHubSettings settings, string token, string salt, TimeProvider clock, TextWriter notices)
+    /// <param name="issueKeys">Finds the issue keys of the configured projects in a branch name; null while the first-commit evidence is off, and then no branch name is looked at and no commit is asked for.</param>
+    public GitHubCollector(HttpMessageHandler handler, GitHubSettings settings, string token, string salt, TimeProvider clock, TextWriter notices, IssueKeyMatcher? issueKeys = null)
     {
+        _issueKeys = issueKeys;
         _handler = handler;
         _settings = settings;
         _token = token;
@@ -93,7 +108,13 @@ public sealed class GitHubCollector : IPullRequestCollector
         }
 
         var known = stored.PullRequests.Where(pullRequest => pullRequest.Host == Host).ToDictionary(pullRequest => (pullRequest.Repository, pullRequest.Number));
-        var pullRequests = new Dictionary<(string Repository, long Number), (RawPullRequest Row, Func<long, bool> IsAuthor, bool ReadReviews)>();
+        var pullRequests = new Dictionary<(string Repository, long Number), Pending>();
+
+        // What the store holds of the first-commit evidence of the host's pull requests: the keys found for
+        // each, and the commits of those whose history was read. A pull request is written with both, so one
+        // written again without its commits being asked for is given the stored ones back (see the batch).
+        var keysKnown = stored.PullRequestIssueKeys.Where(found => found.Host == Host).ToLookup(found => (found.Repository, found.Number));
+        var commitsKnown = stored.PullRequestCommits.Where(commit => commit.Host == Host).ToLookup(commit => (commit.Repository, commit.Number));
 
         // The stored pull requests the list gives without the closing the store holds, each with that closing.
         var reopened = new Dictionary<(string Repository, long Number), (GitHubRepository Repository, DateTimeOffset Closed)>();
@@ -111,7 +132,13 @@ public sealed class GitHubCollector : IPullRequestCollector
         // through none. A read that stops records what the store had, so it never adds a repository.
         var readInFull = stored.PullRequestHosts.Any(host => host.Host == Host && host.State == PullRequestHostStates.Read);
         var wentThrough = PullRequestCollection.RepositoriesRead(stored, Host)?.ToHashSet(StringComparer.Ordinal) ?? [];
-        bool WholeListOf(GitHubRepository repository) => everything || !readInFull || !wentThrough.Contains(repository.Key);
+
+        // With the first-commit evidence on, the same holds of the whole host while its last read that ended
+        // did not look at branch names (it ran with the evidence off, or before there was any): a stored pull
+        // request may then lack a key its branch holds, and a page of pull requests that are as stored says
+        // nothing of that. Every list is read whole once, which costs list pages only.
+        var keysReadBefore = stored.PullRequestHosts.Any(host => host.Host == Host && host.IssueKeysRead);
+        bool WholeListOf(GitHubRepository repository) => everything || !readInFull || !wentThrough.Contains(repository.Key) || (_issueKeys is not null && !keysReadBefore);
 
         // The start date the store's pull requests are collected under after this read, which the store
         // records: derive marks a sprint that began before it as covered in part. A read of every whole list
@@ -164,18 +191,35 @@ public sealed class GitHubCollector : IPullRequestCollector
                         reopened[(row.Repository, row.Number)] = (repository, closedBefore);
                     }
 
-                    var readReviews = before is null || before.Merged != row.Merged || before.Closed != row.Closed || before.Updated != row.Updated
-                        || (row.Updated is null && row.Closed is null)
-                        || before.History != PullRequestHistoryStates.Read;
-                    if (!readReviews && before == row)
+                    var entryChanged = before is null || before.Merged != row.Merged || before.Closed != row.Closed || before.Updated != row.Updated
+                        || (row.Updated is null && row.Closed is null);
+                    var readReviews = entryChanged || before!.History != PullRequestHistoryStates.Read;
+
+                    // The first-commit evidence, only while it is on. The source branch name is read here, in
+                    // memory, and only the issue keys found in it are kept (owner decision D119). The commit
+                    // history is asked for only of a pull request that has a key (D122), and by the rule for
+                    // reviews: when the list entry says something may have happened that the store does not
+                    // hold, or the store does not hold the history. One stored as truncated is not asked for
+                    // again for that alone: the host would give the same list.
+                    IReadOnlyList<RawPullRequestIssueKey> keys = _issueKeys is null
+                        ? []
+                        : [.. _issueKeys.FoundIn(JiraJson.Text(pullRequest.GetProperty("head"), "ref")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Branch, key))];
+                    var readCommits = keys.Count > 0 && (entryChanged || before!.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated));
+
+                    // Until its commits are read the row says they are not: only a history that is not asked
+                    // for again, of a pull request that still has a key, keeps the state the store has.
+                    row = row with { Commits = keys.Count > 0 && !readCommits ? before!.Commits : PullRequestCommitStates.NotRead };
+                    if (!readReviews && !readCommits && before == row && keysKnown[(row.Repository, row.Number)].ToHashSet().SetEquals(keys))
                     {
                         return false;
                     }
 
-                    pullRequests[(row.Repository, row.Number)] = (
+                    pullRequests[(row.Repository, row.Number)] = new Pending(
                         readReviews && !rosterRead ? row with { History = PullRequestHistoryStates.NotRead } : row,
                         id => id == authorId,
-                        readReviews && rosterRead);
+                        readReviews && rosterRead,
+                        keys,
+                        readCommits);
                     return true;
                 },
                 cancellationToken,
@@ -205,7 +249,8 @@ public sealed class GitHubCollector : IPullRequestCollector
                 && configured.ContainsKey(pullRequest.Repository)
                 && !pullRequests.ContainsKey((pullRequest.Repository, pullRequest.Number))).OrderBy(pullRequest => pullRequest.Repository, StringComparer.Ordinal).ThenBy(pullRequest => pullRequest.Number).ToList())
             {
-                var row = withoutReviews with { History = PullRequestHistoryStates.Read };
+                var (carried, keys, readCommits) = WithoutItsListEntry(withoutReviews);
+                var row = carried with { History = PullRequestHistoryStates.Read };
                 Func<long, bool> isAuthor = id => AuthorHash(id) == withoutReviews.AuthorHash;
                 if (withoutReviews.AuthorHash is null)
                 {
@@ -226,8 +271,42 @@ public sealed class GitHubCollector : IPullRequestCollector
                     isAuthor = id => id == authorId;
                 }
 
-                pullRequests[(withoutReviews.Repository, withoutReviews.Number)] = (row, isAuthor, true);
+                pullRequests[(withoutReviews.Repository, withoutReviews.Number)] = new Pending(row, isAuthor, ReadReviews: true, keys, readCommits);
             }
+        }
+
+        // The same for the commits, while the first-commit evidence is on: a stored pull request that has a
+        // key and whose commit history the store does not hold (it could not be read, or a read stopped
+        // before it came to it) is asked for now, whether or not the list pass came to it. Its reviews are
+        // as stored and are not asked for.
+        if (_issueKeys is not null)
+        {
+            var configured = _settings.Repositories.Select(repository => repository.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var withoutCommits in known.Values.Where(pullRequest => configured.Contains(pullRequest.Repository)
+                && !pullRequests.ContainsKey((pullRequest.Repository, pullRequest.Number))).ToList())
+            {
+                var (carried, keys, readCommits) = WithoutItsListEntry(withoutCommits);
+                if (readCommits)
+                {
+                    pullRequests[(withoutCommits.Repository, withoutCommits.Number)] = new Pending(carried, _ => false, ReadReviews: false, keys, readCommits);
+                }
+            }
+        }
+
+        // A stored pull request that is written again without its list entry, as the first-commit evidence
+        // has it: the keys the store holds for it (its branch name is not at hand), and whether its commits
+        // are to be asked for, which they are when it has a key and the store does not hold its history.
+        // With the evidence off it has neither keys nor commits, as every row written then.
+        (RawPullRequest Row, IReadOnlyList<RawPullRequestIssueKey> Keys, bool ReadCommits) WithoutItsListEntry(RawPullRequest row)
+        {
+            if (_issueKeys is null)
+            {
+                return (row with { Commits = PullRequestCommitStates.NotRead }, [], false);
+            }
+
+            var keys = keysKnown[(row.Repository, row.Number)].ToList();
+            var readCommits = keys.Count > 0 && row.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated);
+            return (readCommits || keys.Count == 0 ? row with { Commits = PullRequestCommitStates.NotRead } : row, keys, readCommits);
         }
 
         // The reviews are read one pull request at a time, and a pull request counts as read only with all of
@@ -271,57 +350,146 @@ public sealed class GitHubCollector : IPullRequestCollector
             }
         }
 
+        // The commit history of a pull request is read with its reviews, under the same rules (owner decision
+        // D127): a pull request counts as read only with everything that was asked of it, one whose commits
+        // GitHub refuses or gives in a shape the tool does not know is stored without them
+        // (PullRequestCommitStates.Failed), keeps the reviews that were read, and has its commits asked for
+        // again at every sync; and such a failure counts toward the failures in a row that stop the read.
+        // Neither read waits for the other: a pull request whose reviews cannot be read still has its
+        // commits asked for, and one whose commits cannot be read keeps its reviews.
         var events = new List<RawPullRequestEvent>();
-        var unread = pullRequests.Where(pullRequest => pullRequest.Value.ReadReviews).Select(pullRequest => pullRequest.Key).ToHashSet();
+        var commits = new List<RawPullRequestCommit>();
+        var unread = pullRequests.Where(pullRequest => pullRequest.Value.ReadReviews || pullRequest.Value.ReadCommits).Select(pullRequest => pullRequest.Key).ToHashSet();
         var toRead = unread.Count;
-        var (readWhole, unreadInARow) = (0, 0);
+        var commitsAsked = pullRequests.Values.Any(pullRequest => pullRequest.ReadCommits);
+        var (readWhole, unreadInARow, commitsAmongThem) = (0, 0, false);
+
+        // What is given to be stored of the pull requests that are not left unread: each with the keys found
+        // for it and its commits. The commits are those read now, and for a pull request written without its
+        // commits being asked for, those the store holds, since a pull request's stored commits are replaced
+        // by what it is written with.
+        PullRequestBatch Batch(RawPullRequestHost hostState)
+        {
+            var written = pullRequests.Where(pullRequest => !unread.Contains(pullRequest.Key)).ToList();
+            return new PullRequestBatch([.. written.Select(pullRequest => pullRequest.Value.Row)], events, hostState, IdentityHash.SaltFingerprint(_salt), _clock.GetUtcNow())
+            {
+                // Only of the pull requests that are stored: one left out is found reopened again by the next read.
+                PastClosures = [.. pastClosures.Where(closure => !unread.Contains((closure.Repository, closure.Number)))],
+                IssueKeys = [.. written.SelectMany(pullRequest => pullRequest.Value.Keys)],
+                Commits =
+                [
+                    .. commits,
+                    .. written.Where(pullRequest => !pullRequest.Value.ReadCommits && pullRequest.Value.Row.Commits is PullRequestCommitStates.Read or PullRequestCommitStates.Truncated)
+                        .SelectMany(pullRequest => commitsKnown[pullRequest.Key]),
+                ],
+            };
+        }
+
         try
         {
             foreach (var repository in _settings.Repositories)
             {
-                foreach (var (row, isAuthor, _) in pullRequests.Values.Where(pullRequest => pullRequest.ReadReviews && pullRequest.Row.Repository == repository.Key).OrderBy(pullRequest => pullRequest.Row.Number).ToList())
+                foreach (var pending in pullRequests.Values.Where(pullRequest => (pullRequest.ReadReviews || pullRequest.ReadCommits) && pullRequest.Row.Repository == repository.Key).OrderBy(pullRequest => pullRequest.Row.Number).ToList())
                 {
+                    var (row, isAuthor) = (pending.Row, pending.IsAuthor);
                     var key = (row.Repository, row.Number);
-                    var failedBefore = known.GetValueOrDefault(key)?.History == PullRequestHistoryStates.Failed;
                     var itsEvents = new List<RawPullRequestEvent>();
-                    try
-                    {
-                        await ForEachAsync(
-                            github,
-                            $"repos/{repository.Owner}/{repository.Name}/pulls/{row.Number.ToString(CultureInfo.InvariantCulture)}/reviews?per_page={PageSize}",
-                            "pull request reviews",
-                            review =>
-                            {
-                                if (ReadReview(row, isAuthor, opsMemberIds, review) is { } submitted)
-                                {
-                                    itsEvents.Add(submitted);
-                                }
 
-                                return true;
-                            },
-                            cancellationToken);
-                    }
-                    catch (UserFacingException exception) when (exception is not HostGaveUpException)
+                    // What became of this pull request's requests: whether one failed that had not failed at the
+                    // last read (which is what counts toward the failures in a row, once for a pull request),
+                    // whether any failed at all, and whether GitHub answered one.
+                    var (newFailure, failed, answered) = (false, false, false);
+                    if (pending.ReadReviews)
                     {
-                        // The failure's own words may end by saying nothing was stored, which is not true of this pull request.
-                        var said = exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal);
-                        if (!failedBefore && ++unreadInARow >= MaxUnreadHistoriesInARow)
+                        var failedBefore = known.GetValueOrDefault(key)?.History == PullRequestHistoryStates.Failed;
+                        try
                         {
-                            throw new UserFacingException($"{said} It was the third pull request in a row whose reviews could not be read, so the read was stopped.", exception);
-                        }
+                            await ForEachAsync(
+                                github,
+                                $"repos/{repository.Owner}/{repository.Name}/pulls/{row.Number.ToString(CultureInfo.InvariantCulture)}/reviews?per_page={PageSize}",
+                                "pull request reviews",
+                                review =>
+                                {
+                                    if (ReadReview(row, isAuthor, opsMemberIds, review) is { } submitted)
+                                    {
+                                        itsEvents.Add(submitted);
+                                    }
 
-                        pullRequests[key] = (row with { History = PullRequestHistoryStates.Failed }, isAuthor, true);
-                        unread.Remove(key);
-                        storedWithoutReviews.Add(
-                            $"GitHub: the reviews of a pull request could not be read ({said}). "
-                            + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.");
-                        continue;
+                                    return true;
+                                },
+                                cancellationToken);
+                            answered = true;
+                        }
+                        catch (UserFacingException exception) when (exception is not HostGaveUpException)
+                        {
+                            // The failure's own words may end by saying nothing was stored, which is not true of this pull request.
+                            var said = exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal);
+                            if (!failedBefore && ++unreadInARow >= MaxUnreadHistoriesInARow)
+                            {
+                                throw new UserFacingException($"{said} It was the third pull request in a row whose {(commitsAmongThem ? "reviews or commits" : "reviews")} could not be read, so the read was stopped.", exception);
+                            }
+
+                            // Reviews read in part are not this pull request's reviews: none of this read is stored.
+                            (newFailure, failed) = (!failedBefore, true);
+                            itsEvents.Clear();
+                            row = row with { History = PullRequestHistoryStates.Failed };
+                            storedWithoutReviews.Add(
+                                $"GitHub: the reviews of a pull request could not be read ({said}). "
+                                + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.");
+                        }
                     }
 
-                    unreadInARow = 0;
-                    readWhole++;
+                    // The commits do not wait for the reviews: a pull request whose reviews GitHub refuses at
+                    // every sync would otherwise never have its commits asked for, and its issue never a
+                    // first commit time. A client that gave up above has left the loop and asks for nothing more.
+                    if (pending.ReadCommits)
+                    {
+                        var failedBefore = known.GetValueOrDefault(key)?.Commits == PullRequestCommitStates.Failed;
+                        try
+                        {
+                            var (itsCommits, state) = await CommitsAsync(github, repository, row, cancellationToken);
+                            commits.AddRange(itsCommits);
+                            row = row with { Commits = state };
+                            answered = true;
+                        }
+                        catch (UserFacingException exception) when (exception is not HostGaveUpException)
+                        {
+                            var said = exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal);
+
+                            // A pull request counts once among the failures in a row, whatever of it failed.
+                            if (!failedBefore && !newFailure)
+                            {
+                                commitsAmongThem = true;
+                                if (++unreadInARow >= MaxUnreadHistoriesInARow)
+                                {
+                                    throw new UserFacingException($"{said} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped.", exception);
+                                }
+                            }
+
+                            (newFailure, failed) = (newFailure || !failedBefore, true);
+                            row = row with { Commits = PullRequestCommitStates.Failed };
+                            storedWithoutReviews.Add(
+                                $"GitHub: the commits of a pull request could not be read ({said}). "
+                                + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
+                        }
+                    }
+
+                    // The pull request is stored with what was read of it: the reviews when they were read, the
+                    // commits when they were, and a row that says what was not.
+                    pullRequests[key] = pending with { Row = row };
                     events.AddRange(itsEvents);
                     unread.Remove(key);
+
+                    // The failures in a row are ended by a pull request GitHub answered for without a new
+                    // failure: one read whole, and also one of which something failed as it did at the last
+                    // read while something else was read. One that only failed as before, with no answer,
+                    // says nothing new about the host either way: it neither counts nor ends them.
+                    if (!newFailure && answered)
+                    {
+                        (unreadInARow, commitsAmongThem) = (0, false);
+                    }
+
+                    readWhole += failed ? 0 : 1;
                 }
             }
         }
@@ -331,37 +499,69 @@ public sealed class GitHubCollector : IPullRequestCollector
             await SayAsync(storedWithoutReviews);
 
             // The failure's own words may end by saying nothing was stored, which is not true of this read.
+            // A read that stops does not say that every branch name was looked at: it keeps what the store
+            // said of that, and only while the evidence is on, since a row written with it off has no keys.
             throw new PullRequestReadStoppedException(
                 $"{failure.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)} "
-                + $"The reviews of {readWhole.ToString(CultureInfo.InvariantCulture)} of {toRead.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. "
+                + $"The {(commitsAsked ? "reviews and commits" : "reviews")} of {readWhole.ToString(CultureInfo.InvariantCulture)} of {toRead.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. "
                 + "Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.",
-                new PullRequestBatch(
-                    [.. pullRequests.Where(pullRequest => !unread.Contains(pullRequest.Key)).Select(pullRequest => pullRequest.Value.Row)],
-                    events,
-                    new RawPullRequestHost(Host, PullRequestHostStates.Failed, PullRequestRosterStates.NotRead) { CollectFrom = storedFrom, Repositories = PullRequestCollection.RepositoriesRead(stored, Host) },
-                    IdentityHash.SaltFingerprint(_salt),
-                    _clock.GetUtcNow())
+                Batch(new RawPullRequestHost(Host, PullRequestHostStates.Failed, PullRequestRosterStates.NotRead)
                 {
-                    // Only of the pull requests that are stored: one left out is found reopened again by the next read.
-                    PastClosures = [.. pastClosures.Where(closure => !unread.Contains((closure.Repository, closure.Number)))],
-                },
+                    CollectFrom = storedFrom,
+                    Repositories = PullRequestCollection.RepositoriesRead(stored, Host),
+                    IssueKeysRead = _issueKeys is not null && keysReadBefore,
+                }),
                 failure);
         }
 
         await SayAsync(storedWithoutReviews);
-        return new PullRequestBatch(
-            [.. pullRequests.Values.Select(pullRequest => pullRequest.Row)],
-            events,
-            new RawPullRequestHost(
-                Host,
-                PullRequestHostStates.Read,
-                _settings.OpsTeam is null ? PullRequestRosterStates.NotConfigured : rosterRead ? PullRequestRosterStates.Read : PullRequestRosterStates.Failed)
-            { CollectFrom = collectedFrom, Repositories = [.. _settings.Repositories.Select(repository => repository.Key)] },
-            IdentityHash.SaltFingerprint(_salt),
-            _clock.GetUtcNow())
-        {
-            PastClosures = pastClosures,
-        };
+
+        // A read that ended with the evidence on looked at the branch name of every pull request it listed,
+        // and went through every whole list unless an earlier such read had.
+        return Batch(new RawPullRequestHost(
+            Host,
+            PullRequestHostStates.Read,
+            _settings.OpsTeam is null ? PullRequestRosterStates.NotConfigured : rosterRead ? PullRequestRosterStates.Read : PullRequestRosterStates.Failed)
+        { CollectFrom = collectedFrom, Repositories = [.. _settings.Repositories.Select(repository => repository.Key)], IssueKeysRead = _issueKeys is not null });
+    }
+
+    /// <summary>
+    /// A pull request that this read writes: its row, who its author is (for classifying its reviews), whether
+    /// its reviews and its commits are to be asked for, and the issue keys found for it.
+    /// </summary>
+    private sealed record Pending(RawPullRequest Row, Func<long, bool> IsAuthor, bool ReadReviews, IReadOnlyList<RawPullRequestIssueKey> Keys, bool ReadCommits);
+
+    /// <summary>
+    /// The commits GitHub lists for a pull request, and what the list is: read, or truncated when it is as
+    /// long as GitHub's lists ever get, so that commits may be missing from it (owner decision D126). Of a
+    /// commit only its SHA and its author date are read (<c>commit.author.date</c>, when the change was
+    /// written): not the committer date, which a rebase moves, not a name, an address or an account, and not
+    /// the message (D120). A commit GitHub gives without an author date is kept without one.
+    /// </summary>
+    private async Task<(IReadOnlyList<RawPullRequestCommit> Commits, string State)> CommitsAsync(HostClient github, GitHubRepository repository, RawPullRequest row, CancellationToken cancellationToken)
+    {
+        var commits = new List<RawPullRequestCommit>();
+        await ForEachAsync(
+            github,
+            $"repos/{repository.Owner}/{repository.Name}/pulls/{row.Number.ToString(CultureInfo.InvariantCulture)}/commits?per_page={PageSize}",
+            "pull request commits",
+            commit =>
+            {
+                // A SHA is stored as it is, so nothing but hexadecimal digits may travel in it.
+                var sha = JiraJson.Text(commit, "sha");
+                if (sha.Length == 0 || !sha.All(char.IsAsciiHexDigit))
+                {
+                    throw new FormatException("The commit SHA is not hexadecimal digits.");
+                }
+
+                var authored = JiraJson.Optional(commit.GetProperty("commit"), "author") is { } author && JiraJson.Optional(author, "date") is { } date
+                    ? StoredTime.AsStored(JiraTime.Parse(date))
+                    : (DateTimeOffset?)null;
+                commits.Add(new RawPullRequestCommit(Host, row.Repository, row.Number, sha.ToLowerInvariant(), authored));
+                return true;
+            },
+            cancellationToken);
+        return (commits, commits.Count == MostCommitsListed ? PullRequestCommitStates.Truncated : PullRequestCommitStates.Read);
     }
 
     /// <summary>

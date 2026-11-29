@@ -112,7 +112,7 @@ public static class PullRequestCollection
                     new PullRequestBatch(
                         [],
                         [],
-                        new RawPullRequestHost(collector.Host, PullRequestHostStates.Failed, PullRequestRosterStates.NotRead) { CollectFrom = CollectedFrom(stored, collector.Host), Repositories = RepositoriesRead(stored, collector.Host), Source = recorded?.Source },
+                        new RawPullRequestHost(collector.Host, PullRequestHostStates.Failed, PullRequestRosterStates.NotRead) { CollectFrom = CollectedFrom(stored, collector.Host), Repositories = RepositoriesRead(stored, collector.Host), Source = recorded?.Source, IssueKeysRead = recorded?.IssueKeysRead ?? false },
                         saltFingerprint,
                         clock.GetUtcNow()),
                     cancellationToken);
@@ -146,6 +146,8 @@ public static class PullRequestCollection
         PullRequestEvents = [.. stored.PullRequestEvents.Where(happened => happened.Host != host)],
         PullRequestPastClosures = [.. stored.PullRequestPastClosures.Where(closure => closure.Host != host)],
         PullRequestHosts = [.. stored.PullRequestHosts.Where(known => known.Host != host)],
+        PullRequestIssueKeys = [.. stored.PullRequestIssueKeys.Where(found => found.Host != host)],
+        PullRequestCommits = [.. stored.PullRequestCommits.Where(commit => commit.Host != host)],
     };
 
     /// <summary>The start date the store records for the host's pull requests (<see cref="RawPullRequestHost.CollectFrom"/>); null when it records none, or holds nothing of the host.</summary>

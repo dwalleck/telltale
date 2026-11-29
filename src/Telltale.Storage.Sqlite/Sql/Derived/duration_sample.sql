@@ -18,6 +18,11 @@
 -- wait is there twice per clock: under its own host (host_scope is pr_wait.host) and under host_scope
 -- 'combined', with the waits of every host. So a combined figure is taken of the pooled waits themselves,
 -- by the same picking as any other, and never of the hosts' figures.
+-- 'first commit offset' is the signed offset of the first-commit evidence (first_commit_issue.offset_days):
+-- an issue's first commit time minus its first entry into a work status, in elapsed days, negative when the
+-- commit is the earlier. It is the one measure that can be below zero, and is ranked like any other. Only the
+-- issues whose cycle starts with a brief visit are here (owner decision D125), each under its delivery sprint,
+-- or under no sprint when it was delivered between sprints. It is in scope 'sprint' only.
 CREATE VIEW duration_sample AS
 WITH per_sprint AS (
     SELECT 'cycle business' AS measure, c.delivery_sprint_id AS sprint_id, CAST(c.point_bucket AS REAL) AS bucket, CAST(NULL AS TEXT) AS status_id, c.business_days AS days
@@ -49,4 +54,9 @@ SELECT 'sprint', 'pr elapsed', w.sprint_id, CAST(NULL AS REAL), CAST(NULL AS TEX
 FROM pr_scoped w
 UNION ALL
 SELECT 'sprint', 'pr business', w.sprint_id, CAST(NULL AS REAL), CAST(NULL AS TEXT), w.measure, w.host_scope, w.business_days
-FROM pr_scoped w;
+FROM pr_scoped w
+UNION ALL
+SELECT 'sprint', 'first commit offset', c.delivery_sprint_id, CAST(NULL AS REAL), CAST(NULL AS TEXT), CAST(NULL AS TEXT), CAST(NULL AS TEXT), e.offset_days
+FROM first_commit_issue e
+JOIN issue_cycle c ON c.issue_id = e.issue_id
+WHERE e.offset_days IS NOT NULL AND c.starts_with_brief_visit = 1;

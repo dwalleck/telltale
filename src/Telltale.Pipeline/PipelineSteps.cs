@@ -136,7 +136,7 @@ public sealed class PipelineSteps
     /// come from its board, and its batch settles which salt the store's people are hashed with.
     /// </summary>
     private Task CollectFromJiraAsync(CollectionMode mode, bool allowEmpty, CancellationToken cancellationToken) =>
-        new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices)
+        new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, keepsIssueKeys: _settings.FirstCommitEvidence is not null)
             .BringUpToDateAsync(_store, mode, allowEmpty, cancellationToken);
 
     /// <summary>
@@ -184,7 +184,7 @@ public sealed class PipelineSteps
             yield return new GitHubCollector(
                 _environment.HttpHandler, github,
                 secrets.GitHubToken ?? throw new InvalidOperationException("This command was started without the GitHub token a collection from GitHub needs."),
-                secrets.HashingSalt, _environment.Clock, _environment.Notices);
+                secrets.HashingSalt, _environment.Clock, _environment.Notices, _settings.IssueKeys);
         }
 
         if (_settings.Ado is { } ado)
@@ -385,30 +385,56 @@ public sealed class PipelineSteps
     /// Returns the moment from which the store holds every issue (see <see cref="RequireFilledUnderTheConfigurationAsync"/>),
     /// and the record of what the derived data was built from, which then equals what a rebuild would record now.
     /// </summary>
+    /// <remarks>
+    /// A refusal that names derive as the remedy (<see cref="DeriveFirstException"/>, also the store's own
+    /// for derived data another version built) is not enough on one path: the first-commit evidence is on and an
+    /// issue in the store has no key (the setting was turned on over a store filled without it), so derive
+    /// would stop and ask for a backfill (owner decision D123). The refusal then says so as well. The raw
+    /// rows are read only to explain a refusal, never for a command that goes through.
+    /// </remarks>
     private async Task<(DateTimeOffset? CompleteFrom, DerivedSource DerivedFrom)> RequireCurrentDerivedDataAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RequireDerivedDataAsItIsAsync(cancellationToken);
+        }
+        catch (DeriveFirstException refusal) when (_settings.FirstCommitEvidence is not null)
+        {
+            var withoutKey = FirstCommitEvidence.IssuesWithoutKey((await _store.ReadRawAsync(cancellationToken)).Issues);
+            if (withoutKey == 0)
+            {
+                throw;
+            }
+
+            throw new UserFacingException($"{refusal.Message} {FirstCommitEvidence.BackfillBeforeDerive(withoutKey)}", refusal);
+        }
+    }
+
+    /// <summary>The checks of <see cref="RequireCurrentDerivedDataAsync"/>, each with the refusal it gives when the derived data is all that is out of date.</summary>
+    private async Task<(DateTimeOffset? CompleteFrom, DerivedSource DerivedFrom)> RequireDerivedDataAsItIsAsync(CancellationToken cancellationToken)
     {
         var completeFrom = await RequireFilledUnderTheConfigurationAsync(cancellationToken);
         await RequireStoredSaltAsync(cancellationToken);
         var derivedFrom = await _store.ReadDerivedSourceAsync(cancellationToken)
-            ?? throw new UserFacingException("The store has no derived data yet. Run derive first.");
+            ?? throw new DeriveFirstException("The store has no derived data yet.");
 
         // The views would answer from the old derived tables without a sign, so the report checks first.
         var current = await SourceAsync(cancellationToken);
         if (derivedFrom.RawDigest != current.RawDigest)
         {
-            throw new UserFacingException("The raw data changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("The raw data changed since the derived data was built.");
         }
 
         // The stored business days were counted in the old time zone, around the old holidays.
         if (derivedFrom.TimeZone != current.TimeZone || derivedFrom.Holidays != current.Holidays)
         {
-            throw new UserFacingException("The time zone or the holidays in the configuration changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("The time zone or the holidays in the configuration changed since the derived data was built.");
         }
 
         // What is delivered, when a cycle starts and what a reopen is were decided with the old roles and resolutions.
         if (derivedFrom.StatusRoles != current.StatusRoles || derivedFrom.AbandonedResolutionIds != current.AbandonedResolutionIds)
         {
-            throw new UserFacingException("statusRoles or abandonedResolutionIds in the configuration file changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("statusRoles or abandonedResolutionIds in the configuration file changed since the derived data was built.");
         }
 
         // The baseline views were built from the list as it was at the last derive. A report under another
@@ -418,28 +444,37 @@ public sealed class PipelineSteps
         {
             // Deriving again is the remedy only for a list derive would accept; otherwise say what derive would.
             RequireBaselineSprints(await _store.ReadRawAsync(cancellationToken), completeFrom);
-            throw new UserFacingException("baselineSprintIds in the configuration file changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("baselineSprintIds in the configuration file changed since the derived data was built.");
         }
 
         // brief_visit and the view over it were built under the thresholds the last derive recorded. Deriving
         // again is all it takes: the thresholds decide nothing about what is fetched.
         if (derivedFrom.BriefVisitThresholds != current.BriefVisitThresholds)
         {
-            throw new UserFacingException("briefVisitThresholds in the configuration file changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("briefVisitThresholds in the configuration file changed since the derived data was built.");
         }
 
         // The measured time in status was built under the treatment the last derive recorded, and the report
         // states that treatment. Deriving again is all it takes: the treatment decides nothing about what is fetched.
         if (derivedFrom.BriefVisitTreatment != current.BriefVisitTreatment)
         {
-            throw new UserFacingException("briefVisitTreatment in the configuration file changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("briefVisitTreatment in the configuration file changed since the derived data was built.");
         }
 
         // Which pull requests have a wait was decided by the repositories listed at the last derive. Deriving
         // again is all it takes for the figures; a repository that was never read is the next sync's to read.
         if (derivedFrom.PullRequestRepositories != current.PullRequestRepositories)
         {
-            throw new UserFacingException("The pull request repositories in the configuration file changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("The pull request repositories in the configuration file changed since the derived data was built.");
+        }
+
+        // The first-commit evidence was built, or left out, under the setting the last derive recorded, with
+        // the issue types it left out. Deriving again is the remedy for the figures; with the setting turned
+        // on over a store filled without it, the refusal goes on to say that a backfill is needed before
+        // that (RequireCurrentDerivedDataAsync).
+        if (derivedFrom.FirstCommitEvidence != current.FirstCommitEvidence)
+        {
+            throw new DeriveFirstException($"{FirstCommitEvidenceSettings.Name} in the configuration file changed since the derived data was built.");
         }
 
         // Each check above compares the fields it knows and says which setting changed. This one compares the
@@ -447,7 +482,7 @@ public sealed class PipelineSteps
         // message is less exact, and stale derived data is never passed off as current.
         if (derivedFrom != current)
         {
-            throw new UserFacingException("The configuration or the raw data changed since the derived data was built. Run derive first.");
+            throw new DeriveFirstException("The configuration or the raw data changed since the derived data was built.");
         }
 
         return (completeFrom, derivedFrom);

@@ -14,7 +14,7 @@ report    src/Telltale.Reporting/SprintReport.cs
 steps     src/Telltale.Pipeline/PipelineSteps.cs   what runs when, and the order of its checks
 ```
 
-Most refusals are worded in `PipelineSteps.cs`, but not all. `SqliteStore` refuses derived data built by another version and a metric view it cannot read; `PipelineSession.StartAsync` refuses a missing store ("Run backfill first"); `ConfigFile` and `TelltaleSettings.From` refuse the configuration. A message changed in one place may have a copy in another.
+Most refusals are worded in `PipelineSteps.cs`, but not all. `SqliteStore` refuses derived data built by another version and a metric view it cannot read; `PipelineSession.StartAsync` refuses a missing store ("Run backfill first"); `ConfigFile` and `TelltaleSettings.From` refuse the configuration. A message changed in one place may have a copy in another. A refusal whose remedy is to derive again is thrown as `DeriveFirstException` (`UserFacingException.cs`), which adds the words "Run derive first.": `PipelineSteps.RequireCurrentDerivedDataAsync` finds such a refusal by that type when it has more to say.
 
 ## Tests
 
@@ -68,10 +68,24 @@ A measure is a metric definition: its definition goes into `GLOSSARY.md` and `do
 A collector returns a batch and writes nothing. A read that stops part-way hands over what it read whole in a `PullRequestReadStoppedException`.
 `HostClient` tells a refusal of the thing asked for from the client giving up (`HostGaveUpException`); only the first is one pull request's failure.
 
+**The first-commit evidence** (`firstCommitEvidence`; GLOSSARY: First attributed PR commit). Everything of it runs only while the setting is there.
+- the setting: `FirstCommitEvidenceConfig.cs`, checked in `TelltaleSettings.From`, recorded as `DerivedSource.FirstCommitEvidence` (`run.first_commit_evidence`);
+- turning the setting off removes nothing at once (owner decision D128): stored keys and commits go when their row is next written, and a backfill with the setting off removes them all (`RawBatch.RemovesFirstCommitEvidence`, carried out in `SqliteStore.WriteRawAsync`). A new table of this evidence joins that statement;
+- the issue key: `RawIssue.IssueKey`, kept by `JiraCollector` only with the setting; derive refuses a store in which an issue has none (`FirstCommitEvidence.RequireIssueKeys`), and a refusal of `report` or `query` whose remedy is derive adds the backfill then (`PipelineSteps.RequireCurrentDerivedDataAsync`, which catches `DeriveFirstException`: every refusal that says "Run derive first." is thrown as that type, here and in the store);
+- what a key is: `src/Telltale.Core/Evidence/IssueKeyMatcher.cs`, the one matcher for every host and route;
+- a route by which a key is found for a pull request: a value in `IssueKeyRoutes`, and rows of `RawPullRequestIssueKey` in the host's `PullRequestBatch.IssueKeys`. A host's collector reads the text in memory and stores only the keys;
+- a commit history: rows of `RawPullRequestCommit` in `PullRequestBatch.Commits`, and its state in `RawPullRequest.Commits` (`PullRequestCommitStates`). In `GitHubCollector` it is read in the loop that reads the reviews, under the same failure rules, and neither read waits for the other to succeed. The store replaces the keys and the commits of every pull request a batch writes with the batch's, so a collector that writes a pull request without reading its commits again gives the stored ones back;
+- a host whose collector looks at branch names says so in `RawPullRequestHost.IssueKeysRead`; until it does, `FirstCommitEvidence.Sources` counts the host as read in part;
+- which pull requests are an issue's: `Derive/IssueAttribution.cs`. Which one is the first and why an issue has no first commit time: `Derive/FirstCommitEvidence.cs`, with the reasons in `FirstCommitReasons`. `Derivation.Derive` hands over each delivered issue with its first work-status entry before any treatment;
+- derived: `first_commit_issue`, `first_commit_pr`, `first_commit_source`; the offsets' median goes through `duration_sample.sql` (measure `first commit offset`);
+- the metric view `first_commit_evidence_per_sprint` and the report's `AppendFirstCommitEvidence`, which is written only when `DerivedSource.FirstCommitEvidenceBuilt`;
+- tests: `Harness/FirstCommitScenarios.cs` (the setting, the defining case), `FakePullRequest.OnBranch`, `.Titled` and `.Commit`, `FakeGitHub.Shas`. A SHA and an issue key may be in `store.db` and nowhere else, so they are scanned for in the report and in what `query` prints, not in `ForbiddenText`.
+
 ## Rules that live in one place
 
 - **Business days, medians, P85:** `BusinessCalendar.cs` and `Sql/Derived/duration_sample.sql` with `duration_figures.sql`. Every figure joins those two scripts.
 - **Sprint windows:** `SprintWindows.cs`. An issue's delivery in overlapping sprints goes to the earliest-started (`DeliverySprints.cs`); a pull request event in overlapping sprints goes to none (`PullRequestTiming.SprintOf`).
 - **The as-of time:** `PipelineSteps.AsOf`: the clock, moved just past the newest time any source reported.
+- **Issue keys:** `IssueKeyMatcher.cs` says what a key is; `IssueAttribution.cs` says when the keys found for a pull request attribute it. A key, a pull request number and a SHA are in raw and derived tables only: no metric view or report holds one, and no message holds a key or a SHA. A message about a request that failed quotes the request, and with it the pull request's number, as the reviews' messages do.
 - **People:** a person is `IdentityHash.Of(...)` in a raw table and nowhere else. No metric view reads a hash, and nothing is grouped by person (ADR-0009). There is no minimum group size; `ConfigFile` refuses a file that still has `minimumGroupSize` (`RemovedMinimumGroupSize.cs`).
 - **Stored times:** `StoredTime.cs`, UTC text to the millisecond. A time from a host is cut to that before it is compared with a stored one.
