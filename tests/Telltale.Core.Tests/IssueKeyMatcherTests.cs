@@ -95,4 +95,15 @@ public class IssueKeyMatcherTests
         // Owner decision D130: Jira never writes a key that way, so nothing is guessed. A zero inside or at the end of the number is an ordinary digit.
         await Assert.That(string.Join(' ', Found(text))).IsEqualTo(found);
     }
+
+    [Test]
+    [Arguments("feature/PA\u212A-12-work", "PAK-12")]
+    [Arguments("PAK-12/pa\u212A-12-retry", "PAK-12")]
+    [Arguments("pa\u212A-12", "PAK-12")]
+    public async Task A_key_is_given_in_the_configured_projects_own_spelling_whatever_character_the_text_spells_it_with(string text, string found)
+    {
+        // The Kelvin sign (U+212A) is a K to a comparison that ignores case, and upper-casing leaves it as it
+        // is. A key spelled with it is the same key, and is never kept as a second one in a spelling Jira never uses.
+        await Assert.That(string.Join(' ', Found(text, "PAK"))).IsEqualTo(found);
+    }
 }
