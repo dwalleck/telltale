@@ -105,7 +105,9 @@ public sealed class AdoCollector : IPullRequestCollector
         var events = new List<RawPullRequestEvent>();
         var keys = new List<RawPullRequestIssueKey>();
         var commits = new List<RawPullRequestCommit>();
-        var (unreadInARow, commitsAmongThem, commitsAsked) = (0, false, false);
+        // commitsRead: whether a commit history was read in this read, which is when a read that stops says
+        // that commits were read before it.
+        var (unreadInARow, commitsAmongThem, commitsRead) = (0, false, false);
         var storedWithoutThreads = new List<string>();
 
         // Whether the last read of the host that ended looked at branch names and titles for issue keys.
@@ -134,7 +136,7 @@ public sealed class AdoCollector : IPullRequestCollector
             // through. The source is recorded by what writes the batch (PullRequestCollection).
             return new PullRequestReadStoppedException(
                 $"{failure.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)} "
-                + $"The {(commitsAsked ? "threads and commits" : "threads")} of {readWhole.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. "
+                + $"The {(commitsRead ? "threads and commits" : "threads")} of {readWhole.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. "
                 + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.",
                 new PullRequestBatch(
                     rows,
@@ -264,7 +266,6 @@ public sealed class AdoCollector : IPullRequestCollector
                 // last read (which is what counts toward the failures in a row, once for a pull request),
                 // whether any failed at all, and whether Azure DevOps answered one.
                 var (newFailure, failed, answered) = (false, false, false);
-                commitsAsked |= readCommits;
                 try
                 {
                     if (readThreads)
@@ -309,7 +310,7 @@ public sealed class AdoCollector : IPullRequestCollector
                             var (listedCommits, state) = await CommitsAsync(ado, repository, row, cancellationToken);
                             itsCommits.AddRange(listedCommits);
                             row = row with { Commits = state };
-                            answered = true;
+                            (answered, commitsRead) = (true, true);
                         }
                         catch (UserFacingException exception) when (exception is not HostGaveUpException)
                         {

@@ -487,6 +487,28 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
+    public async Task A_read_that_stops_before_any_commit_history_was_read_says_nothing_of_commits()
+    {
+        // Three pull requests. The first two have no key, so no commit of theirs is asked for; the third has
+        // one, and Azure DevOps asks for a wait of an hour at its threads, before its commits are asked for.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 3);
+        ado.PullRequests[0].OnBranch("synthetic-branch-one");
+        ado.PullRequests[1].OnBranch("synthetic-branch-two");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.ThreadsPath(3), _ => true, StubHttpHandler.RateLimited(3600));
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // Two pull requests were read whole, and of neither a commit: the message says what was read.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(ado.CommitsAskedFor).IsEmpty();
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Azure DevOps is limiting how often it can be asked: it answered 429 (too many requests) to {ThreadsCall(3)} and asked for a wait of more than 5 minutes, or one this tool cannot read. Run the command again later. "
+            + "The threads of 2 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, not read", "2: read, not read" });
+    }
+
+    [Test]
     public async Task A_pull_request_that_Azure_DevOps_answered_for_ends_a_run_of_failures_though_its_commits_fail_as_they_did_before()
     {
         // Five open pull requests. At the first sync the commits of the second and the fourth are refused;
