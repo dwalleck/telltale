@@ -13,9 +13,10 @@ namespace Telltale.Core.Evidence;
 /// <remarks>
 /// Only configured projects count. Text of a key's shape that names no configured project
 /// (<c>UTF-8</c>, <c>ISO-8601</c>) is not a key, and so cannot disagree with one. A project key may hold an
-/// underscore, so where two configured projects could both be read at one place the longer one is taken
-/// (<c>WEB_API-7</c> is of <c>WEB_API</c>, not of <c>API</c>); where the longer is not configured, the
-/// underscore is a boundary like any other. The text itself is never kept: only the keys found leave here.
+/// underscore, so text can end in one configured project's key and be another's as a whole: the key is then
+/// the one that starts further left, which is the longer (<c>WEB_API-7</c> is of <c>WEB_API</c>, not of
+/// <c>API</c>). Where the longer project is not configured, the underscore is a boundary like any other. The
+/// text itself is never kept: only the keys found leave here.
 /// </remarks>
 public sealed class IssueKeyMatcher
 {
@@ -24,8 +25,9 @@ public sealed class IssueKeyMatcher
     /// <param name="projectKeys">The configured project keys (<c>jira.projectKeys</c>), each in the form Jira gives them.</param>
     public IssueKeyMatcher(IEnumerable<string> projectKeys)
     {
-        // Longest first: an alternation takes the first alternative that matches at a place.
-        var projects = projectKeys.Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(key => key.Length).ThenBy(key => key, StringComparer.Ordinal).Select(Regex.Escape);
+        // The order of the alternatives decides nothing: a project's key is followed by the hyphen, so no two
+        // projects match at one place, and of two places the search takes the one further left.
+        var projects = projectKeys.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).Select(Regex.Escape);
         _keys = new Regex(
             $@"(?<![\p{{L}}\p{{Nd}}])(?:{string.Join('|', projects)})-[0-9]+(?![\p{{L}}\p{{Nd}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

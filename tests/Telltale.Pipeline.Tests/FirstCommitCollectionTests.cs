@@ -313,4 +313,33 @@ public class FirstCommitCollectionTests
         await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit")).ToArray()).IsEquivalentTo(new[] { (3L, Sha(13)) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
     }
+
+    [Test]
+    public async Task The_first_sync_with_the_setting_turned_on_reads_the_whole_list_though_its_first_page_has_nothing_new()
+    {
+        // Three pull requests, two a page, filled without the setting. The two updated last are on branches
+        // without a key; the one with the issue's key is on the second page.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 1);
+        github.PageSize = 2;
+        github.AddPullRequest(2, Accounts.AuthorTwo, Local(2026, 1, 28, 12));
+        github.AddPullRequest(3, Accounts.AuthorTwo, Local(2026, 1, 29, 12));
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2" });
+
+        // Turned on. The first page is as stored and holds no key, which would end an ordinary sync there:
+        // the last read did not look at branch names, so this one goes on to the end of the list.
+        TurnOn(pipeline);
+        await pipeline.RunAllAsync(["sync"]);
+
+        await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2", "1", "2" });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (1L, "FAKE-1") });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1 });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+
+        // Once a read with the setting on has ended, a sync stops at the first page with nothing new again.
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2", "1", "2", "1" });
+    }
 }
