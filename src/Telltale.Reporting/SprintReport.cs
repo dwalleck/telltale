@@ -613,20 +613,33 @@ public static class SprintReport
     private const string DeliveredBetweenSprints = "Delivered between sprints, in the whole store";
 
     /// <summary>
-    /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): a table with one
-    /// row for each population the view gives for the sprint, with the number of delivered issues and how
-    /// many of them have an attributed pull request, one opened by the delivery, a first commit time, a first
-    /// commit time before the issue was created, one after its delivery, and no first commit time but work
-    /// observed by a known date; a second table with the same rows for the issues
-    /// delivered between sprints, which are of the whole store and so are not put among the sprint's own;
-    /// then the offset to the first entry into a work status, for the issues whose cycle starts with a brief
-    /// visit and for no others; then what the numbers rest on and mean; and last a third and a fourth table,
-    /// again for the sprint and for the issues delivered between sprints, with what became of the commits
-    /// Jira lists for an issue when they were looked for in the commit histories of the pull requests, and
-    /// what those numbers mean (<see cref="AppendFirstCommitCandidates"/>). It is written only when the derived
-    /// data was built with the firstCommitEvidence setting; a report without it is what it was before. The
-    /// section holds numbers of issues and medians: no issue key, pull request number, commit or time of any
-    /// one issue.
+    /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125). It holds numbers
+    /// of issues and medians: no issue key, pull request number, commit or time of any one issue. It is
+    /// written only when the derived data was built with the firstCommitEvidence setting; a report without it
+    /// is what it was before. Its parts, in their order:
+    /// <list type="number">
+    /// <item>A table with one row for each population the view gives for the sprint, with the number of
+    /// delivered issues and how many of them have an attributed pull request, one opened by the delivery, a
+    /// first commit time, a first commit time before the issue was created, one after its delivery, and no
+    /// first commit time but work observed by a known date; and a second table with the same rows for the
+    /// issues delivered between sprints, which are of the whole store and so are not put among the sprint's
+    /// own (owner decision D133). Under them: the offset to the first entry into a work status, for the
+    /// issues whose cycle starts with a brief visit and for no others; a line for each table that does not
+    /// rest on sources that were all read; and what the numbers mean.</item>
+    /// <item>A third and a fourth table, again for the sprint and for the issues delivered between sprints,
+    /// with what became of the commits Jira lists for an issue when they were looked for in the commit
+    /// histories of the pull requests, and what those numbers mean (<see cref="AppendFirstCommitCandidates"/>).</item>
+    /// <item>A fifth and a sixth: why an issue has no first commit time (<see cref="AppendFirstCommitReasons"/>).</item>
+    /// <item>A seventh and an eighth: by which route a pull request names an issue (<see cref="AppendFirstCommitRoutes"/>).</item>
+    /// <item>A last table: what each source of all those numbers was (<see cref="AppendFirstCommitSources"/>).</item>
+    /// </list>
+    /// The first four tables stand where the tickets that built them put them, and every table added since
+    /// follows them: the notes name a table by its place ("the second table", "the third and the fourth"),
+    /// in the report, the README and many tests, and a place that never moves keeps each of those sentences
+    /// true. After the result come the commits, which the reasons and the routes speak of; then why an
+    /// issue falls out, the question the first two tables raise; then how the issues were found; and last
+    /// what was read, which every part above points to where a number may be short. Each pair of tables is
+    /// followed by its own notes, and every part after the first has a heading.
     /// </summary>
     /// <param name="issueTypesLeftOut">
     /// How many issue types the setting leaves out. When it is not 0, neither table is of every delivered
@@ -897,7 +910,7 @@ public static class SprintReport
     }
 
     /// <summary>
-    /// The end of the first-commit section, after the notes on the first two tables: a third and a fourth
+    /// The second part of the first-commit section, after the notes on the first two tables: a third and a fourth
     /// table with what became of the commits Jira lists among an issue's development links when each was
     /// looked for, by its SHA, in the commit history of every collected pull request (GLOSSARY: Issue; the
     /// spec's "Shared SHA"), and the notes on them. One table for the issues delivered in the sprint and one

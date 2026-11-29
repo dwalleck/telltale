@@ -442,6 +442,29 @@ public class FirstCommitByDeliverySprintTests
     }
 
     [Test]
+    public async Task A_listed_type_that_the_tool_does_not_collect_is_in_no_figure_of_Jiras_either_and_the_line_on_types_does_not_say_that_Jira_counts_it()
+    {
+        // Beside the defining case, an epic that is done in sprint 41. The setting lists the epic type. The
+        // tool collects no epic and no sub-task, so the epic is in no figure at all, Jira's own included.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        TurnOn(pipeline, FakeIssueType.Epic.Id);
+        pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9)).OfType(FakeIssueType.Epic).AssignedTo(People.Two).InSprints(41)
+            .Moved(Local(2026, 1, 7, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 9, 9), Workflow.Done);
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Jira's own count is of the one story, as the tables' is: the type that is left out adds nothing
+        // to it. The line says of which listed types Jira's figures can be larger, and of which they cannot.
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT delivered_count FROM delivered_per_sprint WHERE sprint_id = '41';")).IsEqualTo("| delivered_count |\n| --- |\n| 1 |\n");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
+            "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
+            + "Jira's own figures count them, but for an epic or a sub-task, which the tool does not collect: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+    }
+
+    [Test]
     public async Task A_delivered_issue_without_a_pull_request_stays_in_the_count_and_a_brief_start_without_a_first_commit_time_is_in_no_pair()
     {
         // Beside the defining case, three issues delivered in sprint 41. FAKE-2's cycle starts with a brief

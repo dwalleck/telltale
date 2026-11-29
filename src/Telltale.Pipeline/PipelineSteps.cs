@@ -84,7 +84,8 @@ public sealed class PipelineSteps
     /// A Jira failure stops the run there, as it stops a sync. A pull request host that cannot be read does
     /// not, and neither do Jira's development links: by then Jira's batch is stored and so is the failure,
     /// with whatever the read had read whole, and the report has words for exactly that (the host's rows say
-    /// its last read failed). So the run still derives and writes the report, and then fails with the
+    /// its last read failed, and the first-commit section's table of what was read says it of what Jira
+    /// lists). So the run still derives and writes the report, and then fails with the
     /// message of what could not be read, so that the exit code says the store is not up to date.
     /// </para>
     /// </summary>
@@ -175,7 +176,8 @@ public sealed class PipelineSteps
 
     /// <summary>
     /// Jira's development links, read only while the first-commit evidence is on (owner decision D121): the
-    /// pull requests Jira lists for each stored issue whose links the store does not hold as they are now.
+    /// pull requests and the commits Jira lists for each stored issue of which the store does not hold one
+    /// or the other as the issue is now. The two kinds are read apart (owner decision D142).
     /// What the read came to is stored either way: a read that stops stores the issues it had read by then
     /// and records itself as failed, and then fails this step with its message.
     /// </summary>

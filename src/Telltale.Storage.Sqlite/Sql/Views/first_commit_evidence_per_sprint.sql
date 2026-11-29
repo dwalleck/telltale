@@ -44,11 +44,13 @@
 -- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
 -- commit before it, though a report prints the offset as 0.0.
 --
--- coverage says what the counts up to here rest on: 'complete' when every source of that evidence
--- (first_commit_source: each pull request host, and Jira's development links, which are the pull requests
--- Jira lists) was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
--- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
--- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
+-- coverage says what the counts up to here rest on: 'complete' when every source of that evidence is 'read'
+-- for the row's sprint (first_commit_source_per_sprint: each pull request host, and Jira's development
+-- links, which are the pull requests Jira lists), and 'partial' otherwise. That view makes a source a matter
+-- of the sprint: a host whose pull requests are collected from a start date is not 'read' for a sprint that
+-- began before it (owner decision D124; the row with no sprint is 'partial' whenever there is such a date),
+-- and the pull requests Jira lists are not 'read' for the sprint in which an issue they are not held for was
+-- delivered, and for that sprint alone (owner decision D138). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
 -- null where the row has issues and the store holds nothing for the count: what a source that was not read
 -- would add is not known, and is not zero. A row with no issue in it has 0 in every count, also under
 -- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
@@ -76,12 +78,39 @@
 -- the commit agrees with that route, and the pull request is one pull request in every count above.
 --
 -- commit_link_coverage says what those counts rest on beside coverage: 'complete' when the commits Jira
--- lists were read for every issue (the row 'jira commit links' of first_commit_source is 'read'), and
--- 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
+-- lists are held for every issue in the row's sprint (the row 'jira commit links' of
+-- first_commit_source_per_sprint is 'read' for it; owner decision D138 holds for the commits as for the
+-- pull requests), and 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
 -- the pull request links were read, and then coverage and every count before these are as they are without
 -- any commit. Those counts follow the rule for a count of nothing (null where the row has issues, 0 in a
 -- row with none) when either coverage or commit_link_coverage is 'partial'; the counts before them follow
 -- it by coverage alone.
+--
+-- The ten counts after those say why an issue has no first commit time (first_commit_issue.reason; the
+-- spec's "Report"). no_first_commit_issue_count is how many issues have none, and each of them is in exactly
+-- one of the nine after it: one for each reason, with 'no match in readable scope' divided in two.
+-- no_match_issue_count is how many such issues were searched for everywhere: the row's coverage is
+-- 'complete', and the commits Jira lists for the issue are held and there are none, or every history that
+-- could hold one was read whole (candidate_lookup is null or 'no candidate'). It is the one count that says
+-- a search found nothing, and the member step decides it for each issue (searched_whole).
+-- no_match_search_incomplete_issue_count is how many issues nothing was found for by a search that was not
+-- of everything: a source of the row was not read whole, or the commits Jira lists for the issue are not
+-- held, or one was looked for and the search was not complete. That is never a finding that the issue has
+-- no pull request. It is a count the store can always give, so it is a number in every row.
+-- outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count,
+-- post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count and
+-- unusable_date_issue_count count the issues of the other seven reasons, by what the store holds. They
+-- follow the rule for a count of nothing by coverage; no_match_issue_count and candidate_only_issue_count
+-- rest on the commits Jira lists as well, and follow it by coverage and commit_link_coverage together. So
+-- under 'partial' a row with issues has null in no_match_issue_count, whatever the store holds.
+--
+-- The last four counts are of the routes by which a pull request of a configured repository names an issue
+-- (first_commit_issue_route): key_in_branch_issue_count, key_in_title_issue_count and jira_link_issue_count
+-- are how many issues each route names, and any_route_issue_count how many are named by at least one. The
+-- routes overlap, so the last is counted for itself and is not the sum of the three. A route names an issue
+-- whether or not the pull request is attributed to it: any_route_issue_count is attributed_issue_count and,
+-- beside it, the issues that only a pull request with another issue's key or one the store does not hold
+-- names. They follow the rule for a count of nothing by coverage.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.

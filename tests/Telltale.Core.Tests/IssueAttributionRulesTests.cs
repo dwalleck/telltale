@@ -161,6 +161,125 @@ public class IssueAttributionRulesTests
     }
 
     [Test]
+    public async Task Pull_requests_tied_on_the_earliest_opening_whose_histories_agree_are_not_the_first_ones_while_Jira_lists_another_that_the_store_does_not_hold()
+    {
+        // Owner decision D136. Pull requests 1 and 2 hold FAKE-1's key, were opened at the same moment and
+        // both begin with the commit of Monday noon: without more they give the first commit time together,
+        // and both are selected. Jira also lists pull request 40 for the issue, which the store does not
+        // hold: it may have been opened before them, so neither is the issue's first pull request.
+        RawPullRequest[] tied = [PullRequest(1), PullRequest(2)];
+        var raw = Rows(tied) with
+        {
+            Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")],
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-1"), Key(2, IssueKeyRoutes.Branch, "FAKE-1")],
+            PullRequestCommits = [new(PullRequestHosts.GitHub, Repository, 1, "5ad0", Local(2026, 1, 5, 12)), new(PullRequestHosts.GitHub, Repository, 2, "5ad0", Local(2026, 1, 5, 12))],
+            IssueLinkReads = [Read("1")],
+            IssueCommitReads = [new RawIssueCommitRead("1", LinkReadStates.Read, Updated)],
+        };
+        FirstCommitEvidence.DeliveredIssue[] delivered = [new(raw.Issues[0], Delivered, Local(2026, 1, 8, 12))];
+
+        var withoutTheLink = FirstCommitEvidence.Of(raw, new FirstCommitEvidenceSettings(new HashSet<string>()), Repositories, delivered);
+        var withTheLink = FirstCommitEvidence.Of(raw with { PullRequestLinks = [Link("1", 40)] }, new FirstCommitEvidenceSettings(new HashSet<string>()), Repositories, delivered);
+
+        // Without the link the tie gives the time once and both are the first pull request.
+        await Assert.That((withoutTheLink.Issues.Single().FirstCommit, withoutTheLink.Issues.Single().Reason)).IsEqualTo(((DateTimeOffset?)Local(2026, 1, 5, 12), (string?)null));
+        await Assert.That(withoutTheLink.PullRequests.Select(pullRequest => (pullRequest.Number, pullRequest.Selected))).IsEquivalentTo(new[] { (1L, true), (2L, true) });
+
+        // With it the issue has no first commit time, and neither row is selected: both keep what they give,
+        // and the time they share is the date by which work was observed.
+        await Assert.That(withTheLink.Issues.Single()).IsEqualTo(new FirstCommitIssue("1", Local(2026, 1, 8, 12), 2, 2, null, FirstCommitReasons.MissingHistory, false, null) { WorkObservedBy = Local(2026, 1, 5, 12) });
+        await Assert.That(withTheLink.PullRequests.Select(pullRequest => (pullRequest.Number, pullRequest.Selected, pullRequest.EarliestCommit)))
+            .IsEquivalentTo(new[] { (1L, false, (DateTimeOffset?)Local(2026, 1, 5, 12)), (2L, false, (DateTimeOffset?)Local(2026, 1, 5, 12)) });
+    }
+
+    /// <summary>The routes that name issues 1 and 2 over the given raw rows, each as the issue's ID and the route, and whether what Jira lists is held for each.</summary>
+    private static (IReadOnlyList<string> Routes, IReadOnlyList<string> NotHeld) FoundFor(RawData rows)
+    {
+        var raw = rows with { Issues = rows.Issues.Count > 0 ? rows.Issues : [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")] };
+        var evidence = FirstCommitEvidence.WithCandidatesOf(
+            raw,
+            new FirstCommitEvidenceSettings(new HashSet<string>()),
+            Repositories,
+            [.. raw.Issues.Select(issue => new FirstCommitEvidence.DeliveredIssue(issue, Delivered, Local(2026, 1, 8, 12)))]);
+        return (
+            [.. evidence.IssueRoutes.Select(route => $"{route.IssueId}: {route.Route}")],
+            [.. evidence.Issues.Select(issue => $"{issue.IssueId}: pull requests {(issue.LinksNotHeld ? "not held" : "held")}, commits {(issue.CommitsNotHeld ? "not held" : "held")}")]);
+    }
+
+    [Test]
+    public async Task A_route_names_an_issue_once_however_many_pull_requests_it_names_it_for_and_each_route_for_itself()
+    {
+        // Pull requests 1 and 2 have FAKE-1's key in the branch name; 2 has it in the title as well, and Jira lists 2 for the issue.
+        var (routes, _) = FoundFor(Rows([PullRequest(1), PullRequest(2)]) with
+        {
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-1"), Key(2, IssueKeyRoutes.Branch, "FAKE-1"), Key(2, IssueKeyRoutes.Title, "FAKE-1")],
+            PullRequestLinks = [Link("1", 2)],
+        });
+
+        await Assert.That(routes).IsEquivalentTo(new[] { "1: branch", "1: title", "1: jira link" });
+    }
+
+    [Test]
+    public async Task A_route_names_an_issue_also_when_the_pull_request_is_attributed_to_neither_of_two_issues_or_is_not_in_the_store()
+    {
+        // Pull request 1 has FAKE-1's key in the branch name and FAKE-2's in the title: it is neither's, and
+        // each route still names its issue. Jira lists pull request 40 for FAKE-2, which the store does not hold.
+        var (routes, _) = FoundFor(Rows([PullRequest(1)]) with
+        {
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-1"), Key(1, IssueKeyRoutes.Title, "FAKE-2")],
+            PullRequestLinks = [Link("2", 40)],
+        });
+
+        await Assert.That(routes).IsEquivalentTo(new[] { "1: branch", "2: title", "2: jira link" });
+    }
+
+    [Test]
+    public async Task No_route_names_an_issue_for_a_pull_request_outside_the_configured_repositories_or_through_a_key_that_is_no_stored_issues()
+    {
+        // Jira lists a pull request outside the configured repositories for FAKE-1 (nothing of it is kept),
+        // and one of a repository that is no longer configured for FAKE-2. A pull request of that removed
+        // repository has FAKE-1's key in its branch name. Pull request 1 has the key of an issue the store
+        // does not hold.
+        var (routes, _) = FoundFor(Rows([PullRequest(1), PullRequest(2, Removed)]) with
+        {
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-999"), new(PullRequestHosts.GitHub, Removed, 2, IssueKeyRoutes.Branch, "FAKE-1")],
+            PullRequestLinks = [Link("2", 2, Removed)],
+            IssueLinkReads = [Read("1", outsideScope: true), Read("2")],
+        });
+
+        await Assert.That(routes).IsEmpty();
+    }
+
+    [Test]
+    public async Task What_Jira_lists_is_held_for_an_issue_only_when_it_was_read_for_the_issue_as_it_is_now_and_each_kind_is_judged_for_itself()
+    {
+        // FAKE-1: both kinds read as the issue is now. FAKE-2: its pull requests could not be read, and its
+        // commits were read before the issue last changed. FAKE-3: never asked about either.
+        var earlier = Updated.AddDays(-1);
+        var (_, notHeld) = FoundFor(Rows([]) with
+        {
+            Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2"), Issue("3", "FAKE-3")],
+            IssueLinkReads = [Read("1"), Read("2", state: LinkReadStates.Failed)],
+            IssueCommitReads = [new RawIssueCommitRead("1", LinkReadStates.Read, Updated), new RawIssueCommitRead("2", LinkReadStates.Read, earlier)],
+        });
+
+        await Assert.That(notHeld).IsEquivalentTo(new[]
+        {
+            "1: pull requests held, commits held",
+            "2: pull requests not held, commits not held",
+            "3: pull requests not held, commits not held",
+        });
+
+        // The kinds are apart: one can be held and the other not, either way round.
+        var (_, apart) = FoundFor(Rows([]) with
+        {
+            IssueLinkReads = [Read("1"), Read("2", state: LinkReadStates.Failed)],
+            IssueCommitReads = [new RawIssueCommitRead("1", LinkReadStates.Failed, Updated), new RawIssueCommitRead("2", LinkReadStates.Read, Updated)],
+        });
+        await Assert.That(apart).IsEquivalentTo(new[] { "1: pull requests held, commits not held", "2: pull requests not held, commits held" });
+    }
+
+    [Test]
     public async Task Conflicting_evidence_says_more_than_a_link_outside_what_is_read_and_an_attributed_pull_request_is_kept_beside_either()
     {
         // FAKE-1 is named in a conflict (pull request 1) and has a link outside the configured repositories.
