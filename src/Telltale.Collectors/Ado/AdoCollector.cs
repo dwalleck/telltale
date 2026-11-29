@@ -236,8 +236,9 @@ public sealed class AdoCollector : IPullRequestCollector
                 // request is wanted is said here and nowhere else: it is wanted of a pull request that has a
                 // key (owner decision D122). A wanted history is asked for by the rule for threads: when the
                 // pull request is new to the store, its closing or completion differs, or it is open, since
-                // nothing in the list says whether an open pull request got a commit; and when the store does
-                // not hold the history. A closed one stored as truncated is not asked for again for that
+                // nothing in the list says whether an open pull request got a commit, so the commits of an
+                // open one are asked for at every sync (owner decision D135); and when the store does not
+                // hold the history. A closed one stored as truncated is not asked for again for that
                 // alone: the host would give the same list.
                 var historyWanted = itsKeys.Count > 0;
                 var readCommits = historyWanted
