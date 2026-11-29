@@ -290,6 +290,38 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
+    public async Task A_history_the_store_held_whole_is_removed_when_a_later_read_of_it_fails_and_its_issue_has_no_first_commit_time_until_a_read_succeeds()
+    {
+        // Owner decision D132. Two issues; the second's pull request is open, so its commits are asked for at
+        // every sync. The first run reads both histories whole.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 2);
+        ado.PullRequests[1].Reactivated();
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(1)), (2L, Sha(2)) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 2, 2, "complete") });
+
+        // At the next run Azure DevOps refuses the commits of the open one. Nothing says the history is still
+        // what the store holds, so it is not kept: the row says the commits could not be read and has none.
+        var refused = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.CommitsPath(2), _ => refused, Answer("a refusal"));
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, failed" });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(1)) });
+
+        // The issue is still one with a pull request, and has lost its first commit time until a read succeeds.
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 2, 1, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "2: missing history" });
+
+        refused = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(1)), (2L, Sha(2)) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 2, 2, "complete") });
+    }
+
+    [Test]
     public async Task A_pull_request_whose_threads_cannot_be_read_still_has_its_commits_read_and_its_issue_its_first_commit_time()
     {
         // The threads of the second pull request are refused at every sync. Its commits can be read.

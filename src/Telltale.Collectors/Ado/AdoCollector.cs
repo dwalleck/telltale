@@ -323,6 +323,8 @@ public sealed class AdoCollector : IPullRequestCollector
                                 }
                             }
 
+                            // The commits the store held of it are not kept either (owner decision D132): after
+                            // a change nothing says the stored history is still the pull request's.
                             (newFailure, failed) = (newFailure || !failedBefore, true);
                             row = row with { Commits = PullRequestCommitStates.Failed };
                             storedWithout.Add(
