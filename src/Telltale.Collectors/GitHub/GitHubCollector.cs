@@ -395,6 +395,11 @@ public sealed class GitHubCollector : IPullRequestCollector
                     var key = (row.Repository, row.Number);
                     var itsEvents = new List<RawPullRequestEvent>();
 
+                    // What the console is told of this pull request once it is among those to be stored. Until
+                    // then nothing is said of it: a client that gives up at a later request of the same pull
+                    // request leaves it out of what is stored, and "It is stored without them" would be untrue.
+                    var storedWithout = new List<string>();
+
                     // What became of this pull request's requests: whether one failed that had not failed at the
                     // last read (which is what counts toward the failures in a row, once for a pull request),
                     // whether any failed at all, and whether GitHub answered one.
@@ -433,7 +438,7 @@ public sealed class GitHubCollector : IPullRequestCollector
                             (newFailure, failed) = (!failedBefore, true);
                             itsEvents.Clear();
                             row = row with { History = PullRequestHistoryStates.Failed };
-                            storedWithoutReviews.Add(
+                            storedWithout.Add(
                                 $"GitHub: the reviews of a pull request could not be read ({said}). "
                                 + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.");
                         }
@@ -468,7 +473,7 @@ public sealed class GitHubCollector : IPullRequestCollector
 
                             (newFailure, failed) = (newFailure || !failedBefore, true);
                             row = row with { Commits = PullRequestCommitStates.Failed };
-                            storedWithoutReviews.Add(
+                            storedWithout.Add(
                                 $"GitHub: the commits of a pull request could not be read ({said}). "
                                 + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
                         }
@@ -479,6 +484,7 @@ public sealed class GitHubCollector : IPullRequestCollector
                     pullRequests[key] = pending with { Row = row };
                     events.AddRange(itsEvents);
                     unread.Remove(key);
+                    storedWithoutReviews.AddRange(storedWithout);
 
                     // The failures in a row are ended by a pull request GitHub answered for without a new
                     // failure: one read whole, and also one of which something failed as it did at the last
