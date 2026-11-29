@@ -18,12 +18,19 @@
 -- how many have one that was opened by the issue's delivery moment; first_commit_issue_count how many have a
 -- first commit time: the earliest author time in the whole commit history of the pull request opened first
 -- among those. commit_predates_creation_issue_count is how many of those times lie before the issue was
--- created; such a time is kept as it is.
+-- created, and commit_after_delivery_issue_count how many lie after the issue's delivery moment; such a time
+-- is kept as it is, and one after the delivery is compared with nothing. work_observed_issue_count is how many
+-- issues have no first commit time, because the commit history of the first pull request gives none, and have
+-- another pull request opened by the delivery whose history gives an earliest author time (it was read whole,
+-- and every commit in it has an author time) that is not after the delivery: work on such an issue existed by
+-- a known moment, which is not its first commit time.
 --
 -- pair_count, median_offset_hours and the three counts after it are given for 'brief start' and are null for
 -- every other population (owner decision D125). pair_count is the number of issues that have an offset
 -- (first_commit_issue.offset_days): a first commit time set against a first entry into a work status. An issue
--- without either time has none, and neither is ever filled in from the other. median_offset_hours is the
+-- without either time has none, and neither is ever filled in from the other. An issue whose first commit
+-- time is after its delivery has none either: that time is kept and compared with nothing, so the issue is in
+-- no pair and in none of the three counts after it. median_offset_hours is the
 -- median of first commit time minus that entry, in elapsed hours: negative when the commit is the earlier.
 -- The entry is the one Jira recorded, also for an issue whose cycle time the treatment leaves out. The median
 -- is duration_figures', picked as every median is.
@@ -66,7 +73,8 @@ population AS (
     )
 ),
 member AS (
-    SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation, e.offset_days
+    SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
+           e.commit_after_delivery, e.work_observed_by, e.offset_days
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
@@ -79,6 +87,8 @@ counted AS (
            SUM(m.opened_by_delivery_pr_count > 0) AS opened_by_delivery_issue_count,
            SUM(m.first_commit IS NOT NULL)        AS first_commit_issue_count,
            SUM(m.commit_predates_creation)        AS commit_predates_creation_issue_count,
+           SUM(m.commit_after_delivery)           AS commit_after_delivery_issue_count,
+           SUM(m.work_observed_by IS NOT NULL)    AS work_observed_issue_count,
            SUM(m.offset_days < 0)                 AS commit_before_entry_count,
            SUM(m.offset_days = 0)                 AS commit_at_entry_count,
            SUM(m.offset_days > 0)                 AS commit_after_entry_count
@@ -110,6 +120,8 @@ SELECT w.sprint_id,
        CASE WHEN v.complete = 1 THEN COALESCE(c.opened_by_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.opened_by_delivery_issue_count, 0), 0) END AS opened_by_delivery_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.first_commit_issue_count, 0) ELSE NULLIF(COALESCE(c.first_commit_issue_count, 0), 0) END AS first_commit_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.commit_predates_creation_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_predates_creation_issue_count, 0), 0) END AS commit_predates_creation_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.commit_after_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.commit_after_delivery_issue_count, 0), 0) END AS commit_after_delivery_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.work_observed_issue_count, 0) ELSE NULLIF(COALESCE(c.work_observed_issue_count, 0), 0) END AS work_observed_issue_count,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(f.sample_count, 0) ELSE f.sample_count END AS pair_count,
        f.median_days * 24 AS median_offset_hours,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_before_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_before_entry_count, 0), 0) END AS commit_before_entry_count,

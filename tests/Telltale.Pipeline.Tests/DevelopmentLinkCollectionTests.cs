@@ -91,7 +91,7 @@ public class DevelopmentLinkCollectionTests
         // No link was read, so no pull request is any issue's; that is not known to be none, and the report says what it rests on.
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, null, null, "partial") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | not known | not known | not known | not known |\n").And.Contains(SourcesNotAllRead);
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | not known | not known | not known | not known | not known | not known |\n").And.Contains(SourcesNotAllRead);
 
         // The endpoint is still gone at the next sync. The two the store holds as failed fail again, which
         // says nothing new: they are not counted, so the read comes two issues further before it stops.

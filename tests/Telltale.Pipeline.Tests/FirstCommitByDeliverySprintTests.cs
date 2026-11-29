@@ -40,8 +40,8 @@ public class FirstCommitByDeliverySprintTests
     }
 
     [Test]
-    [Arguments(41, "| All issues | 1 | 1 | 1 | 1 | 1 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |\n", "1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0.")]
-    [Arguments(42, "| All issues | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n", "none has one, so there is no median.")]
+    [Arguments(41, "| All issues | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n", "1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0.")]
+    [Arguments(42, "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", "none has one, so there is no median.")]
     public async Task An_issue_delivered_between_sprints_is_in_no_sprints_rows_and_in_a_table_of_its_own_in_every_sprints_report(int sprint, string rowsOfTheSprint, string offsetOfTheSprint)
     {
         // Beside the defining case, delivered in sprint 41: FAKE-2, delivered in the half hour between the
@@ -72,13 +72,13 @@ public class FirstCommitByDeliverySprintTests
         // Each sprint's report has its own rows first, and then the same second table and the same second offset line.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(sprint))).StartsWith(
             "## First commit evidence\n\n"
-            + "| Delivered in this sprint | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created |\n"
-            + "| --- | ---: | ---: | ---: | ---: | ---: |\n"
+            + "| Delivered in this sprint | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created | First commit after the delivery | Work observed by a known date |\n"
+            + "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n"
             + rowsOfTheSprint
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues | 1 | 1 | 1 | 1 | 0 |\n"
-            + "| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 0 |\n"
+            + "| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: " + offsetOfTheSprint + " " + OffsetExplained
@@ -118,8 +118,8 @@ public class FirstCommitByDeliverySprintTests
         // and no line says otherwise of them.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             BetweenSprintsTableHead
-            + "| All issues | 1 | 1 | 1 | 1 | not known |\n"
-            + "| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known |\n"
+            + "| All issues | 1 | 1 | 1 | 1 | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known | not known | not known |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. " + OffsetExplained
@@ -207,8 +207,8 @@ public class FirstCommitByDeliverySprintTests
         // are follow it directly: no number of that table can be short, so no line says one may be.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             BetweenSprintsTableHead
-            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
-            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. " + OffsetExplained
@@ -251,12 +251,12 @@ public class FirstCommitByDeliverySprintTests
         // has no issue, and nothing is said of what it rests on.
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains(
-            "| All issues | 1 | not known | not known | not known | not known |\n"
-            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
-            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. " + OffsetExplained
@@ -370,10 +370,10 @@ public class FirstCommitByDeliverySprintTests
         // issue delivered between sprints.
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(SectionOf(report)).Contains(
-            "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |\n"
+            "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. "
             + "Jira's own figures count them: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
@@ -400,10 +400,10 @@ public class FirstCommitByDeliverySprintTests
         // With no type left out the rows are of all issues again, and no line speaks of types.
         var withEveryType = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(withEveryType).Contains(
-            "| All issues | 2 | 2 | 2 | 2 | 1 |\n| Cycle starts with a brief visit | 2 | 2 | 2 | 2 | 1 |\n"
+            "| All issues | 2 | 2 | 2 | 2 | 1 | 0 | 0 |\n| Cycle starts with a brief visit | 2 | 2 | 2 | 2 | 1 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues | 1 | 1 | 1 | 1 | 0 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 0 |\n"
+            + "| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: ");
@@ -431,7 +431,7 @@ public class FirstCommitByDeliverySprintTests
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 |\n").And.Contains(
+            "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
             "\n- Issues of the 2 issue types listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. ");
     }
 
@@ -469,7 +469,7 @@ public class FirstCommitByDeliverySprintTests
 
             """.ReplaceLineEndings("\n"));
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues | 4 | 2 | 2 | 2 | 1 |\n| Cycle starts with a brief visit | 2 | 1 | 1 | 1 | 1 |\n").And.Contains(
+            "| All issues | 4 | 2 | 2 | 2 | 1 | 0 | 0 |\n| Cycle starts with a brief visit | 2 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
             "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. ");
     }
 
@@ -540,7 +540,7 @@ public class FirstCommitByDeliverySprintTests
         // The comparison is of figures that are there: five issues delivered in the sprint, and the section itself.
         await Assert.That(figures).Contains("| 41 | Fake Sprint 41 |").And.Contains("| merge |");
         await Assert.That(await HarnessSteps.QueryAsync(withEvidence, "SELECT delivered_count FROM delivered_per_sprint WHERE sprint_id = '41';")).IsEqualTo("| delivered_count |\n| --- |\n| 5 |\n");
-        await Assert.That(SectionOf(report)).Contains("| All issues but the types left out | 4 | 4 | 4 | 4 | 1 |\n").And.Contains("| All issues but the types left out | 1 | 1 | 1 | 1 | 0 |\n");
+        await Assert.That(SectionOf(report)).Contains("| All issues but the types left out | 4 | 4 | 4 | 4 | 1 | 0 | 0 |\n").And.Contains("| All issues but the types left out | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
     }
 
     [Test]
