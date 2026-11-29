@@ -1,0 +1,71 @@
+namespace Telltale.Core.Storage;
+
+/// <summary>
+/// What the last read of one issue's development links in Jira came to (owner decision D121): one row per
+/// issue that was asked about. The links themselves are <see cref="RawPullRequestLink"/> rows.
+/// </summary>
+/// <param name="State">One of <see cref="LinkReadStates"/>.</param>
+/// <param name="IssueUpdated">
+/// The issue's own update time (<see cref="RawIssue.Updated"/>) when its links were read. An issue that
+/// changed since is asked about again. Null after a backfill, which has every issue asked about again
+/// (owner decision D137). So the stored links are as of each issue's last change: a link made without
+/// moving that time is seen at the next backfill.
+/// </param>
+/// <param name="PullRequestOutsideScope">
+/// Jira lists for the issue a pull request that is of no configured repository. Nothing of such a pull
+/// request is kept: not its repository, not its number, not its address. It is why an issue without an
+/// attributed pull request may still have one, where the tool does not read.
+/// </param>
+public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffset? IssueUpdated, bool PullRequestOutsideScope)
+{
+    /// <summary>Whether the store holds the issue's links as Jira listed them for the issue as it is now: read, and not changed since.</summary>
+    public bool IsCurrentFor(RawIssue issue) => State == LinkReadStates.Read && IssueUpdated == issue.Updated;
+}
+
+/// <summary>The values of <see cref="RawIssueLinkRead.State"/> and of <see cref="RawDevelopmentLinkSource.State"/>.</summary>
+public static class LinkReadStates
+{
+    /// <summary>Jira answered, and what the store holds is what it listed, however little: an empty answer is a read.</summary>
+    public const string Read = "read";
+
+    /// <summary>
+    /// Asked for and not given: Jira refused or failed the request, or its answer was not understood. Of an
+    /// issue: none of its links is stored, and they are asked for again at the next sync. Of the source: the
+    /// read stopped, and the issues it had read by then are stored.
+    /// </summary>
+    public const string Failed = "failed";
+}
+
+/// <summary>
+/// A pull request of a configured repository that Jira lists among an issue's development links (owner
+/// decisions D119 and D121): the issue's ID and the pull request's identity in the store. This is all that is
+/// kept of a link: no title, branch name or address, and nothing of the people Jira names with it. The pull
+/// request need not be in the store. A link to a branch, a repository or a commit is no such link.
+/// </summary>
+public sealed record RawPullRequestLink(string IssueId, string Host, string Repository, long Number);
+
+/// <summary>What the last read of Jira's development links came to. The store has none while they were never read.</summary>
+/// <param name="State">One of <see cref="LinkReadStates"/>: whether the last read came to its end.</param>
+/// <param name="Scope">
+/// The configured pull request hosts and repositories the stored links were matched against
+/// (<c>PullRequestAddresses.Scope</c>). Under another scope a link to a repository that is configured now may
+/// have been taken for one outside it, so nothing stored is kept and every issue is asked about again.
+/// </param>
+public sealed record RawDevelopmentLinkSource(string State, string Scope);
+
+/// <summary>
+/// One write of development links: what the read of Jira's links fetched and what it came to, in one
+/// transaction. For each issue in <see cref="Issues"/> the stored row and the stored links are replaced with
+/// the batch's; the rows of other issues stay, unless the batch replaces them all (<see cref="ReplacesScope"/>).
+/// </summary>
+/// <param name="Issues">The issues asked about, each with what its read came to.</param>
+/// <param name="PullRequestLinks">The links of those issues to pull requests of configured repositories.</param>
+/// <param name="Source">What the read came to, and the scope it matched links against.</param>
+public sealed record DevelopmentLinkBatch(IReadOnlyList<RawIssueLinkRead> Issues, IReadOnlyList<RawPullRequestLink> PullRequestLinks, RawDevelopmentLinkSource Source)
+{
+    /// <summary>
+    /// Destructive: the stored links were matched against another scope than the batch's, so every stored
+    /// row of every issue is removed and the batch is written in their place, in the same transaction.
+    /// </summary>
+    public bool ReplacesScope { get; init; }
+}

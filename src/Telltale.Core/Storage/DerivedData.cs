@@ -441,7 +441,11 @@ public static class FirstCommitReasons
     /// </summary>
     public const string AmbiguousFirstPullRequest = "first PR ambiguous";
 
-    /// <summary>The commit history of the first pull request was not read, could not be read, or cannot be shown to be whole.</summary>
+    /// <summary>
+    /// The commit history of the first pull request was not read, could not be read, or cannot be shown to be
+    /// whole. Also when Jira lists for the issue a pull request that the store does not hold: it may be the
+    /// first, and nothing of it is known (owner decision D136).
+    /// </summary>
     public const string MissingHistory = "missing history";
 
     /// <summary>The commit history of the first pull request was read and gives no earliest author time: it lists no commit, or one without an author time.</summary>
@@ -480,13 +484,26 @@ public sealed record FirstCommitPullRequest(
     bool OpenedAfterDelivery,
     string Commits,
     DateTimeOffset? EarliestCommit,
-    bool Selected);
+    bool Selected)
+{
+    /// <summary>The routes that name the issue for the pull request. Several routes to one pull request agree about it: it is one pull request.</summary>
+    public PullRequestRoutes Routes { get; init; } = new(KeyInBranch: false, KeyInTitle: false, JiraLink: false);
+}
+
+/// <summary>
+/// By which routes an attributed pull request names its issue (<see cref="IssueKeyRoutes"/>): at least one of
+/// them, and every one that does names the same issue.
+/// </summary>
+/// <param name="KeyInBranch">The issue's key is in the pull request's source branch name.</param>
+/// <param name="KeyInTitle">The issue's key is in the pull request's title.</param>
+/// <param name="JiraLink">The issue's development links in Jira name the pull request.</param>
+public sealed record PullRequestRoutes(bool KeyInBranch, bool KeyInTitle, bool JiraLink);
 
 /// <summary>
 /// What the store holds of one source the first-commit evidence is read from. Only when every source is
 /// <see cref="PullRequestCoverageStates.Read"/> is an issue without a match an issue the sources were searched for.
 /// </summary>
-/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>).</param>
+/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>), or one of <see cref="FirstCommitSources"/>.</param>
 /// <param name="Position">The source's place among the sources, from 1.</param>
 /// <param name="State">
 /// One of <see cref="PullRequestCoverageStates.Read"/>, <see cref="PullRequestCoverageStates.FailedRead"/>,
@@ -494,6 +511,13 @@ public sealed record FirstCommitPullRequest(
 /// </param>
 /// <param name="CollectFrom">The start date the host's stored pull requests were collected under, or null (<see cref="RawPullRequestHost.CollectFrom"/>).</param>
 public sealed record FirstCommitSource(string Source, long Position, string State, DateTimeOffset? CollectFrom);
+
+/// <summary>The values of <see cref="FirstCommitSource.Source"/> that are not a pull request host.</summary>
+public static class FirstCommitSources
+{
+    /// <summary>The pull requests Jira lists among each issue's development links (owner decision D121).</summary>
+    public const string JiraDevelopmentLinks = "jira development links";
+}
 
 /// <summary>
 /// What the store holds of one configured pull request host for one measure (see <c>PullRequestTiming.Coverage</c>).

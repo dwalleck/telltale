@@ -296,6 +296,7 @@ public sealed partial class FakeJira
             .On(HttpMethod.Post, "/rest/api/3/search/jql", request => Respond(Search(request)))
             .On(HttpMethod.Post, "/rest/api/3/changelog/bulkfetch", request => Respond(Changelogs(request)));
         AddDiscoverRoutes();
+        AddDevelopmentRoutes();
     }
 
     public StubHttpHandler Handler { get; }
@@ -397,9 +398,9 @@ public sealed partial class FakeJira
 
     /// <summary>
     /// Every piece of personal or free text the site can serve: account IDs, display names and emails
-    /// (assignees and changelog authors alike), issue summaries and descriptions, sprint goals, and the
-    /// resolution and status descriptions. None of it may appear in the database,
-    /// a report or the console output.
+    /// (assignees and changelog authors alike), issue summaries and descriptions, sprint goals, the
+    /// resolution and status descriptions, and of a development link its address, its title, its branch names
+    /// and the people it names. None of it may appear in the database, a report or the console output.
     /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
@@ -408,6 +409,10 @@ public sealed partial class FakeJira
         .. SprintList().Select(sprint => sprint.Goal),
         ResolutionDescription,
         StatusDescription,
+
+        // What a development link's records hold besides the address the tool reads: people, a title, branch names.
+        .. DevelopmentLinks.SelectMany(link => new[] { link.Title, link.BranchName, link.Url }),
+        .. DevelopmentLinks.Count > 0 ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName] : Array.Empty<string>(),
     ];
 
     /// <summary>

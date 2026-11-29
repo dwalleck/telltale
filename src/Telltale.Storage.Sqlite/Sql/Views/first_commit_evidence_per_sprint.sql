@@ -13,7 +13,8 @@
 --
 -- issue_count is the number of issues in the population. It comes from Jira alone and is always a count.
 -- attributed_issue_count is how many of them have at least one attributed pull request (a pull request of a
--- configured repository for which exactly one issue key was found, the issue's); opened_by_delivery_issue_count
+-- configured repository for which exactly one issue key was found, the issue's, in its source branch name,
+-- in its title or through a link to it among an issue's development links in Jira); opened_by_delivery_issue_count
 -- how many have one that was opened by the issue's delivery moment; first_commit_issue_count how many have a
 -- first commit time: the earliest author time in the whole commit history of the pull request opened first
 -- among those. commit_predates_creation_issue_count is how many of those times lie before the issue was
@@ -43,8 +44,8 @@
 -- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
 -- commit before it, though a report prints the offset as 0.0.
 --
--- coverage says what the counts rest on: 'complete' when every source of the evidence (first_commit_source)
--- was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
+-- coverage says what the counts rest on: 'complete' when every source of the evidence (first_commit_source:
+-- each pull request host, and Jira's development links) was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
 -- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
 -- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
 -- null where the row has issues and the store holds nothing for the count: what a source that was not read

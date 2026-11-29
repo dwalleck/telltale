@@ -23,9 +23,9 @@ public class FirstCommitCoverageTests
         """;
 
     private const string NotEverythingIsInTheStore =
-        "- The pull requests of the configured repositories were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. "
-        + "So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
-        + "An issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+        "- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. "
+        + "So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
+        + "An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
 
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
@@ -42,7 +42,7 @@ public class FirstCommitCoverageTests
 
         // The run fails for the host, and has still derived and reported what the store holds.
         await Assert.That(exit).IsEqualTo(1);
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source")).ToArray()).IsEquivalentTo(new[] { "github: failed read" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: failed read", "jira development links: read" });
 
         // The number of issues is Jira's and is a count. Whether one has a pull request is not known.
         await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?, long?, long?, long?, double?)>(Coverage)).ToArray()).IsEquivalentTo(new (string, string, long, long?, long?, long?, long?, long?, double?)[]
@@ -85,7 +85,7 @@ public class FirstCommitCoverageTests
         // The host was read, and sprint 41 began before the start date: the row is partial. The pair is still
         // given, from the pull request that was collected: its first commit, on Wednesday at 10:00, is 26
         // hours before the first entry into a work status, and after the issue was created.
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state || ', from ' || collect_from FROM first_commit_source")).ToArray()).IsEquivalentTo(new[] { "github: read, from 2026-01-10T00:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state || ', from ' || collect_from FROM first_commit_source WHERE source = 'github'")).ToArray()).IsEquivalentTo(new[] { "github: read, from 2026-01-10T00:00:00.000Z" });
         await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?, long?, long?, long?, double?)>(Coverage)).ToArray()).IsEquivalentTo(new (string, string, long, long?, long?, long?, long?, long?, double?)[]
         {
             ("delivered", "partial", 1, 1, 1, 1, null, null, null),

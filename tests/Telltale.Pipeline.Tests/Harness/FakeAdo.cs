@@ -238,6 +238,12 @@ public sealed class FakeAdo
     /// <summary>The path of the commits of the pull request with this number: what a test overrides to make them unreadable.</summary>
     public static string CommitsPath(int number, string repository = Repository) => $"{PathOf(repository)}/pullRequests/{number}/commits";
 
+    /// <summary>The address of a pull request on the organization's web pages, as a link to it is written: under the same address the API is asked under.</summary>
+    public static string PullRequestWebUrl(int number, string repository = Repository) =>
+        repository.Split('/') is [var project, var name]
+            ? $"{ApiUrl}{Organization}/{Uri.EscapeDataString(project)}/_git/{Uri.EscapeDataString(name)}/pullrequest/{number}"
+            : throw new ArgumentException("A repository is a project and a name.", nameof(repository));
+
     /// <summary>The path of a repository's part of the Git API: the project and the repository, each escaped as an address needs.</summary>
     private static string PathOf(string repository) =>
         repository.Split('/') is [var project, var name] ? $"{Prefix}{Uri.EscapeDataString(project)}/_apis/git/repositories/{Uri.EscapeDataString(name)}" : throw new ArgumentException("A repository is a project and a name.", nameof(repository));

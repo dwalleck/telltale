@@ -73,7 +73,7 @@ public sealed class PipelineSteps
         await _environment.Out.WriteLineAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"The store now holds what Jira returned. Issues: {before.Issues} before, {now.Issues} now. Sprints: {before.Sprints} before, {now.Sprints} now. Changes: {before.Changes} before, {now.Changes} now."));
-        await CollectPullRequestsAsync(CollectionMode.Backfill, cancellationToken);
+        await CollectBesideJiraAsync(CollectionMode.Backfill, cancellationToken);
     }
 
     /// <summary>
@@ -82,10 +82,10 @@ public sealed class PipelineSteps
     /// to date, and that is said, not failed (owner decision D28).
     /// <para>
     /// A Jira failure stops the run there, as it stops a sync. A pull request host that cannot be read does
-    /// not: by then Jira's batch is stored and so is the host's failure, with whatever the read had read
-    /// whole, and the report has words for exactly that (the host's rows say its last read failed). So the
-    /// run still derives and writes the report, and then fails with the host's message, so that the exit code
-    /// says the store is not up to date.
+    /// not, and neither do Jira's development links: by then Jira's batch is stored and so is the failure,
+    /// with whatever the read had read whole, and the report has words for exactly that (the host's rows say
+    /// its last read failed). So the run still derives and writes the report, and then fails with the
+    /// message of what could not be read, so that the exit code says the store is not up to date.
     /// </para>
     /// </summary>
     public async Task RunAsync(long? sprintId, CancellationToken cancellationToken)
@@ -95,7 +95,7 @@ public sealed class PipelineSteps
         UserFacingException? hostFailure = null;
         try
         {
-            await CollectPullRequestsAsync(CollectionMode.Incremental, cancellationToken);
+            await CollectBesideJiraAsync(CollectionMode.Incremental, cancellationToken);
         }
         catch (UserFacingException failure)
         {
@@ -124,7 +124,7 @@ public sealed class PipelineSteps
     {
         await RequireConfiguredPullRequestSourcesAsync(cancellationToken);
         await CollectFromJiraAsync(CollectionMode.Incremental, allowEmpty: false, cancellationToken);
-        await CollectPullRequestsAsync(CollectionMode.Incremental, cancellationToken);
+        await CollectBesideJiraAsync(CollectionMode.Incremental, cancellationToken);
     }
 
     /// <summary>The secrets a collection needs, which a host that collects passes in.</summary>
@@ -138,6 +138,65 @@ public sealed class PipelineSteps
     private Task CollectFromJiraAsync(CollectionMode mode, bool allowEmpty, CancellationToken cancellationToken) =>
         new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, keepsIssueKeys: _settings.FirstCommitEvidence is not null)
             .BringUpToDateAsync(_store, mode, allowEmpty, cancellationToken);
+
+    /// <summary>
+    /// Everything that is read once Jira's batch is stored: Jira's development links, while the first-commit
+    /// evidence is on, and then each configured pull request host. The links come first because a host's
+    /// collector reads the commit history of a pull request that Jira links to (owner decision D122). A
+    /// failure of the links' read loses nothing else (D121): the hosts are still read, and the command then
+    /// fails with what each read that failed said.
+    /// </summary>
+    private async Task CollectBesideJiraAsync(CollectionMode mode, CancellationToken cancellationToken)
+    {
+        UserFacingException? linksFailure = null;
+        try
+        {
+            await CollectDevelopmentLinksAsync(cancellationToken);
+        }
+        catch (UserFacingException failure)
+        {
+            linksFailure = failure;
+        }
+
+        try
+        {
+            await CollectPullRequestsAsync(mode, cancellationToken);
+        }
+        catch (UserFacingException hostFailure) when (linksFailure is not null)
+        {
+            throw new UserFacingException($"{linksFailure.Message}{Environment.NewLine}{hostFailure.Message}", new AggregateException(linksFailure, hostFailure));
+        }
+
+        if (linksFailure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(linksFailure).Throw();
+        }
+    }
+
+    /// <summary>
+    /// Jira's development links, read only while the first-commit evidence is on (owner decision D121): the
+    /// pull requests Jira lists for each stored issue whose links the store does not hold as they are now.
+    /// What the read came to is stored either way: a read that stops stores the issues it had read by then
+    /// and records itself as failed, and then fails this step with its message.
+    /// </summary>
+    private async Task CollectDevelopmentLinksAsync(CancellationToken cancellationToken)
+    {
+        if (_settings.PullRequestAddresses is not { } addresses)
+        {
+            return;
+        }
+
+        var collector = new JiraDevelopmentLinkCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, addresses);
+        try
+        {
+            await _store.WriteDevelopmentLinksAsync(await collector.FetchAsync(await _store.ReadRawAsync(cancellationToken), cancellationToken), cancellationToken);
+        }
+        catch (DevelopmentLinksReadStoppedException stopped)
+        {
+            await _store.WriteDevelopmentLinksAsync(stopped.Read, cancellationToken);
+            throw;
+        }
+    }
 
     /// <summary>
     /// Each configured pull request host, once Jira's batch is stored. A backfill reads each host's whole

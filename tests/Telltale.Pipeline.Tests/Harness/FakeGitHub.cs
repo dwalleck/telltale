@@ -53,6 +53,7 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
 {
     private string? _title;
     private string? _branch;
+    private string? _description;
 
     public int Number => number;
 
@@ -69,6 +70,9 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
 
     /// <summary>The source branch (<c>head.ref</c>): a fixed name that holds no issue key, unless the test gives one (<see cref="OnBranch"/>).</summary>
     public string Branch => _branch ?? $"fake-branch-{number}-that-must-never-be-stored";
+
+    /// <summary>The description (<c>body</c>): a fixed text that holds no issue key, unless the test gives one (<see cref="Described"/>). The tool never reads it.</summary>
+    public string Description => _description ?? $"Synthetic description of pull request {number}";
 
     /// <summary>The commits the host lists for the pull request, in the order they were added.</summary>
     public List<FakeCommit> Commits { get; } = [];
@@ -98,6 +102,32 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>Whether the repository the source branch was in is gone, and the branch with it (<see cref="FromADeletedFork"/>).</summary>
+    public bool ForkDeleted { get; private set; }
+
+    /// <summary>
+    /// The pull request came from a fork that was deleted since, and its source branch with it. The pull
+    /// request's record keeps the branch's name (<c>head.ref</c>) and gives the branch's repository as null.
+    /// GitHub's schema for a single pull request allows a null there; its schema for a list entry does not
+    /// say so, and no real answer was looked at.
+    /// </summary>
+    public FakePullRequest FromADeletedFork()
+    {
+        ForkDeleted = true;
+        return this;
+    }
+
+    /// <summary>
+    /// The pull request's source branch was deleted after it was merged or closed, as GitHub offers to do.
+    /// The pull request's record is as it was: GitHub's documentation gives a pull request no field that
+    /// says its branch is gone. Only a request for the branch itself would say so, and it is answered 404.
+    /// </summary>
+    public FakePullRequest SourceBranchDeleted()
+    {
+        github.ServeNoBranch(Branch);
+        return this;
+    }
+
     /// <summary>The pull request's title is <paramref name="title"/>, for a test about what a title holds.</summary>
     public FakePullRequest Titled(string title)
     {
@@ -105,15 +135,23 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>The pull request's description is <paramref name="description"/>, for a test about a key that is only mentioned there.</summary>
+    public FakePullRequest Described(string description)
+    {
+        _description = description;
+        return this;
+    }
+
     /// <summary>
     /// A commit of the pull request, written at <paramref name="authored"/> and committed at
     /// <paramref name="committed"/> (the same moment when left out). With <paramref name="pushed"/> the commit
     /// arrived at that moment and moved the pull request's last update; without it the commit was there when
-    /// the pull request was opened.
+    /// the pull request was opened. <paramref name="message"/> is its message, for a test about a key that is
+    /// only mentioned there; left out, it is a fixed text that holds none.
     /// </summary>
-    public FakePullRequest Commit(string sha, DateTimeOffset? authored, DateTimeOffset? committed = null, DateTimeOffset? pushed = null)
+    public FakePullRequest Commit(string sha, DateTimeOffset? authored, DateTimeOffset? committed = null, DateTimeOffset? pushed = null, string? message = null)
     {
-        Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
+        Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, message ?? $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
         Touched = pushed ?? Touched;
         return this;
     }
@@ -251,6 +289,9 @@ public sealed class FakeGitHub
             .Where(path => path.StartsWith(PullsPath + "/", StringComparison.Ordinal) && path[(PullsPath.Length + 1)..].All(char.IsAsciiDigit))
             .Select(path => int.Parse(path[(PullsPath.Length + 1)..], CultureInfo.InvariantCulture))];
 
+    /// <summary>The address of the pull request with this number on the server's web pages, as a link to it is written: the server's name without the API's path.</summary>
+    public static string PullRequestWebUrl(int number, string repository = Repository) => $"https://github.example.invalid/{repository}/pull/{number}";
+
     /// <summary>The path of the pull request with this number by itself: what a test overrides to make it unreadable.</summary>
     public static string PullRequestPath(int number) => $"{PullsPath}/{number}";
 
@@ -276,13 +317,13 @@ public sealed class FakeGitHub
 
     /// <summary>
     /// Text this host serves that may never be written anywhere: logins, account IDs, titles, branch names,
-    /// review bodies, and of a commit the names and addresses of who wrote and committed it and its message.
+    /// descriptions, review bodies, and of a commit the names and addresses of who wrote and committed it and its message.
     /// A branch or a title is forbidden whole: a test's own may hold an issue key, which the store may keep.
     /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
         .. Accounts.All.SelectMany(account => new[] { account.Login, account.Id.ToString(CultureInfo.InvariantCulture) }),
-        .. PullRequests.SelectMany(pullRequest => new[] { pullRequest.Title, pullRequest.Branch }),
+        .. PullRequests.SelectMany(pullRequest => new[] { pullRequest.Title, pullRequest.Branch, pullRequest.Description }),
         .. PullRequests.SelectMany(pullRequest => pullRequest.Reviews.Select(review => review.Body)),
         .. PullRequests.SelectMany(pullRequest => pullRequest.Commits.Select(commit => commit.Message)),
         FakeCommit.AuthorName, FakeCommit.AuthorEmail, FakeCommit.CommitterName, FakeCommit.CommitterEmail,
@@ -336,6 +377,13 @@ public sealed class FakeGitHub
 
     internal long NextReviewId() => ++_reviewId;
 
+    /// <summary>The path a request for a branch of the repository has: what a tool would ask to learn whether the branch is still there.</summary>
+    public static string BranchPath(string branch) => $"{Prefix}/repos/{Repository}/branches/{branch}";
+
+    /// <summary>The branch is gone: a request for it is answered 404, as GitHub answers for a branch it does not have.</summary>
+    internal void ServeNoBranch(string branch) =>
+        _handler.On(HttpMethod.Get, BranchPath(branch), StubHttpHandler.Json("""{"message":"Branch not found","documentation_url":"https://docs.github.example.invalid/rest/branches/branches#get-a-branch","status":"404"}""", HttpStatusCode.NotFound));
+
     private static JsonObject IssueEventJson(string happened, DateTimeOffset at, long id, FakeAccount? actor) => new()
     {
         ["id"] = id,
@@ -386,8 +434,17 @@ public sealed class FakeGitHub
         ["number"] = pullRequest.Number,
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,
         ["title"] = pullRequest.Title,
-        ["body"] = $"Synthetic description of pull request {pullRequest.Number}",
-        ["head"] = new JsonObject { ["ref"] = pullRequest.Branch },
+        ["body"] = pullRequest.Description,
+        // The source branch as the list's schema gives it: its label, its name, its last commit, whose it is
+        // and the repository it is in. A branch that was deleted since leaves all of it as it was.
+        ["head"] = new JsonObject
+        {
+            ["label"] = $"fake-org:{pullRequest.Branch}",
+            ["ref"] = pullRequest.Branch,
+            ["sha"] = pullRequest.Commits.LastOrDefault()?.Sha ?? "5ad0" + new string('0', 36),
+            ["user"] = pullRequest.ForkDeleted || pullRequest.Author is null ? null : AccountJson(pullRequest.Author),
+            ["repo"] = pullRequest.ForkDeleted ? null : new JsonObject { ["id"] = 660001, ["name"] = Repository.Split('/')[1], ["full_name"] = Repository, ["private"] = true, ["fork"] = false },
+        },
         ["state"] = pullRequest.ClosedAt is null ? "open" : "closed",
         ["draft"] = pullRequest.IsDraft,
         ["created_at"] = Time(pullRequest.Opened),

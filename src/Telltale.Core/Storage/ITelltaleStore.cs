@@ -32,6 +32,14 @@ public interface ITelltaleStore
     Task WritePullRequestsAsync(PullRequestBatch batch, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Writes what a read of Jira's development links fetched, in one transaction: for each issue of the
+    /// batch its row and its links in place of the stored ones, what the read came to, and the raw data's
+    /// digest. It deletes the rows of other issues only for a batch that replaces them all
+    /// (<see cref="DevelopmentLinkBatch.ReplacesScope"/>). The batch holds no person, so no salt is asked about.
+    /// </summary>
+    Task WriteDevelopmentLinksAsync(DevelopmentLinkBatch batch, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// What the last collection from each pull request host came to, and where its rows were read from: the
     /// rows of <see cref="RawData.PullRequestHosts"/>, for a command that asks only whether the store's pull
     /// requests are of the configured sources and reads no other raw row.

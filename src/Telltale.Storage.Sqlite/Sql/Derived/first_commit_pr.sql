@@ -7,6 +7,9 @@
 -- the issue's first pull request, the one opened first among those opened by the delivery: at most one row
 -- of an issue, but for a tie. Of several opened at that same earliest moment every one is selected when all
 -- their histories give the same earliest author time, and none otherwise: a tie is never broken.
+-- key_in_branch, key_in_title and jira_link say by which routes the pull request names the issue, each 1 or
+-- 0: its key in the source branch name, its key in the title, and a link to the pull request among the
+-- issue's development links in Jira. At least one is 1, and routes that agree are still one row.
 -- The row carries no author: nothing here is grouped or counted by person.
 CREATE TABLE first_commit_pr (
     host                  TEXT NOT NULL,
@@ -18,5 +21,8 @@ CREATE TABLE first_commit_pr (
     commits               TEXT NOT NULL,
     earliest_commit       TEXT NULL,
     selected              INTEGER NOT NULL,
+    key_in_branch         INTEGER NOT NULL,
+    key_in_title          INTEGER NOT NULL,
+    jira_link             INTEGER NOT NULL,
     PRIMARY KEY (host, repository, pr_number)
 ) STRICT;

@@ -81,8 +81,9 @@ public class FirstCommitEvidenceRulesTests
         var both = EvidenceOf([PullRequest(1, Local(2026, 1, 6, 10))], [Key(1, "FAKE-1"), Key(1, "FAKE-2")], [Commit(1, 1, Local(2026, 1, 5, 12))]);
         var oneUnknown = EvidenceOf([PullRequest(1, Local(2026, 1, 6, 10))], [Key(1, "FAKE-1"), Key(1, "FAKE-999")], [Commit(1, 1, Local(2026, 1, 5, 12))]);
 
-        await Assert.That(both.Issue.Reason).IsEqualTo(FirstCommitReasons.NoMatch);
-        await Assert.That(oneUnknown.Issue.Reason).IsEqualTo(FirstCommitReasons.NoMatch);
+        // The issue is one its evidence conflicts about, not one without any pull request (ticket 03).
+        await Assert.That(both.Issue.Reason).IsEqualTo(FirstCommitReasons.ConflictingAttribution);
+        await Assert.That(oneUnknown.Issue.Reason).IsEqualTo(FirstCommitReasons.ConflictingAttribution);
         await Assert.That(both.PullRequests.Concat(oneUnknown.PullRequests)).IsEmpty();
     }
 

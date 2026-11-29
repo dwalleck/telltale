@@ -96,6 +96,13 @@ public sealed record TelltaleSettings
     public IssueKeyMatcher? IssueKeys => FirstCommitEvidence is null ? null : new IssueKeyMatcher(Jira.ProjectKeys);
 
     /// <summary>
+    /// What tells which pull request of a configured repository a link among an issue's development links
+    /// in Jira names, for the read of those links; null while the first-commit evidence is off, and then
+    /// they are not read.
+    /// </summary>
+    public PullRequestAddresses? PullRequestAddresses => FirstCommitEvidence is null ? null : new PullRequestAddresses(GitHub, Ado);
+
+    /// <summary>
     /// The settings as a rebuild records them, apart from the raw data's digest, the brief visit thresholds and
     /// the treatment of brief visits, which <see cref="DerivedFrom"/> fills in: the thresholds are recorded from
     /// <see cref="BriefVisitThresholds"/> and the treatment from <see cref="BriefVisitTreatment"/>, the ones

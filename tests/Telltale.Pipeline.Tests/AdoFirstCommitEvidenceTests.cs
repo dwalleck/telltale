@@ -139,7 +139,7 @@ public class AdoFirstCommitEvidenceTests
             });
 
         // Both hosts were read for the evidence, so the section says nothing of a host that was not.
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: read", "ado: read" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: read", "ado: read", "jira development links: read" });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("the median offset is -72.0 hours.").And.DoesNotContain("were not all read");
     }
 
@@ -276,12 +276,12 @@ public class AdoFirstCommitEvidenceTests
         // given, from the pull request that was collected: its first commit, on Wednesday at 10:00, is 26
         // hours before the first entry into a work status.
         await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { Merged });
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state || ', from ' || collect_from FROM first_commit_source")).ToArray()).IsEquivalentTo(new[] { "ado: read, from 2026-01-08T00:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state || ', from ' || collect_from FROM first_commit_source WHERE source = 'ado'")).ToArray()).IsEquivalentTo(new[] { "ado: read, from 2026-01-08T00:00:00.000Z" });
         await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, double?, string)>(
             "SELECT population, issue_count, attributed_issue_count, pair_count, median_offset_hours, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' ORDER BY population_position")).ToArray())
             .IsEquivalentTo(new (string, long, long?, long?, double?, string)[] { ("delivered", 1, 1, null, null, "partial"), ("brief start", 1, 1, 1, -26d, "partial") });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours.");
-        await Assert.That(section).Contains("its pull requests are collected from a start date (collectFrom) and this sprint began before it. ").And.Contains("An issue's first pull request is the first one that was collected, which need not be the first it had.\n");
+        await Assert.That(section).Contains("its pull requests are collected from a start date (collectFrom) and this sprint began before it, ").And.Contains("An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
     }
 }

@@ -500,7 +500,7 @@ public class AdoFirstCommitCollectionTests
 
         // The run still derived and reported. The numbers are of what the store holds and say so.
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 2, 2, "partial") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | 2 | 2 | 2 | not known |").And.Contains("- The pull requests of the configured repositories were not all read for this sprint");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | 2 | 2 | 2 | not known |").And.Contains("- The sources of this evidence were not all read for this sprint");
 
         // The wait is over. The next run asks for the threads and the commits of the three that are left, and of no other.
         limited = false;
