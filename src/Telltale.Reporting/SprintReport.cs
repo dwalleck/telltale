@@ -8,8 +8,8 @@ using Telltale.Core.Storage;
 namespace Telltale.Reporting;
 
 /// <summary>
-/// The markdown report for one sprint. It reads metric views only, so it holds no issue keys, no names and
-/// nothing grouped by person. No figure is withheld for the number of people behind it (ADR-0009).
+/// The markdown report for one sprint. It reads metric views only, so it holds no issue keys, no person field
+/// and nothing grouped by person. No figure is withheld for the number of people behind it (ADR-0009).
 /// </summary>
 public static class SprintReport
 {
@@ -238,7 +238,7 @@ public static class SprintReport
     private const string AdjustedMark = " (adjusted: see the footer)";
 
     private static void AppendDeliveredCount(StringBuilder report, DeliveredRow sprint) =>
-        report.Append("Delivered issues: ").Append(sprint.DeliveredCount.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        report.Append("Delivered issues: ").Append(Count(sprint.DeliveredCount, "delivered_per_sprint")).Append('\n');
 
     /// <summary>
     /// The cycle time section: its heading, the table (<see cref="AppendCycleTimeTable"/>) and, with
@@ -268,7 +268,8 @@ public static class SprintReport
         foreach (var bucket in buckets)
         {
             string[] baselineCells = hasBaseline ? [BaselineDays(bucket.BaselineMedianBusinessDays), BaselineDays(bucket.BaselineP85BusinessDays)] : [];
-            AppendTableRow(report, [BucketLabel(bucket.PointBucket), Count(bucket.IssueCount), Days(bucket.MedianBusinessDays), Days(bucket.P85BusinessDays), Days(bucket.MedianCalendarDays), Days(bucket.P85CalendarDays), .. baselineCells]);
+            const string View = "cycle_time_per_sprint_and_bucket";
+            AppendTableRow(report, [BucketLabel(bucket.PointBucket), Count(bucket.IssueCount, View), Days(bucket.MedianBusinessDays, View), Days(bucket.P85BusinessDays, View), Days(bucket.MedianCalendarDays, View), Days(bucket.P85CalendarDays, View), .. baselineCells]);
         }
     }
 
@@ -297,7 +298,8 @@ public static class SprintReport
         {
             string[] baselineCells = hasBaseline ? [BaselineDays(row.BaselineMedianBusinessDays)] : [];
             var status = row.Adjusted != 0 ? row.StatusName + AdjustedMark : row.StatusName;
-            AppendTableRow(report, [status, Count(row.IssueCount), Days(row.MedianBusinessDays), Days(row.TotalBusinessDays), .. baselineCells]);
+            const string View = "time_in_status_per_sprint";
+            AppendTableRow(report, [status, Count(row.IssueCount, View), Days(row.MedianBusinessDays, View), Days(row.TotalBusinessDays, View), .. baselineCells]);
         }
     }
 
@@ -580,8 +582,8 @@ public static class SprintReport
     private static string Number(long? pullRequests) => pullRequests?.ToString(CultureInfo.InvariantCulture) ?? NotKnown;
 
     /// <summary>
-    /// What the figures mean, with each rule as the glossary and the owner's decisions state it. It says that
-    /// no person is named (<see cref="NoPersonIsNamed"/>; ADR-0009). The time zone is the one derive stored. The paragraph
+    /// What the figures mean, with each rule as the glossary and the owner's decisions state it. It says what
+    /// the tool does with people (<see cref="PeopleInTheReport"/>; ADR-0009). The time zone is the one derive stored. The paragraph
     /// on brief visits is its last, and is there only when a status is listed (<see cref="AppendBriefVisitsExplained"/>).
     /// </summary>
     private static void AppendMethodNote(StringBuilder report, DataQualityRow quality, BriefVisitsInTheReport briefVisits, IReadOnlyList<string> baselineSprintIds)
@@ -599,7 +601,7 @@ public static class SprintReport
             // Under exclude a repeated visit that is brief is not in the total, so the sentence says so (owner decision D84).
             .Append(leftOutOfTimeInStatus ? " and leaving out brief visits to a status listed for them (see the paragraph on brief visits below)" : "")
             .Append("; this is accumulated issue time, not effort or the sprint's elapsed duration.\n")
-            .Append(NoPersonIsNamed);
+            .Append(PeopleInTheReport);
 
         // Said only when there is a baseline: without one the report has no baseline column to explain.
         if (baselineSprintIds.Count > 0)
@@ -630,8 +632,8 @@ public static class SprintReport
     private readonly record struct BriefVisitsInTheReport(bool Checked, bool LeftOutOfTimeInStatus, bool LeftOutOfCycleTime, bool HasCycleTimeLine);
 
     /// <summary>
-    /// The method note's paragraph on brief visits (GLOSSARY: Brief visit, Treatment; owner decisions D60 to
-    /// D62 and D83 to D89), written only when a status is listed. It says what a brief visit is, what the
+    /// The method note's paragraph on brief visits (GLOSSARY: Brief visit, Treatment; owner decisions D60,
+    /// D61 and D83 to D89), written only when a status is listed. It says what a brief visit is, what the
     /// footer's lines count, what is done with brief visits, what a count reads in place of a number, which
     /// statuses have a line, and when each rule was added.
     /// While both metrics count brief visits the paragraph is what it was before a treatment could be chosen,
@@ -746,10 +748,11 @@ public static class SprintReport
     }
 
     /// <summary>
-    /// The method note's line on people (ADR-0009): what the report holds of a person, which is nothing. It is
-    /// the same in every report.
+    /// The method note's line on people (ADR-0009), the same in every report. It says what the tool does and
+    /// not that no person is named: a sprint or status name is Jira's text and is printed as it was typed
+    /// (<see cref="Markdown.Text"/>), so a name typed into one is in the report.
     /// </summary>
-    private const string NoPersonIsNamed = "- No person is named in this report, and no figure in it is grouped by person. Person fields are hashed before they are stored.\n";
+    private const string PeopleInTheReport = "- Person fields are hashed before they are stored, and no figure in this report is grouped by person. Sprint and status names are Jira's text, printed as typed.\n";
 
     /// <summary>
     /// The data-quality footer, up to its brief visit lines (<see cref="AppendBriefVisits"/>). Its two counts
@@ -762,8 +765,8 @@ public static class SprintReport
         var asOf = TimeZoneInfo.ConvertTime(StoredTime.FromStored(quality.AsOf), TimeZoneInfo.FindSystemTimeZoneById(quality.TimeZone));
         report.Append("\n---\n\n")
             .Append("- As-of time: ").Append(asOf.ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture)).Append(" (").Append(quality.TimeZone).Append(")\n")
-            .Append("- Issues with changelog anomalies, in the whole store: ").Append(quality.AnomalyIssueCount.ToString(CultureInfo.InvariantCulture)).Append('\n')
-            .Append("- Issues delivered between sprints, in the whole store: ").Append(quality.DeliveredBetweenSprintsCount.ToString(CultureInfo.InvariantCulture)).Append('\n');
+            .Append("- Issues with changelog anomalies, in the whole store: ").Append(Count(quality.AnomalyIssueCount, "data_quality")).Append('\n')
+            .Append("- Issues delivered between sprints, in the whole store: ").Append(Count(quality.DeliveredBetweenSprintsCount, "data_quality")).Append('\n');
     }
 
     /// <summary>
@@ -781,13 +784,14 @@ public static class SprintReport
         foreach (var row in rows)
         {
             var threshold = $"{Minutes(row.ThresholdMinutes)} {(row.ThresholdMinutes == 1 ? "minute" : "minutes")}";
-            var issues = row.BriefVisitIssueCount;
+            const string View = "brief_visits_per_sprint";
+            var issues = Given(row.BriefVisitIssueCount, View);
             report.Append("- ").Append(Markdown.Text(row.StatusName)).Append(": ")
                 .Append(issues.ToString(CultureInfo.InvariantCulture)).Append(issues == 1 ? " issue" : " issues").Append(" had a visit shorter than ").Append(threshold);
             if (leftOutOfTimeInStatus)
             {
                 report.Append("; those visits are left out of the status's time in status row, and issues that had no other business time in the status and so are not in the row's count: ")
-                    .Append(row.LeftOutIssueCount.ToString(CultureInfo.InvariantCulture));
+                    .Append(Count(row.LeftOutIssueCount, View));
             }
 
             report.Append('\n');
@@ -807,7 +811,7 @@ public static class SprintReport
         {
             report.Append("- Delivered issues whose cycle starts with a brief visit, which ")
                 .Append(leftOutOfCycleTime ? "have no cycle time" : "are in the cycle time figures").Append(": ")
-                .Append(row.IssueCount.ToString(CultureInfo.InvariantCulture)).Append('\n');
+                .Append(Count(row.IssueCount, "cycle_starts_with_brief_visit_per_sprint")).Append('\n');
         }
     }
 
@@ -845,8 +849,20 @@ public static class SprintReport
     private static void AppendTableRow(StringBuilder report, params ReadOnlySpan<string> cells) =>
         Markdown.AppendRow(report, cells.ToArray().Select(Markdown.Text));
 
-    /// <summary>A number of issues.</summary>
-    private static string Count(long issues) => issues.ToString(CultureInfo.InvariantCulture);
+    /// <summary>
+    /// A figure the metric view <paramref name="view"/> gives in every row it has: a count of nothing is 0, and
+    /// no figure is withheld (ADR-0009). A row without one is a fault in a view, or a view changed by hand,
+    /// and stops the report before anything is written: read as nothing, it would print as 0 or 0.0, a
+    /// figure the store does not hold. Every count and every duration of the report passes through here; a
+    /// baseline cell does not (<see cref="BaselineDays"/>).
+    /// </summary>
+    private static T Given<T>(T? figure, string view)
+        where T : struct =>
+        figure ?? throw new UserFacingException(
+            $"The metric view {view} has a row without a figure the report needs, so no report was written. Run derive, which rebuilds the views. If the report is refused again, the fault is in the tool.");
+
+    /// <summary>A number of issues, which the view must give (<see cref="Given"/>).</summary>
+    private static string Count(long? issues, string view) => Given(issues, view).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
     /// A point bucket's label: the estimate in full (3, 0.5, 2.001), so two buckets the view keeps apart
@@ -857,6 +873,9 @@ public static class SprintReport
 
     /// <summary>A duration in days to one decimal place, e.g. 2.5. Every figure in days is written by this.</summary>
     private static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
+
+    /// <summary>A duration in days that the view must give (<see cref="Given"/>).</summary>
+    private static string Days(double? days, string view) => Days(Given(days, view));
 
     /// <summary>
     /// A baseline cell: the figure, or <see cref="NoBaseline"/> for a row the baseline view does not have (no
@@ -876,9 +895,10 @@ public static class SprintReport
         public string StatusName { get; init; } = "";
         /// <summary>1 when the row's status is listed for brief visits and brief visits are left out of time in status; 0 otherwise.</summary>
         public long Adjusted { get; init; }
-        public long IssueCount { get; init; }
-        public double MedianBusinessDays { get; init; }
-        public double TotalBusinessDays { get; init; }
+        /// <summary>Null only by a fault: the view gives the three figures in every row (<see cref="Given"/>).</summary>
+        public long? IssueCount { get; init; }
+        public double? MedianBusinessDays { get; init; }
+        public double? TotalBusinessDays { get; init; }
         /// <summary>Null when the baseline has no row for the status.</summary>
         public double? BaselineMedianBusinessDays { get; init; }
     }
@@ -921,22 +941,25 @@ public static class SprintReport
     {
         public string AsOf { get; init; } = "";
         public string TimeZone { get; init; } = "";
-        public long AnomalyIssueCount { get; init; }
-        public long DeliveredBetweenSprintsCount { get; init; }
+        /// <summary>Null only by a fault: the view gives both counts, a count of nothing as 0 (<see cref="Given"/>).</summary>
+        public long? AnomalyIssueCount { get; init; }
+        public long? DeliveredBetweenSprintsCount { get; init; }
     }
 
     private sealed class BriefVisitsRow
     {
         public string StatusName { get; init; } = "";
         public double ThresholdMinutes { get; init; }
-        public long BriefVisitIssueCount { get; init; }
-        /// <summary>Read only when brief visits are left out of time in status: the view gives no number otherwise.</summary>
-        public long LeftOutIssueCount { get; init; }
+        /// <summary>Null only by a fault: the view gives the count in every row, a count of nothing as 0 (<see cref="Given"/>).</summary>
+        public long? BriefVisitIssueCount { get; init; }
+        /// <summary>Read only when brief visits are left out of time in status: the view gives no number otherwise, and then gives it in every row.</summary>
+        public long? LeftOutIssueCount { get; init; }
     }
 
     private sealed class CycleStartsRow
     {
-        public long IssueCount { get; init; }
+        /// <summary>Null only by a fault (<see cref="Given"/>).</summary>
+        public long? IssueCount { get; init; }
     }
 
     private sealed class DeliveredRow
@@ -945,17 +968,19 @@ public static class SprintReport
         public string Started { get; init; } = "";
         public string? Ended { get; init; }
         public string? PlannedEnd { get; init; }
-        public long DeliveredCount { get; init; }
+        /// <summary>Null only by a fault: the view gives the count for every sprint, 0 when nothing was delivered (<see cref="Given"/>).</summary>
+        public long? DeliveredCount { get; init; }
     }
 
     private sealed class CycleTimeRow
     {
         public double? PointBucket { get; init; }
-        public long IssueCount { get; init; }
-        public double MedianBusinessDays { get; init; }
-        public double P85BusinessDays { get; init; }
-        public double MedianCalendarDays { get; init; }
-        public double P85CalendarDays { get; init; }
+        /// <summary>Null only by a fault: the view gives the count and the four figures in every row (<see cref="Given"/>).</summary>
+        public long? IssueCount { get; init; }
+        public double? MedianBusinessDays { get; init; }
+        public double? P85BusinessDays { get; init; }
+        public double? MedianCalendarDays { get; init; }
+        public double? P85CalendarDays { get; init; }
         /// <summary>Null when the baseline has no row for the bucket.</summary>
         public double? BaselineMedianBusinessDays { get; init; }
         public double? BaselineP85BusinessDays { get; init; }

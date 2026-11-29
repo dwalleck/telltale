@@ -505,9 +505,8 @@ public class NothingIsWithheldTests
     [Test]
     public async Task A_sprint_with_no_window_is_still_named_and_skipped_and_can_be_neither_reported_nor_a_baseline_sprint()
     {
-        // Owner decision D51, whatever the numbers. Sprint 41 is closed and Jira gives it no end. This is also
-        // why no baseline sprint can lack a row in sprint_team, which baseline_sprint would read as withheld
-        // whatever the numbers are: derive refuses the list before it builds anything.
+        // Owner decision D51. Sprint 41 is closed and Jira gives it no end. This is also why every row of
+        // baseline_sprint is a sprint that counts: derive refuses the list before it builds anything.
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddClosedSprintWithoutCompletion(41, "Fake Sprint 41", Local(2026, 1, 5, 9));
         pipeline.Jira.AddSprint42(start: Local(2026, 1, 19, 9), plannedEnd: Local(2026, 1, 30, 17), completed: Local(2026, 1, 30, 17));
@@ -548,12 +547,11 @@ public class NothingIsWithheldTests
     [Arguments("99", "a sprint the store does not hold")]
     [Arguments("43", "a sprint that has not started")]
     [Arguments("44", "a sprint that is still running")]
-    public async Task A_baseline_sprint_that_is_not_a_completed_sprint_of_the_store_is_refused_as_it_is_with_the_default_numbers(string listed, string what)
+    public async Task A_baseline_sprint_that_is_not_a_completed_sprint_of_the_store_is_refused(string listed, string what)
     {
-        // With the test above, every way a baseline sprint could lack a row in sprint_team (which
-        // baseline_sprint would read as withheld, whatever the numbers): derive refuses each list before it
-        // builds anything, so the views never hold such a sprint. The message is the default numbers'
-        // (BaselineTests).
+        // With the test above, every way a baseline sprint could be a sprint that does not count: derive
+        // refuses each list before it builds anything, so the views never hold such a sprint. The message is
+        // the one BaselineTests has.
         await using var pipeline = new PipelineHarness();
         AddTwoSprintsOfTwoWorkingWeeks(pipeline.Jira);
         pipeline.Jira.AddFutureSprint(43, "Fake Sprint 43", plannedStart: Local(2026, 2, 16, 9), plannedEnd: Local(2026, 2, 27, 17));

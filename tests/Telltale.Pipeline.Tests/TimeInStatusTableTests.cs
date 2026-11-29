@@ -648,9 +648,8 @@ public class TimeInStatusTableTests
         await Assert.That(exit).IsEqualTo(0);
         var files = await pipeline.ReadAllFilesAsync();
 
-        // The scan means something only if the sprint data went through: the report has the status's row.
-        // The sprint has a team, so its rows are shown (owner decision D45); one person's row keeps its count
-        // and withholds both its median and total.
+        // The scan means something only if the sprint data went through: the report has the status's row,
+        // which is one person's and shows its count, median and total.
         await Assert.That(files[Path.Combine("reports", "sprint-41.md")]).Contains("| Fake Development | 1 | 8.0 | 8.0 |");
         await Assert.That(pipeline.Jira.ForbiddenText).Contains(People.Two.AccountId).And.Contains("Synthetic goal of sprint 41 that must never be stored");
         var found = pipeline.Jira.ForbiddenText.Where(text => files.Values.Any(content => content.Contains(text, StringComparison.Ordinal))).ToList();

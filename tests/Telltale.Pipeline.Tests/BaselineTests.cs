@@ -108,7 +108,7 @@ public class BaselineTests
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
 
         await Assert.That(await pipeline.ReadReportAsync(42)).Contains(
-            ReportText.NoPersonIsNamed
+            ReportText.PeopleInTheReport
             + "- The baseline columns pool every issue of the baseline sprints, a list fixed in the configuration (sprints 41, 42), each a completed sprint. "
             + "A baseline figure reads \"none\" when no issue of the baseline sprints is in the row.\n"
             + "- An interval that is still open");

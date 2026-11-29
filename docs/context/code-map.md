@@ -45,7 +45,7 @@ A person is stored only as `IdentityHash.Of(...)`, hashed inside the collector. 
 **A metric view.**
 A file in `Sql/Views`. A view made by a `Sql/Derived` script is internal and `query` cannot read it.
 Add its name to `tests/Telltale.Pipeline.Tests/Harness/MetricViews.cs`. One test fails on a column whose name holds a word for a person.
-A view gives no person's hash and no issue key, and no column says a figure was withheld: none is (ADR-0009). `NothingIsWithheldTests` fails on a column named for a person or for a withheld figure.
+A view gives no person's hash and no issue ID, and no column says a figure was withheld: none is (ADR-0009). `NothingIsWithheldTests` fails on a column named for a person or for a withheld figure.
 Describe the view in the README under `query`.
 With no pull request host configured the report must stay byte for byte what it was: many tests pin whole sections.
 

@@ -145,6 +145,34 @@ public class RemovedMinimumGroupSizeTests
     }
 
     [Test]
+    [Arguments("\"minimumGroupSize\": { \"team\": 5, \"assigneesBehindAFigure\": 3 }, \"minimumGroupSize\": { \"team\": 0, \"assigneesBehindAFigure\": 0 }")]
+    [Arguments("\"minimumGroupSize\": { \"team\": 5, \"team\": 4, \"assigneesBehindAFigure\": 3 }")]
+    [Arguments("\"minimumGroupSize\": { \"" + Typed + "\": 1, \"" + Typed + "\": 2 }")]
+    public async Task A_rerun_of_discover_on_a_file_in_which_the_setting_or_a_key_under_it_is_written_twice_says_what_run_says_and_not_to_correct_the_key(string written)
+    {
+        // Told to correct the key written twice, the owner would do so and only then be told to delete the setting.
+        await using var pipeline = new PipelineHarness();
+        await DiscoverAsSetupAsync(pipeline, DiscoverTests.FirstDiscover);
+        var discovered = (await File.ReadAllTextAsync(pipeline.ConfigPath)).TrimEnd();
+        var edited = discovered[..^1].TrimEnd() + ",\n  " + written + "\n}\n";
+        await File.WriteAllTextAsync(pipeline.ConfigPath, edited);
+        var requestsBefore = pipeline.Jira.Handler.Requests.Count;
+        pipeline.Out.GetStringBuilder().Clear();
+
+        var exit = await pipeline.RunWithFilesAsTheyAreAsync(RerunThatChangesTheTimeZone);
+        var ran = await pipeline.RunWithFilesAsTheyAreAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(ran).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"discover did not write {pipeline.ConfigPath}, because run would refuse it: The configuration file {pipeline.ConfigPath} is not valid: {Removed}\n"
+            + $"The configuration file {pipeline.ConfigPath} is not valid: {Removed}\n");
+        await Assert.That(pipeline.Jira.Handler.Requests.Count).IsEqualTo(requestsBefore);
+        await Assert.That(pipeline.Out.ToString()).IsEmpty();
+        await Assert.That(await File.ReadAllTextAsync(pipeline.ConfigPath)).IsEqualTo(edited);
+    }
+
+    [Test]
     public async Task A_store_derived_by_the_build_that_had_the_rule_asks_for_derive_and_no_backfill_and_derive_drops_what_the_rule_left()
     {
         // The store as the build before this one left it: the record of the rebuild holds the two numbers, the

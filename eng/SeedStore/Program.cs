@@ -1,7 +1,6 @@
 // Developer tool: writes a synthetic configuration file and store into a working directory, so that a published
 // telltale executable can be tried (derive, report, query) without a Jira site. Everything it writes comes from
 // the tests' fake Jira: FAKE- keys, fake people, fake statuses. See the README's Development section.
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Telltale.Pipeline.Tests.Harness;

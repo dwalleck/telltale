@@ -1,4 +1,4 @@
--- Brief visits (GLOSSARY: Brief visit; owner decisions D58 to D62). Per sprint and status listed in
+-- Brief visits (GLOSSARY: Brief visit; owner decisions D58 to D61). Per sprint and status listed in
 -- briefVisitThresholds that had a time in status row before any brief visit was left out: the status's
 -- threshold in minutes, and how many of the issues in that row have at least one brief visit to the status
 -- that counts toward the sprint (brief_visit). Which issues were in that row is time_in_status_issue_recorded's
@@ -10,7 +10,7 @@
 -- The listed statuses and their thresholds are the ones the rebuild recorded (run.brief_visit_thresholds):
 -- this view never reads the configuration. With no status listed it has no rows.
 -- A done status has no row here, as it has none in time_in_status_per_sprint. A count of nothing is 0.
--- The number of issues left out of the row (GLOSSARY: Treatment; owner decisions D84, D95, D98):
+-- The number of issues left out of the row (GLOSSARY: Treatment; owner decisions D84, D98):
 -- left_out_issue_count is how many of the issues that were in the row before anything was left out are not
 -- in the status's row in time_in_status_per_sprint, because their only business time in the status was brief
 -- visits. Each of them is among the issues with a brief visit. It is measured only when the rebuild left brief

@@ -14,8 +14,8 @@ internal static class QueryCommand
             services,
             "query",
             "Run a SQL query over the metric views and print its rows as a markdown table. Jira is not called. "
-            + "The query reads the metric views and nothing else in the store. The metric views give no figure per person, no person's hash and no issue key. "
-            + "Opening the database file in another program reads every table, the hashes and the issue keys included.",
+            + "The query reads the metric views and nothing else in the store. The metric views give no figure per person, no person's hash and no issue ID. "
+            + "Opening the database file in another program reads every table, the hashes and the issue IDs included.",
             fetches: false,
             async (pipeline, parse, cancellationToken) =>
                 await pipeline.QueryAsync(await ReadSqlAsync(parse.GetValue(sql), parse.GetValue(file), cancellationToken), cancellationToken),

@@ -5,7 +5,7 @@ namespace Telltale.Pipeline.Tests;
 
 /// <summary>
 /// <c>query</c> runs the owner's SQL over the metric views and prints the rows (story 45; owner decision D48).
-/// It is the one path for ad hoc SQL that reads no person's hash and no issue key (ADR-0009): the query reads
+/// It is the one path for ad hoc SQL that reads no person's hash and no issue ID (ADR-0009): the query reads
 /// the views' rows and nothing else in the store. Sprint 41 has a team of four and sprint 42 a team of five.
 /// </summary>
 public class QueryCommandTests
@@ -215,8 +215,9 @@ public class QueryCommandTests
 
         await Assert.That(exit).IsEqualTo(0);
         var help = string.Join(' ', pipeline.Out.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        await Assert.That(help).Contains("The metric views give no figure per person, no person's hash and no issue key.");
-        await Assert.That(help).Contains("Opening the database file in another program reads every table, the hashes and the issue keys included.");
+        await Assert.That(help).Contains("The metric views give no figure per person, no person's hash and no issue ID.");
+        await Assert.That(help).Contains("Opening the database file in another program reads every table, the hashes and the issue IDs included.");
+        await Assert.That(help).DoesNotContain("issue key");
         await Assert.That(help).DoesNotContain("minimumGroupSize");
         await Assert.That(help).DoesNotContain("suppress");
     }

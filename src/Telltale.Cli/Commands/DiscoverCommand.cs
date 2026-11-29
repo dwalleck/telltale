@@ -529,6 +529,7 @@ internal static class DiscoverCommand
         }
         catch (JsonException) when (keys.KeyIsWrittenTwice)
         {
+            RequireNoMinimumGroupSize(text, path);
             RequireReadableBriefVisitTreatment(text, path);
             throw Unreadable(path, keys.SettingOfKeyWrittenTwice is { } setting ? $"a key is written twice under {setting}" : "a key is written twice");
         }
@@ -537,6 +538,32 @@ internal static class DiscoverCommand
             // The walk read the whole file and found nothing, so this is not expected. Whatever the reader
             // refused, its message is not passed on: it can quote the file.
             throw Unreadable(path, "it is not JSON the tool can read");
+        }
+    }
+
+    /// <summary>
+    /// For a file in which a key is written twice. <c>minimumGroupSize</c> is a setting the tool no longer has,
+    /// and <c>run</c> refuses a file that has it at the setting's first token, so also when the setting, or a
+    /// key under it, is the one written twice. Discover says what run would say: told to correct the key
+    /// written twice, the owner would do so and only then be told to delete the setting. A file without the
+    /// setting comes back from here.
+    /// </summary>
+    private static void RequireNoMinimumGroupSize(string text, string path)
+    {
+        IReadOnlyList<string> written;
+        try
+        {
+            written = AsWritten(text, "minimumGroupSize");
+        }
+        catch (JsonException)
+        {
+            // The walk that found the key written twice read the whole file, so this one does too.
+            return;
+        }
+
+        if (written.Count > 0)
+        {
+            throw RunWouldRefuse(path, ConfigFile.MinimumGroupSizeRemoved(path));
         }
     }
 

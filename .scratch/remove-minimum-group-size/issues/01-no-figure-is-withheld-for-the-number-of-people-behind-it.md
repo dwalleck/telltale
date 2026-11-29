@@ -86,3 +86,15 @@ Built on branch `remove-minimum-group-size`, commit `950740c`, on top of the sta
 The unticked half of that criterion: `-ValidateOnly` does not pass over what is left, and did not before this change. 16 records were already broken at `d71bb27`: ten of `jira-flow-report` point at `JiraClient.cs`, which PR 3 removed, so that feature's record set does not load at all; the others are `jira-flow-report` 08-m10, 11-m7, 11-m8 and 12-m19, `brief-status-visits` 01-m10 and `brief-visit-treatment` 05-m13. None is about the minimum group size, so they are left as they were and need a ticket of their own.
 
 **Not done here, on purpose.** No result grouped by person, no person label and no change to what is stored of a person.
+
+### 2026-11-28 — After the review of PR 8
+
+A review of the pull request found one fault and seven smaller points, all confirmed against the code and fixed on the branch.
+
+- **A false claim, corrected.** `query --help`, the README and a comment in `SqliteStore.cs` said the store holds issue keys. It does not (D52, migration `0007`): it holds issue IDs. All three say "issue IDs" now, the README says again that issue keys are not stored, and the test pins the corrected words.
+- **`discover` and the setting written twice.** With `minimumGroupSize`, or a key under it, written twice, `discover` said to correct the key, and only then to delete the setting. It now says what `run` says. Three cases in `RemovedMinimumGroupSizeTests`, each seen to fail first.
+- **A figure a view does not give stops the report.** The row properties are nullable again, and every count and duration passes through one guard: a row without a figure is refused with a message that names the view, and no file is written. Before, such a row would have printed as `0` or `0.0`. `ReportRefusesAMissingFigureTests`, ten cases, each seen to fail first. A baseline cell still reads `none` for a row the baseline lacks.
+- **The method note's line, reworded.** It was `No person is named in this report`, which a sprint or status name can contradict: those are Jira's text and are printed as typed. It now reads `- Person fields are hashed before they are stored, and no figure in this report is grouped by person. Sprint and status names are Jira's text, printed as typed.` The criterion above that asks the note to say "that no person is named" is met in these words and not in its own. The README, the glossary's opening line and a consequence added to ADR-0009 say the same.
+- **Smaller.** A leftover sentence in the README's "Minimum group size" section; `docs/decisions.md` pointing at the deleted glossary entry; a dated note at the head of `docs/context/status-duration-quality-handoff.md`, which told its reader to keep the five and three gates; comments that still gave the rule as their reason; D70 and D98, cited by code that stands, moved from "retired whole" to "retired in part"; two unused `using` lines.
+
+`CLAUDE.md` still opens its first non-negotiable with "No names" and says no output "holds a name". That wording is the owner's and was left for the owner: it has the same gap for a name typed into a sprint or status name.

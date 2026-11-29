@@ -29,7 +29,7 @@ namespace Telltale.Storage.Sqlite;
 /// The order the scripts of a folder run in means nothing, and no script's name is chosen for it: see
 /// <see cref="ReplaceDerivedAsync"/>.</item>
 /// <item><c>Sql/Views</c>: metric views, the only thing Reporting and ad hoc SQL read. Rebuilt the same way, after the
-/// derived tables. A metric view gives no person hash and no issue key, which the tables under it hold (ADR-0009).</item>
+/// derived tables. A metric view gives no person hash and no issue ID, which the tables under it hold (ADR-0009).</item>
 /// <item>Tables and views the scripts create are recorded in <c>derived_object</c>, with their kind: <c>table</c>,
 /// <c>internal view</c> or <c>view</c> (a metric view). Anything else in the database
 /// (a view the owner saved by hand) is left alone.</item>
@@ -836,7 +836,7 @@ public sealed class SqliteStore : ITelltaleStore
     /// Prepares a connection for a query over the metric views. The query will run against copies of the
     /// metric views' rows in the connection's temporary schema, and from here on the connection may read
     /// nothing else. So a query sees only what the metric views give, which is no person hash and no issue
-    /// key (ADR-0009), whatever SQL it is given. An unqualified view name finds the copy first.
+    /// ID (ADR-0009), whatever SQL it is given. An unqualified view name finds the copy first.
     /// Returns the names of the metric views.
     /// </summary>
     private static async Task<HashSet<string>> LimitToMetricViewsAsync(SqliteConnection connection, string sql, CancellationToken cancellationToken)

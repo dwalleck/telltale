@@ -269,8 +269,8 @@ public sealed class PipelineSteps
 
     /// <summary>
     /// Derive and report need no secret. But when the salt is at hand and is not the one the stored people
-    /// were hashed with, the store is about to be filled under two salts, and the figures' distinct-assignee
-    /// counts are not to be relied on until a backfill settles it: the command stops, as a sync would.
+    /// were hashed with, the store is about to be filled under two salts, under which one person is two
+    /// people in it, until a backfill settles it: the command stops, as a sync would.
     /// </summary>
     private async Task RequireStoredSaltAsync(CancellationToken cancellationToken)
     {
@@ -455,8 +455,7 @@ public sealed class PipelineSteps
 
     /// <summary>
     /// What the raw data can say against the baseline sprint list: every baseline sprint is a completed sprint
-    /// with a sprint window, and none started before the start date the store was last filled from. The smallest
-    /// team (five by default) is the views' rule, and a sprint that fails it is not refused (owner decision D50).
+    /// with a sprint window, and none started before the start date the store was last filled from.
     /// </summary>
     private void RequireBaselineSprints(RawData raw, DateTimeOffset? completeFrom)
     {

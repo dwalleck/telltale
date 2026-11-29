@@ -2,7 +2,7 @@
 
 Telltale is a .NET command-line tool that collects a team's delivery data into one local SQLite store and reports team-level flow metrics per sprint.
 
-It names no person: person fields are hashed before they are stored, and its reports are of the team's work. No figure is withheld for the number of people behind it.
+Person fields are hashed before they are stored, and its reports are of the team's work, with no figure grouped by person. No figure is withheld for the number of people behind it.
 
 ## Status
 
@@ -28,12 +28,12 @@ Time is counted in business days in the team's time zone, skipping weekends and 
 
 ## Privacy rules
 
-The rule is that no person is named ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md), which supersedes part of [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md)):
+What the tool does with people ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md), which supersedes part of [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md)):
 
-- **No names.** Jira account IDs, and the account IDs of pull request authors, are hashed with a secret salt before storage. Names, emails, logins and free text are not stored, and nothing is stored of who reviewed a pull request. No setting changes this.
+- **Person fields are hashed.** Jira account IDs, and the account IDs of pull request authors, are hashed with a secret salt before storage. Names, emails, logins and issue keys are not stored, and nothing is stored of who reviewed a pull request. No setting changes this. Sprint and status names are Jira's own text: they are stored and printed as typed, so a name someone typed into one is in the store and in the report.
 - **No figure is withheld for the number of people behind it.** A sprint of one person, a point bucket one person worked on and a count of nothing are all shown. Such a figure is in effect about that person, to anyone who knows who did the work. The tool had a minimum group size that withheld such figures; it was removed on 2026-11-28.
 - **Nothing is grouped by person.** No report and no metric view gives a figure per person. ADR-0009 allows one later, as a pseudonymous result outside the sprint report; none is built.
-- **`report` and `query` read only the metric views.** The views give no person's hash and no issue key. Opening the database file in another program reads every table, the hashes and the issue keys included.
+- **`report` and `query` read only the metric views.** The views give no person's hash and no issue ID. Opening the database file in another program reads every table, the hashes and the issue IDs included.
 
 ## Requirements
 
@@ -180,7 +180,7 @@ Runs `sync`, `derive` and `report` in one step. When Jira cannot be read the run
 
 ### `query "<sql>"`
 
-Runs one `SELECT` over the metric views and prints the rows as a markdown table. Use `--file <path>` to read the SQL from a file. It reads only the metric views, which give no figure per person, no person's hash and no issue key. No figure is withheld for the number of people behind it, so no view has a `suppressed` column.
+Runs one `SELECT` over the metric views and prints the rows as a markdown table. Use `--file <path>` to read the SQL from a file. It reads only the metric views, which give no figure per person, no person's hash and no issue ID. No figure is withheld for the number of people behind it, so no view has a `suppressed` column.
 
 ```
 telltale query "SELECT * FROM delivered_per_sprint"
@@ -312,12 +312,10 @@ Delete the setting's line from the file. `discover` no longer writes it into a n
 After upgrading from a version that had the rule, run `telltale derive` once (see [Upgrading](#upgrading)); no `backfill` is needed. With both numbers at zero the figures of a report are what they were. What is gone from a report:
 
 - the line under the heading that gave the numbers in force, or said that small-group suppression is off;
-- the method note's paragraphs on the rule and on who counts as an assignee, in whose place one line says that no person is named;
+- the method note's paragraphs on the rule and on who counts as an assignee, in whose place one line says that person fields are hashed and that no figure is grouped by person;
 - the word `suppressed`, in every table and every footer line. A count of nothing reads `0`.
 
 Every metric view lost its `suppressed` columns, and the views `minimum_group_size` and `sprint_team` are gone, so a saved query that names one of them has to change.
-
-The setting changes only this rule. Person fields are still hashed before they are stored, and no report or view is grouped by person.
 
 ### Pull requests
 

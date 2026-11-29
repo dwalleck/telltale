@@ -136,7 +136,7 @@ public class BriefVisitsExplainedTests
 
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).EndsWith(LastParagraphBefore + Footer.ReplaceLineEndings("\n"));
-        await Assert.That(report).Contains(ReportText.NoPersonIsNamed);
+        await Assert.That(report).Contains(ReportText.PeopleInTheReport);
         await Assert.That(report).DoesNotContain("brief visit");
         await Assert.That(report).DoesNotContain("briefVisitThresholds");
     }
