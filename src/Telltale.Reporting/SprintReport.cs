@@ -113,9 +113,9 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, pair_count, median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId ORDER BY population_position;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
-                cancellationToken));
+                cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
 
         var quality = await ReadDataQualityAsync(store, cancellationToken);
@@ -589,83 +589,183 @@ public static class SprintReport
             .Append("- Like the figures above, none of these numbers is of a person.\n");
     }
 
-    /// <summary>How the first-commit table names each population of <c>first_commit_evidence_per_sprint</c>. One without an entry is printed under its own name.</summary>
-    private static readonly IReadOnlyDictionary<string, string> FirstCommitPopulationLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+    /// <summary>
+    /// How the first-commit tables name a population of <c>first_commit_evidence_per_sprint</c>. One without
+    /// a name here is printed under its own. The first row is of all issues only while no issue type is left
+    /// out: with a type left out it says so, since Jira's own figures in the same report count that type.
+    /// </summary>
+    private static string FirstCommitPopulationLabel(string population, int issueTypesLeftOut) => population switch
     {
-        [FirstCommitPopulations.Delivered] = "All issues",
-        [FirstCommitPopulations.BriefStart] = "Cycle starts with a brief visit",
+        FirstCommitPopulations.Delivered => issueTypesLeftOut == 0 ? "All issues" : "All issues but the types left out",
+        FirstCommitPopulations.BriefStart => "Cycle starts with a brief visit",
+        _ => population,
     };
 
     /// <summary>
-    /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): one row for each
-    /// population the view gives for the sprint, with the number of delivered issues and how many of them
-    /// have an attributed pull request, one opened by the delivery, a first commit time, and a first commit
-    /// time before the issue was created; then the offset to the first entry into a work status, for the
-    /// issues whose cycle starts with a brief visit and for no others; then what the numbers rest on and
-    /// mean. It is written only when the derived data was built with the firstCommitEvidence setting; a
-    /// report without it is what it was before. The section holds numbers of issues and one median: no issue
-    /// key, pull request number, commit or time of any one issue.
+    /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): a table with one
+    /// row for each population the view gives for the sprint, with the number of delivered issues and how
+    /// many of them have an attributed pull request, one opened by the delivery, a first commit time, and a
+    /// first commit time before the issue was created; a second table with the same rows for the issues
+    /// delivered between sprints, which are of the whole store and so are not put among the sprint's own;
+    /// then the offset to the first entry into a work status, for the issues whose cycle starts with a brief
+    /// visit and for no others; then what the numbers rest on and mean. It is written only when the derived
+    /// data was built with the firstCommitEvidence setting; a report without it is what it was before. The
+    /// section holds numbers of issues and medians: no issue key, pull request number, commit or time of any
+    /// one issue.
     /// </summary>
-    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
+    /// <param name="issueTypesLeftOut">
+    /// How many issue types the setting leaves out. When it is not 0, neither table is of every delivered
+    /// issue, while the delivered count and the footer's count of issues delivered between sprints are: the
+    /// first row's name, a line under the tables and the line on the second table say so. With 0 none of
+    /// them speaks of types.
+    /// </param>
+    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows, int issueTypesLeftOut)
     {
         const string View = "first_commit_evidence_per_sprint";
-        report.Append("\n## First commit evidence\n\n");
-        AppendTableHead(report, "Delivered in this sprint", "Issues", "With an attributed pull request", "With one opened by the delivery", "With a first commit time", "First commit before the issue was created");
-        foreach (var row in rows)
+        var sprintRows = rows.Where(row => row.InNoSprint == 0).ToList();
+        var betweenSprints = rows.Where(row => row.InNoSprint != 0).ToList();
+        report.Append("\n## First commit evidence\n");
+        foreach (var (delivered, table) in new[] { ("Delivered in this sprint", sprintRows), ("Delivered between sprints, in the whole store", betweenSprints) })
         {
-            AppendTableRow(
-                report,
-                FirstCommitPopulationLabels.GetValueOrDefault(row.Population, row.Population),
-                Count(row.IssueCount, View),
-                Number(row.AttributedIssueCount),
-                Number(row.OpenedByDeliveryIssueCount),
-                Number(row.FirstCommitIssueCount),
-                Number(row.CommitPredatesCreationIssueCount));
+            report.Append('\n');
+            AppendTableHead(report, delivered, "Issues", "With an attributed pull request", "With one opened by the delivery", "With a first commit time", "First commit before the issue was created");
+            foreach (var row in table)
+            {
+                AppendTableRow(
+                    report,
+                    FirstCommitPopulationLabel(row.Population, issueTypesLeftOut),
+                    Count(row.IssueCount, View),
+                    Number(row.AttributedIssueCount),
+                    Number(row.OpenedByDeliveryIssueCount),
+                    Number(row.FirstCommitIssueCount),
+                    Number(row.CommitPredatesCreationIssueCount));
+            }
         }
 
         report.Append('\n');
-        AppendFirstCommitOffset(report, rows);
-        AppendFirstCommitSourcesNotRead(report, rows);
+        if (issueTypesLeftOut > 0)
+        {
+            report.Append("- Issues of the ").Append(issueTypesLeftOut.ToString(CultureInfo.InvariantCulture)).Append(issueTypesLeftOut == 1 ? " issue type" : " issue types")
+                .Append(" listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. ")
+                .Append("Jira's own figures count them: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+        }
+
+        report.Append("- The second table is of the issues delivered between sprint windows, in the whole store").Append(issueTypesLeftOut > 0 ? ", but for the types left out" : "")
+            .Append(": they are in no sprint's rows, and the table is the same in every sprint's report.\n");
+        AppendFirstCommitOffset(report, sprintRows, betweenSprints);
+        AppendFirstCommitSourcesNotRead(report, sprintRows);
+        AppendFirstCommitBetweenSprintsNotRead(report, sprintRows, betweenSprints);
         AppendFirstCommitEvidenceExplained(report);
     }
 
     /// <summary>
-    /// The line on the offset between the first commit time and the first entry into a work status, for the
-    /// issues whose cycle starts with a brief visit: how many have both, and the median of their offsets in
-    /// elapsed hours to one decimal, negative when the commit is the earlier. Nothing is written when the
-    /// view gives no row for those issues, which is when no status listed for brief visits has the work role.
+    /// The lines on the offset between the first commit time and the first entry into a work status, for the
+    /// issues whose cycle starts with a brief visit: one for those delivered in the sprint and one for those
+    /// delivered between sprints. Each says how many have an offset, the median of the offsets in elapsed
+    /// hours to one decimal, negative when the commit is the earlier, and on which side of the entry the
+    /// commits lie. The first line says what an offset is. The sentence on how many have one claims no more
+    /// than that, and the last sentence gives a necessary condition only: neither says that every issue with
+    /// both times has an offset, so both stay true whether or not derive gives one to an issue whose first
+    /// commit time is after its delivery. Nothing is written for rows the view does not give, which is when
+    /// no status listed for brief visits has the work role.
     /// </summary>
-    private static void AppendFirstCommitOffset(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
+    private static void AppendFirstCommitOffset(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
     {
-        if (rows.FirstOrDefault(row => row.Population == FirstCommitPopulations.BriefStart) is not { } briefStart)
+        if (sprintRows.FirstOrDefault(row => row.Population == FirstCommitPopulations.BriefStart) is { } ofTheSprint)
         {
-            return;
+            report.Append("- Offset for the issues whose cycle starts with a brief visit: ").Append(FirstCommitOffsets(ofTheSprint))
+                .Append(" The offset is the first commit time minus the first entry into a work status, in elapsed hours: a negative offset means the commit is the earlier of the two. ")
+                .Append("An issue has an offset only when both times are there to compare: a missing one is never filled in from the other.\n");
         }
 
-        report.Append("- Offset for the issues whose cycle starts with a brief visit: ").Append(briefStart switch
+        if (betweenSprints.FirstOrDefault(row => row.Population == FirstCommitPopulations.BriefStart) is { } inNoSprint)
         {
-            { PairCount: null } => "it is not known how many have both a first commit time and a first entry into a work status, so no offset is given.",
-            { PairCount: 0 } or { MedianOffsetHours: null } => "none has both a first commit time and a first entry into a work status, so there is no offset.",
-            { PairCount: 1 } => $"1 has both a first commit time and a first entry into a work status, and the median offset is {Hours(briefStart.MedianOffsetHours.Value)} hours.",
-            _ => $"{briefStart.PairCount.Value.ToString(CultureInfo.InvariantCulture)} have both a first commit time and a first entry into a work status, and the median offset is {Hours(briefStart.MedianOffsetHours.Value)} hours.",
-        }).Append(" The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.\n");
+            report.Append("- Offset for the issues delivered between sprints whose cycle starts with a brief visit: ").Append(FirstCommitOffsets(inNoSprint)).Append('\n');
+        }
     }
+
+    /// <summary>
+    /// What a row of the brief-start issues gives of the offsets: how many have one, their median, and how
+    /// many first commit times lie before, at and after the first entry. The three counts are the view's,
+    /// taken from the times and not from the rounded median (owner decision D129).
+    /// </summary>
+    private static string FirstCommitOffsets(FirstCommitEvidenceRow briefStart) => briefStart switch
+    {
+        { PairCount: null } => "it is not known how many have one, so no median is given.",
+        { PairCount: 0 } or { MedianOffsetHours: null } => "none has one, so there is no median.",
+        _ => $"{(briefStart.PairCount == 1 ? "1 has one" : $"{briefStart.PairCount.Value.ToString(CultureInfo.InvariantCulture)} have one")}, and the median offset is {Hours(briefStart.MedianOffsetHours.Value)} hours. "
+            + $"First commit time before the first entry into a work status: {Number(briefStart.CommitBeforeEntryCount)}; at the same moment: {Number(briefStart.CommitAtEntryCount)}; after it: {Number(briefStart.CommitAfterEntryCount)}.",
+    };
 
     /// <summary>
     /// One line when a row of the sprint does not rest on sources that were all read whole (the view's
     /// <c>coverage</c> is "partial"): a count may then be short, a number the store cannot give reads "not
     /// known" and never 0, and the first pull request of an issue is the first one collected (owner
-    /// decisions D124 and D125). Nothing is written when every row is complete.
+    /// decisions D124 and D125). Nothing is written when every row is complete, or when no partial row has an
+    /// issue in it: every count of such a row is 0 and rests on no source (owner decision D131), so no number
+    /// can be short.
     /// </summary>
     private static void AppendFirstCommitSourcesNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
     {
-        if (rows.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
+        if (rows.Any(ReadInPartWithIssues))
         {
             report.Append("- The pull requests of the configured repositories were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. ")
                 .Append("So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. ")
                 .Append("An issue's first pull request is the first one that was collected, which need not be the first it had.\n");
         }
     }
+
+    /// <summary>
+    /// One line when the second table, of the issues delivered between sprints, has a row with issues that
+    /// does not rest on sources that were all read whole (the view's <c>coverage</c> is "partial"). It has
+    /// three wordings, by what the sprint's own rows are:
+    /// <list type="bullet">
+    /// <item>The sprint has such a row too: the line before this one has said why, and this one says that the
+    /// same holds for the second table. It adds that a start date bounds the second table too wherever a
+    /// host has one, since the sprint's rows can be partial for another reason alone (a failed read of a host
+    /// whose start date lies before the sprint began).</item>
+    /// <item>The sprint's rows are complete: every source was read whole, and the view gives one reason only
+    /// for a row with no sprint to be partial then, which the line names. A host's pull requests are
+    /// collected from a start date, and no sprint began after it to say that the issue's pull requests are
+    /// all in the store (owner decision D124).</item>
+    /// <item>The sprint's rows are partial and have no issue: no line was written for them (owner decision
+    /// D131), and the report cannot tell which of the reasons holds, so the line stands alone and names
+    /// both kinds.</item>
+    /// </list>
+    /// Nothing is written when the second table's rows are complete or have no issue.
+    /// </summary>
+    private static void AppendFirstCommitBetweenSprintsNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
+    {
+        const string WhatThatMeans =
+            "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+
+        if (!betweenSprints.Any(ReadInPartWithIssues))
+        {
+            return;
+        }
+
+        if (sprintRows.Any(ReadInPartWithIssues))
+        {
+            report.Append("- The second table rests on the same reads as this sprint's rows, and on a host's start date (collectFrom) wherever one is set, whenever the issue was delivered: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n");
+        }
+        else if (sprintRows.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
+        {
+            report.Append("- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom). ")
+                .Append(WhatThatMeans);
+        }
+        else
+        {
+            report.Append("- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. ")
+                .Append(WhatThatMeans);
+        }
+    }
+
+    /// <summary>
+    /// Whether a row has a count that may be short: it does not rest on sources that were all read whole, and
+    /// it has an issue in it. A row with no issue has 0 in every count whatever was read (owner decision D131).
+    /// </summary>
+    private static bool ReadInPartWithIssues(FirstCommitEvidenceRow row) => row.Coverage == PullRequestCoverageStates.Partial && row.IssueCount > 0;
 
     /// <summary>The first-commit section's own notes: which pull requests are an issue's, which one gives the first commit time, what is done with a time before the issue's creation, and that no Jira figure changes.</summary>
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
@@ -1046,6 +1146,8 @@ public static class SprintReport
 
     private sealed class FirstCommitEvidenceRow
     {
+        /// <summary>1 for the view's row of the issues delivered between sprints, in the whole store; 0 for the reported sprint's row.</summary>
+        public long InNoSprint { get; init; }
         public string Population { get; init; } = "";
         public string Coverage { get; init; } = "";
         public long? IssueCount { get; init; }
@@ -1055,6 +1157,10 @@ public static class SprintReport
         public long? CommitPredatesCreationIssueCount { get; init; }
         public long? PairCount { get; init; }
         public double? MedianOffsetHours { get; init; }
+        /// <summary>The pairs by the side of the first entry the first commit time lies on. Null as <see cref="PairCount"/> is, and where the row does not rest on a full read and the store holds no such pair.</summary>
+        public long? CommitBeforeEntryCount { get; init; }
+        public long? CommitAtEntryCount { get; init; }
+        public long? CommitAfterEntryCount { get; init; }
     }
 
     private sealed class DataQualityRow

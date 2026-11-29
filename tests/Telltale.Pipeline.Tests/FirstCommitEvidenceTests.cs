@@ -40,7 +40,14 @@ public class FirstCommitEvidenceTests
         | All issues | 1 | 1 | 1 | 1 | 1 |
         | Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |
 
-        - Offset for the issues whose cycle starts with a brief visit: 1 has both a first commit time and a first entry into a work status, and the median offset is -72.0 hours. The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.
+        | Delivered between sprints, in the whole store | Issues | With an attributed pull request | With one opened by the delivery | With a first commit time | First commit before the issue was created |
+        | --- | ---: | ---: | ---: | ---: | ---: |
+        | All issues | 0 | 0 | 0 | 0 | 0 |
+        | Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |
+
+        - The second table is of the issues delivered between sprint windows, in the whole store: they are in no sprint's rows, and the table is the same in every sprint's report.
+        - Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. The offset is the first commit time minus the first entry into a work status, in elapsed hours: a negative offset means the commit is the earlier of the two. An issue has an offset only when both times are there to compare: a missing one is never filled in from the other.
+        - Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.
         - An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.
         - A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.
         - This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.
@@ -248,7 +255,7 @@ public class FirstCommitEvidenceTests
             ("delivered", 1, 1, 1, 1, 1, null, null, "complete"),
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 |\n\n- An issue's pull requests are");
+        await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 |\n\n" + BetweenSprintsTableHead + "| All issues | 0 | 0 | 0 | 0 | 0 |\n\n" + BetweenSprintsExplained + "- An issue's pull requests are");
         await Assert.That(section).DoesNotContain("brief visit:").And.DoesNotContain("Cycle starts with a brief visit |");
     }
 
@@ -272,6 +279,6 @@ public class FirstCommitEvidenceTests
 
         // The view keeps the offset as it is, negative; the report rounds it to one decimal and prints zero as zero.
         await Assert.That((await pipeline.QueryAsync<double>("SELECT median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'")).Single()).IsEqualTo(-2d / 60).Within(1e-9);
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is 0.0 hours.");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("1 has one, and the median offset is 0.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0.");
     }
 }
