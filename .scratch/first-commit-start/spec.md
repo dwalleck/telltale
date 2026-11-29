@@ -87,6 +87,11 @@ Three more, on 2026-11-29, after ticket 06 was built:
 - **D142.** An issue's pull request links and its commit links from Jira are read and stored independently. An answer for commits that cannot be read costs the issue its commit candidates only: its pull request links are stored, and attribution by them goes on.
 - **D143.** With commit histories read for every collected pull request (D122), Azure DevOps is asked for the commits of every open pull request at every sync, with or without a key. This widens D135 and is accepted: the threads of every open pull request are already asked for at every sync.
 
+Two more, on 2026-11-29, after the review of ticket 06:
+
+- **D144.** A commit Jira lists that is found in a stored pull request history is reported as found, in one pull request or in several, also when other histories were truncated or not read. Every sentence says what is known: found in the histories the store holds. Where the search was not complete, a line says that more pull requests may hold the commit, and no sentence says "exactly one" or "only".
+- **D145.** D140's bound, and the stop after three failures in a row, are counted for each kind of Jira link on its own (D142). When three or more issues are asked for one kind and none is answered, that kind's read is a failed read and the command ends with an error at every such sync, while the other kind is read to the last issue and stored. If Jira Cloud's answer for commits has another shape than the article's (D141), that is every `sync` and `run` until the tool is corrected; `run` still derives and reports.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.
