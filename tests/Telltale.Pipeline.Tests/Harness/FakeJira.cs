@@ -58,6 +58,9 @@ public sealed record FakeIssueType(string Id, string Name, bool Subtask, int? Hi
     public static readonly FakeIssueType Story = new(FakeJira.IssueTypeStoryId, "Fake Story", Subtask: false, HierarchyLevel: 0);
     public static readonly FakeIssueType SubTask = new("800002", "Fake Sub-task", Subtask: true, HierarchyLevel: -1);
     public static readonly FakeIssueType Epic = new("800003", "Fake Epic", Subtask: false, HierarchyLevel: 1);
+
+    /// <summary>A standard type like <see cref="Story"/>, which a team files work without code under. Nothing tells it from a story but its ID.</summary>
+    public static readonly FakeIssueType Spike = new("800004", "Fake Spike", Subtask: false, HierarchyLevel: 0);
 }
 
 /// <summary>
