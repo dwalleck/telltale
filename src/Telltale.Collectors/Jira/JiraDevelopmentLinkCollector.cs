@@ -92,7 +92,7 @@ public sealed class JiraDevelopmentLinkCollector
     /// <summary>
     /// One of the two kinds of thing read of an issue, pull requests or commits, through one read: which
     /// issues it is still to be asked for, how many it was read of, and whether it stopped. Each kind is
-    /// counted and judged by itself (owner decision D142), by the rules one read of the links had before.
+    /// counted and judged by itself (owner decisions D142 and D145), by the rules one read of the links had before.
     /// </summary>
     private sealed class Kind(string name, Func<RawIssue, bool> isCurrent, Func<RawIssue, bool> failedBefore)
     {
@@ -124,7 +124,8 @@ public sealed class JiraDevelopmentLinkCollector
         /// <summary>
         /// Records that the kind could not be read of the issue. A failure of an issue the store already
         /// holds as failed says nothing new and is not counted; the third counted one in a row is the
-        /// endpoint failing for this kind, and stops the kind. Returns whether it did.
+        /// endpoint failing for this kind, and stops the kind and no other (owner decision D145). Returns
+        /// whether it did.
         /// </summary>
         public bool Failed(RawIssue issue, string said)
         {
@@ -159,7 +160,7 @@ public sealed class JiraDevelopmentLinkCollector
     /// new. The other kind goes on to the last issue. When both have stopped, the read stops.</item>
     /// <item>A kind that three or more issues were asked about and that Jira gave of none has failed,
     /// though the read came to its end: an endpoint that refuses everything of one kind is not a read of it
-    /// that succeeded, however often it is asked (owner decisions D121 and D140, applied to each kind). One
+    /// that succeeded, however often it is asked (owner decisions D121, D140 and D145: counted for each kind). One
     /// or two issues are those issues' failure, not the source's.</item>
     /// </list>
     /// A client that gave up (<see cref="HostGaveUpException"/>) is never about one issue or one kind and
@@ -394,7 +395,7 @@ public sealed class JiraDevelopmentLinkCollector
     /// row, and an endpoint that refuses everything of the kind would read as read. The bound is the
     /// owner's (decision D140): three or more asked about and none answered is a failed read; with one or
     /// two asked about and none answered the read counts as finished, those issues are stored as failed,
-    /// and the rows are read in part. It is applied to each kind for itself (owner decision D142), so a
+    /// and the rows are read in part. It is applied to each kind for itself (owner decision D145), so a
     /// read in which every pull request answer was given and every commit answer refused is a read of the
     /// pull request links and a failed read of the commits.
     /// </summary>
