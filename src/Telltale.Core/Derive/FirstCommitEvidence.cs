@@ -84,9 +84,24 @@ public static class FirstCommitEvidence
             var tiedEarliest = firstOpened.Select(pullRequest => EarliestCommit(pullRequest, commits)).Distinct().ToList();
             var tiedAgree = firstOpened.Count > 1 && tiedEarliest is [not null];
 
+            // Jira lists for the issue a pull request that the store does not hold (ticket 03's review,
+            // finding 1). When it was opened is not known, so it may be the one opened first, and its history
+            // is not known either: no collected pull request is the issue's first one then, and none can
+            // supply the first commit time (GLOSSARY: First attributed PR commit). The collected ones can
+            // still show work observed by a date, by the rule below.
+            var firstNotHeld = attributed.LinkedToAPullRequestNotHeld(issue.IssueId);
+            if (firstNotHeld)
+            {
+                (first, tiedAgree) = (null, false);
+            }
+
             DateTimeOffset? firstCommit = null;
             string? reason;
-            if (its.Count == 0)
+            if (firstNotHeld)
+            {
+                reason = FirstCommitReasons.MissingHistory;
+            }
+            else if (its.Count == 0)
             {
                 reason = attributed.ReasonWithout(issue.IssueId);
             }

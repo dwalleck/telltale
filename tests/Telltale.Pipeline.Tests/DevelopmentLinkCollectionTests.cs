@@ -298,8 +298,9 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<string>("SELECT i.issue_key || ' -> ' || l.repository || ' ' || l.pr_number FROM jira_pull_request_link l JOIN issue i ON i.issue_id = l.issue_id")).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1 -> fake-org/fake-second 9" });
 
-        // The pull request is of a repository that is read now and is not in the store: the issue has no match, where it had a link outside what is read.
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT reason FROM first_commit_issue ORDER BY issue_id")).ToArray()).IsEquivalentTo(new[] { "no match in readable scope", "no match in readable scope" });
+        // The pull request is of a repository that is read now and is not in the store: the issue has a pull
+        // request whose history is missing, where it had a link outside what is read.
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT reason FROM first_commit_issue ORDER BY issue_id")).ToArray()).IsEquivalentTo(new[] { "missing history", "no match in readable scope" });
 
         // Taken out again, the stored link is to a repository that is not read: a derive alone says so, and the next sync stores it so.
         pipeline.Config["github"]!["repositories"] = new System.Text.Json.Nodes.JsonArray(FakeGitHub.Repository);
@@ -466,5 +467,31 @@ public class DevelopmentLinkCollectionTests
             + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n"
             + "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls?state=all&sort=updated&direction=desc&per_page=100.\n");
         await Assert.That((await pipeline.QueryAsync<(string, string)>("SELECT (SELECT state FROM jira_link_source), (SELECT state FROM pull_request_host)")).ToArray()).IsEquivalentTo(new[] { ("failed", "failed") });
+    }
+
+    [Test]
+    public async Task A_linked_pull_request_that_is_not_collected_keeps_a_later_one_from_giving_the_issues_first_commit_time()
+    {
+        // GitHub's pull requests are collected from Saturday 3 January; sprint 41 begins on Monday the 5th,
+        // so its rows rest on a full read. Jira lists two pull requests for the issue. The first attempt was
+        // opened and closed in December and is not collected; the second was opened on Tuesday the 6th.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithALinkedPullRequest(pipeline, 1);
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-03";
+        github.AddPullRequest(7399, Accounts.AuthorOne, Local(2025, 12, 29, 12)).Commit(Sha(99), authored: Local(2025, 12, 29, 10)).Closed(Local(2025, 12, 30, 12));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7399));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The store holds both links and one pull request. Which attempt was the first is not known, so the
+        // issue has no first commit time and no offset: the later attempt shows work observed by its date.
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7399", "FAKE-1 -> 7401" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM pull_request")).ToArray()).IsEquivalentTo(new[] { 7401L });
+        await Assert.That((await pipeline.QueryAsync<(long, string?, string, string?, double?, long)>(
+            "SELECT attributed_pr_count, first_commit, reason, work_observed_by, offset_days, (SELECT COUNT(*) FROM first_commit_pr WHERE selected = 1) FROM first_commit_issue")).ToArray())
+            .IsEquivalentTo(new (long, string?, string, string?, double?, long)[] { (1, null, "missing history", "2026-01-06T16:00:00.000Z", null, 0) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, string)>(
+            "SELECT issue_count, attributed_issue_count, first_commit_issue_count, work_observed_issue_count, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray())
+            .IsEquivalentTo(new (long, long?, long?, long?, string)[] { (1, 1, 0, 1, "complete") });
     }
 }

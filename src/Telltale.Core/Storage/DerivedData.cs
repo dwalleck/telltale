@@ -441,7 +441,11 @@ public static class FirstCommitReasons
     /// </summary>
     public const string AmbiguousFirstPullRequest = "first PR ambiguous";
 
-    /// <summary>The commit history of the first pull request was not read, could not be read, or cannot be shown to be whole.</summary>
+    /// <summary>
+    /// The commit history of the first pull request was not read, could not be read, or cannot be shown to be
+    /// whole. Also when Jira lists for the issue a pull request that the store does not hold: it may be the
+    /// first, and nothing of it is known.
+    /// </summary>
     public const string MissingHistory = "missing history";
 
     /// <summary>The commit history of the first pull request was read and gives no earliest author time: it lists no commit, or one without an author time.</summary>

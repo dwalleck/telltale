@@ -16,14 +16,17 @@ public sealed class IssueAttribution
     private readonly ILookup<string, RawPullRequest> _attributed;
     private readonly IReadOnlySet<string> _namedInAConflict;
     private readonly IReadOnlySet<string> _linkedOutsideScope;
+    private readonly IReadOnlySet<string> _linkedToOneNotHeld;
     private readonly ILookup<(string Host, string Repository, long Number), string> _routes;
 
     private IssueAttribution(
         ILookup<string, RawPullRequest> attributed,
         IReadOnlySet<string> namedInAConflict,
         IReadOnlySet<string> linkedOutsideScope,
+        IReadOnlySet<string> linkedToOneNotHeld,
         ILookup<(string Host, string Repository, long Number), string> routes)
     {
+        _linkedToOneNotHeld = linkedToOneNotHeld;
         _attributed = attributed;
         _namedInAConflict = namedInAConflict;
         _linkedOutsideScope = linkedOutsideScope;
@@ -39,6 +42,15 @@ public sealed class IssueAttribution
         var routes = _routes[(pullRequest.Host, pullRequest.Repository, pullRequest.Number)].ToHashSet(StringComparer.Ordinal);
         return new PullRequestRoutes(routes.Contains(IssueKeyRoutes.Branch), routes.Contains(IssueKeyRoutes.Title), routes.Contains(IssueKeyRoutes.JiraLink));
     }
+
+    /// <summary>
+    /// Whether Jira lists for the issue a pull request of a configured repository that the store does not
+    /// hold: one last active before the host's start date, or one a read has not come to. The issue then has
+    /// a pull request of which neither the opening nor the commit history is known, and it may be the one
+    /// opened first. Through a key in a branch name or a title the store cannot know of such a pull request;
+    /// through a link it does, since it holds the row that names it.
+    /// </summary>
+    public bool LinkedToAPullRequestNotHeld(string issueId) => _linkedToOneNotHeld.Contains(issueId);
 
     /// <summary>
     /// Why an issue that no pull request is attributed to has none, in one of <see cref="FirstCommitReasons"/>.
@@ -90,6 +102,13 @@ public sealed class IssueAttribution
         var linkedOutsideScope = raw.IssueLinkReads.Where(read => read.PullRequestOutsideScope).Select(read => read.IssueId)
             .Concat(raw.PullRequestLinks.Where(link => !Configured(link.Host, link.Repository)).Select(link => link.IssueId))
             .ToHashSet(StringComparer.Ordinal);
-        return new IssueAttribution(attributed, namedInAConflict, linkedOutsideScope, found.SelectMany(routes => routes.Select(one => (routes.Key, one.Route))).ToLookup(one => one.Key, one => one.Route));
+
+        // Jira lists for the issue a pull request of a configured repository, and the store has no such pull request.
+        var held = raw.PullRequests.Select(pullRequest => (pullRequest.Host, pullRequest.Repository, pullRequest.Number)).ToHashSet();
+        var linkedToOneNotHeld = raw.PullRequestLinks
+            .Where(link => Configured(link.Host, link.Repository) && !held.Contains((link.Host, link.Repository, link.Number)))
+            .Select(link => link.IssueId)
+            .ToHashSet(StringComparer.Ordinal);
+        return new IssueAttribution(attributed, namedInAConflict, linkedOutsideScope, linkedToOneNotHeld, found.SelectMany(routes => routes.Select(one => (routes.Key, one.Route))).ToLookup(one => one.Key, one => one.Route));
     }
 }

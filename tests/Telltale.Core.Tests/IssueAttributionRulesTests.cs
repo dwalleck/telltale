@@ -124,11 +124,36 @@ public class IssueAttributionRulesTests
     }
 
     [Test]
-    public async Task A_link_to_a_pull_request_of_a_configured_repository_that_the_store_does_not_hold_is_no_match_and_not_a_link_outside_what_is_read()
+    public async Task A_link_to_a_pull_request_of_a_configured_repository_that_the_store_does_not_hold_is_a_pull_request_whose_history_is_missing()
     {
-        var (issues, _) = EvidenceOf(Rows([]) with { PullRequestLinks = [Link("1", 40)], IssueLinkReads = [Read("1"), Read("2")] });
+        // Jira lists pull request 40 of the configured repository for FAKE-1, and the store has no such pull
+        // request: it was last active before the host's start date, say. The issue has a pull request, of
+        // which neither the opening nor the history is known. That is not an issue without a match, and not
+        // a link outside what is read.
+        var (issues, pullRequests) = EvidenceOf(Rows([]) with { PullRequestLinks = [Link("1", 40)], IssueLinkReads = [Read("1"), Read("2")] });
 
-        await Assert.That(issues).IsEquivalentTo(new[] { "1:  no match in readable scope", "2:  no match in readable scope" });
+        await Assert.That(issues).IsEquivalentTo(new[] { "1:  missing history", "2:  no match in readable scope" });
+        await Assert.That(pullRequests).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_collected_pull_request_never_gives_the_first_commit_time_of_an_issue_that_Jira_lists_another_pull_request_for_which_the_store_does_not_hold()
+    {
+        // Jira lists pull requests 40 and 1 for FAKE-1. The store holds 1 alone, opened on Tuesday the 6th
+        // with a commit of Monday noon. Pull request 40 may have been opened before it: which was the first
+        // is not known, so the later one cannot supply the first commit time. It shows work observed by its date.
+        var raw = Rows([PullRequest(1)]) with
+        {
+            Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")],
+            PullRequestLinks = [Link("1", 40), Link("1", 1)],
+            PullRequestCommits = [new(PullRequestHosts.GitHub, Repository, 1, "5ad0", Local(2026, 1, 5, 12))],
+        };
+
+        var (issues, pullRequests) = FirstCommitEvidence.Of(
+            raw, new FirstCommitEvidenceSettings(new HashSet<string>()), Repositories, [new FirstCommitEvidence.DeliveredIssue(raw.Issues[0], Delivered, Local(2026, 1, 8, 12))]);
+
+        await Assert.That(issues.Single()).IsEqualTo(new FirstCommitIssue("1", Local(2026, 1, 8, 12), 1, 1, null, FirstCommitReasons.MissingHistory, false, null) { WorkObservedBy = Local(2026, 1, 5, 12) });
+        await Assert.That(pullRequests.Select(pullRequest => (pullRequest.Number, pullRequest.Selected, pullRequest.EarliestCommit))).IsEquivalentTo(new[] { (1L, false, (DateTimeOffset?)Local(2026, 1, 5, 12)) });
     }
 
     [Test]
