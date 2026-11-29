@@ -230,7 +230,10 @@ public class SharedCommitCandidateTests
             pipeline.Config["github"]!["collectFrom"] = "2026-01-10";
         }
 
-        await pipeline.RunAsync("run", "--sprint", "41");
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // A host that cannot be read fails the command after everything else was read, derived and reported.
+        await Assert.That(exit).IsEqualTo(why == "the host could not be read" ? 1 : 0);
 
         // Of the histories the store holds none has the commit, and all are whole: so says the issue's own
         // row. The sprint's row does not rest on a full read of the host, and the search is counted as not
@@ -248,7 +251,7 @@ public class SharedCommitCandidateTests
             $"Jira answered 403 (Forbidden) to {detailRequest}."),
         "a commit whose ID is the short one" => (FakeJira.DevelopmentDetailPath, StubHttpHandler.Json("""{"errors":[],"detail":[{"repositories":[{"name":"Synthetic name","url":"https://github.example.invalid/fake-org/fake-sample","commits":[{"id":"5ad0009","displayId":"5ad0009"}]}]}]}"""),
             "Jira's development detail answered in a shape this tool does not understand (FormatException)."),
-        "a commit whose ID is not hexadecimal" => (FakeJira.DevelopmentDetailPath, StubHttpHandler.Json("""{"errors":[],"detail":[{"repositories":[{"name":"Synthetic name","commits":[{"id":"Synthetic text of forty characters, no more"}]}]}]}"""),
+        "a commit whose ID is not hexadecimal" => (FakeJira.DevelopmentDetailPath, StubHttpHandler.Json("""{"errors":[],"detail":[{"repositories":[{"name":"Synthetic name","commits":[{"id":"Synthetic text, forty characters long ok"}]}]}]}"""),
             "Jira's development detail answered in a shape this tool does not understand (FormatException)."),
         "a commit without an ID" => (FakeJira.DevelopmentDetailPath, StubHttpHandler.Json("""{"errors":[],"detail":[{"repositories":[{"name":"Synthetic name","commits":[{"displayId":"5ad0009","message":"Synthetic message naming Fake Person One"}]}]}]}"""),
             "Jira's development detail answered in a shape this tool does not understand (KeyNotFoundException)."),
@@ -274,13 +277,15 @@ public class SharedCommitCandidateTests
     [Arguments("commits counted and no tool named")]
     public async Task An_issue_whose_commits_Jira_does_not_give_has_none_of_its_links_stored_and_its_lookup_is_not_complete_which_is_not_a_search_that_found_none(string how)
     {
-        // Two issues. Jira lists a pull request and a commit for the first, and what it says of the commit
-        // cannot be read. It lists nothing for the second, and says so readably.
+        // Three issues. Jira lists a pull request and a commit for the first, and what it says of the commit
+        // cannot be read. It lists nothing for the second, and says so readably. For the third it lists a
+        // commit that no pull request holds.
         await using var pipeline = new PipelineHarness();
-        var github = AddDeliveredIssues(pipeline, 2);
+        var github = AddDeliveredIssues(pipeline, 3);
         github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
         pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
         pipeline.Jira.LinkCommit("FAKE-1", Sha(9));
+        pipeline.Jira.LinkCommit("FAKE-3", Sha(8));
         var first = pipeline.Jira.IdOf("FAKE-1");
         var (path, answer, said) = Unreadable(how, $"GET rest/dev-status/latest/issue/detail?issueId={first}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository");
         pipeline.Jira.Handler.Override(HttpMethod.Get, path, request => request.Query["issueId"] == first && request.Query.GetValueOrDefault("dataType", "repository") == "repository", answer);
@@ -293,20 +298,24 @@ public class SharedCommitCandidateTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira: the development links of an issue could not be read ({said}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>("SELECT i.issue_key || ': ' || r.state FROM jira_link_read r JOIN issue i ON i.issue_id = r.issue_id ORDER BY i.issue_id")).ToArray())
-            .IsEquivalentTo(new[] { "FAKE-1: failed", "FAKE-2: read" });
-        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT (SELECT COUNT(*) FROM jira_commit_link), (SELECT COUNT(*) FROM jira_pull_request_link)")).ToArray()).IsEquivalentTo(new[] { (0L, 0L) });
+            .IsEquivalentTo(new[] { "FAKE-1: failed", "FAKE-2: read", "FAKE-3: read" });
+        await Assert.That((await pipeline.QueryAsync<string>(CommitLinks)).ToArray()).IsEquivalentTo(new[] { $"FAKE-3 -> {Sha(8)}" });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM jira_pull_request_link")).IsEquivalentTo(new[] { 0L });
 
         // Which commits Jira lists for the first issue is not known, so its lookup is not complete. The
-        // second issue's links were read and hold no commit: nothing was to be looked for, which is another thing.
+        // second issue's links were read and hold no commit: nothing was to be looked for, which is another
+        // thing. The third issue's search found none and was of everything: that its own links and every
+        // history were read is what it rests on, and another issue's links are not among those.
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[]
         {
             "FAKE-1: 0 attributed, first commit none, no match in readable scope; 0 linked, 0 candidates, incomplete",
             "FAKE-2: 0 attributed, first commit none, no match in readable scope; 0 linked, 0 candidates, no lookup",
+            "FAKE-3: 0 attributed, first commit none, no match in readable scope; 1 linked, 0 candidates, no candidate",
         });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
-            .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (2, null, null, null, 1, null, "partial") });
+            .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (3, null, null, 1, 1, null, "partial") });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | not known | not known | not known | 1 | not known |\n").And.Contains("- The sources of this evidence were not all read for this sprint");
+        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | not known | not known | 1 | 1 | not known |\n").And.Contains("- The sources of this evidence were not all read for this sprint");
     }
 
     [Test]
@@ -462,6 +471,52 @@ public class SharedCommitCandidateTests
         await Assert.That(await pipeline.QueryAsync<string>(CommitLinks)).IsEmpty();
         await Assert.That(await pipeline.QueryAsync<string>(Candidates)).IsEmpty();
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, no match in readable scope; 0 linked, 0 candidates, no lookup" });
+    }
+
+    [Test]
+    public async Task The_commits_of_an_issue_that_is_no_longer_in_the_store_go_with_it()
+    {
+        await using var pipeline = new PipelineHarness();
+        AddDeliveredIssues(pipeline, 2);
+        pipeline.Jira.LinkCommit("FAKE-1", Sha(1));
+        pipeline.Jira.LinkCommit("FAKE-2", Sha(2));
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<string>(CommitLinks)).ToArray()).IsEquivalentTo(new[] { $"FAKE-1 -> {Sha(1)}", $"FAKE-2 -> {Sha(2)}" });
+
+        // The second issue is deleted in Jira. A backfill removes it from the store, and the commits Jira listed for it with it.
+        pipeline.Jira.Delete(pipeline.Jira.Issues.Single(issue => issue.Key == "FAKE-2"));
+        await pipeline.RunAllAsync(["backfill"]);
+
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT sha FROM jira_commit_link")).ToArray()).IsEquivalentTo(new[] { Sha(1) });
+    }
+
+    [Test]
+    public async Task A_read_under_a_changed_list_of_repositories_that_stops_keeps_no_commit_of_an_issue_it_did_not_come_to()
+    {
+        // Three issues, each with a commit Jira lists, read under the one configured repository.
+        await using var pipeline = new PipelineHarness();
+        AddDeliveredIssues(pipeline, 3);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.LinkCommit($"FAKE-{number}", Sha(number));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM jira_commit_link")).IsEquivalentTo(new[] { 3L });
+
+        // A repository is added, so every issue is asked about again. Jira does not take the request for the second.
+        pipeline.Config["github"]!["repositories"] = new System.Text.Json.Nodes.JsonArray(FakeGitHub.Repository, "fake-org/fake-second");
+        pipeline.Jira.Handler.On(HttpMethod.Get, "/api/v3/repos/fake-org/fake-second/pulls", StubHttpHandler.Json("[]"));
+        var second = pipeline.Jira.IdOf("FAKE-2");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == second,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", System.Net.HttpStatusCode.Unauthorized));
+
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+
+        // Everything read of the links before goes with the list it was read under, the commits too: an
+        // issue the read did not come to has no row that says its links were read, and no commit that a
+        // derive would still look up as if they had been.
+        await Assert.That((await pipeline.QueryAsync<string>(CommitLinks)).ToArray()).IsEquivalentTo(new[] { $"FAKE-1 -> {Sha(1)}" });
     }
 
     [Test]

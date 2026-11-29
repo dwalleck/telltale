@@ -630,8 +630,11 @@ public class DevelopmentLinkCollectionTests
         // about, to order the next read, and that is no change to the data: a report is written without a derive.
         await pipeline.RunAllAsync(["sync"], ["report", "--sprint", "41"]);
 
+        // The first sync asked about the first issue and then the second: the first and the second read
+        // there ever was. The second sync asked about the second alone, which is the third read.
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count(id => id == second)).IsEqualTo(2);
-        await Assert.That((await pipeline.QueryAsync<long>("SELECT attempt FROM jira_link_read ORDER BY issue_id")).ToArray()).IsEquivalentTo(new[] { 1L, 3L });
+        await Assert.That(string.Join(", ", await pipeline.QueryAsync<string>("SELECT i.issue_key || ' at read ' || r.attempt FROM jira_link_read r JOIN issue i ON i.issue_id = r.issue_id ORDER BY i.issue_id")))
+            .IsEqualTo("FAKE-1 at read 1, FAKE-2 at read 3");
         await Assert.That(await pipeline.ReadReportAsync(41)).IsEqualTo(report);
     }
 
