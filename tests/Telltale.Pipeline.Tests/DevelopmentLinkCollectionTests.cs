@@ -93,13 +93,23 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, null, null, "partial") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | not known | not known | not known | not known |\n").And.Contains(SourcesNotAllRead);
 
+        // The endpoint is still gone at the next sync. The two the store holds as failed fail again, which
+        // says nothing new: they are not counted, so the read comes two issues further before it stops.
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).Contains(
+            $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-5")}. It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            + "The development links of 0 of 5 issues were read before that and are stored");
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: failed, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: failed, outside 0", "FAKE-4: failed, outside 0" });
+
         // The endpoint answers again. The next run asks about all five, and nothing is left unread.
         gone = false;
         pipeline.Error.GetStringBuilder().Clear();
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
         await Assert.That(pipeline.Error.ToString()).IsEmpty();
-        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + 5);
+        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + 5 + 5);
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read" });
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
@@ -114,6 +124,8 @@ public class DevelopmentLinkCollectionTests
         "an unknown shape" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"summary":"Synthetic text naming Fake Person One"}"""),
             "Jira's development summary answered in a shape this tool does not understand (InvalidOperationException)."),
         "errors of its own" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[{"message":"Synthetic error naming Fake Person One"}],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":0},"byInstanceType":{}}}}"""),
+            "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
+        "configuration errors of its own" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[{"message":"Synthetic error naming Fake Person One"}],"summary":{"pullrequest":{"overall":{"count":0},"byInstanceType":{}}}}"""),
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
         "a tool it cannot be asked under" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"Synthetic tool naming Fake Person One":{"count":1,"name":"Fake"}}}}}"""),
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
@@ -133,6 +145,7 @@ public class DevelopmentLinkCollectionTests
     [Arguments("an address in the configured repository that is no pull request's")]
     [Arguments("an unknown shape")]
     [Arguments("errors of its own")]
+    [Arguments("configuration errors of its own")]
     [Arguments("a tool it cannot be asked under")]
     [Arguments("pull requests counted and no tool named")]
     [Arguments("no pull request where the summary counted one")]
@@ -343,5 +356,94 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(github.CommitsAskedFor.Count).IsEqualTo(commitsAsked);
         await Assert.That((await pipeline.QueryAsync<(string, string, long)>("SELECT history, commits, (SELECT COUNT(*) FROM pull_request_commit) FROM pull_request")).ToArray()).IsEquivalentTo(new[] { ("read", "read", 1L) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
+    public async Task A_connected_tool_that_the_summary_lists_with_no_pull_request_is_not_asked_and_the_issues_links_are_those_of_the_tool_that_has_one()
+    {
+        // The summary of the issue names two tools for pull requests: the connected GitHub with one, and another with none.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 1);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => true, StubHttpHandler.Json(
+            $$"""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"{{FakeJira.OtherInstanceType}}":{"count":0,"name":"Fake other"},"{{FakeJira.GitHubInstanceType}}":{"count":1,"name":"Fake GitHub"} } } } }"""));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEquivalentTo(new[] { $"{pipeline.Jira.IdOf("FAKE-1")} {FakeJira.GitHubInstanceType} pullrequest" });
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0" });
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401" });
+    }
+
+    [Test]
+    public async Task Turned_off_a_link_the_store_still_holds_has_no_commit_asked_for()
+    {
+        // Filled with the setting on: the link, and the commits of the pull request it names.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithALinkedPullRequest(pipeline, 1);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        var askedOfTheEndpoint = pipeline.Jira.Handler.Requests.Count(request => request.Path.Contains("dev-status", StringComparison.Ordinal));
+
+        // The setting is taken out, and the pull request gets a review, so the next sync writes its row again.
+        pipeline.Config.Remove("firstCommitEvidence");
+        github.PullRequests.Single().Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 21, 12));
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The link stays in the store until a backfill (owner decision D128), and nothing reads it: no
+        // commit is asked for, the row is written as a row without the setting is, and the endpoint is not asked.
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { 7401L });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
+        await Assert.That((await pipeline.QueryAsync<(string, long)>("SELECT commits, (SELECT COUNT(*) FROM pull_request_commit) FROM pull_request")).ToArray()).IsEquivalentTo(new[] { ("not read", 0L) });
+        await Assert.That(pipeline.Jira.Handler.Requests.Count(request => request.Path.Contains("dev-status", StringComparison.Ordinal))).IsEqualTo(askedOfTheEndpoint);
+    }
+
+    [Test]
+    public async Task The_links_of_an_issue_that_is_no_longer_in_the_store_go_with_it()
+    {
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 2);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT (SELECT COUNT(*) FROM jira_link_read), (SELECT COUNT(*) FROM jira_pull_request_link)")).ToArray()).IsEquivalentTo(new[] { (2L, 2L) });
+
+        // The second issue is deleted in Jira. A backfill removes it from the store, and what was read of its links with it.
+        pipeline.Jira.Delete(pipeline.Jira.Issues.Single(issue => issue.Key == "FAKE-2"));
+        await pipeline.RunAllAsync(["backfill"]);
+
+        await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT (SELECT COUNT(*) FROM jira_link_read), (SELECT COUNT(*) FROM jira_pull_request_link)")).ToArray()).IsEquivalentTo(new[] { (1L, 1L) });
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401" });
+    }
+
+    [Test]
+    public async Task A_read_under_a_changed_list_of_repositories_that_stops_keeps_nothing_matched_against_the_old_list_and_the_next_read_asks_only_about_the_rest()
+    {
+        // Three issues with linked pull requests, read under the one configured repository.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 3);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3);
+
+        // A repository is added, so every issue is asked about again. Jira does not take the request for the second.
+        pipeline.Config["github"]!["repositories"] = new System.Text.Json.Nodes.JsonArray(FakeGitHub.Repository, "fake-org/fake-second");
+        pipeline.Jira.Handler.On(HttpMethod.Get, "/api/v3/repos/fake-org/fake-second/pulls", StubHttpHandler.Json("[]"));
+        var second = pipeline.Jira.IdOf("FAKE-2");
+        var refused = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => refused && request.Query["issueId"] == second,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.Unauthorized));
+
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+
+        // What the store held of the second and the third issue was matched against the old list, and is gone with it.
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0" });
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401" });
+        await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
+
+        // The next read is under the list the store's links are now of: it asks about the two that are left.
+        refused = false;
+        var asked = pipeline.Jira.DevelopmentSummariesAskedFor.Count;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked).ToArray()).IsEquivalentTo(new[] { second, pipeline.Jira.IdOf("FAKE-3") });
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-2 -> 7402", "FAKE-3 -> 7403" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (3, 3, 3, "complete") });
     }
 }

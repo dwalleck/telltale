@@ -108,6 +108,11 @@ public class PullRequestAddressesTests
     {
         var one = new PullRequestAddresses(GitHub("https://github.example.invalid/api/v3/", "fake-org/fake-sample"), null);
 
+        // What the store keeps: each host with the address its pull requests' pages are under and its repositories.
+        await Assert.That(one.Scope).IsEqualTo("github github.example.invalid fake-org/fake-sample");
+        await Assert.That(new PullRequestAddresses(GitHub(null, "fake-org/fake-sample", "fake-org/a-second"), Ado(null, "Fake-Organization", "fake-project/fake-repository")).Scope)
+            .IsEqualTo("github github.com fake-org/a-second,fake-org/fake-sample\nado https://dev.azure.com/fake-organization/ fake-project/fake-repository");
+
         await Assert.That(new PullRequestAddresses(GitHub("https://github.example.invalid/api/v3/", "Fake-Org/Fake-Sample"), null).Scope).IsEqualTo(one.Scope);
         await Assert.That(new PullRequestAddresses(GitHub("https://github.example.invalid/api/v3/", "fake-org/fake-sample", "fake-org/fake-second"), null).Scope).IsNotEqualTo(one.Scope);
         await Assert.That(new PullRequestAddresses(GitHub("https://github-two.example.invalid/api/v3/", "fake-org/fake-sample"), null).Scope).IsNotEqualTo(one.Scope);

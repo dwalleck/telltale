@@ -137,18 +137,21 @@ public class IssueAttributionRoutesTests
     [Test]
     public async Task A_key_that_is_only_mentioned_in_a_description_or_a_commit_message_assigns_nothing()
     {
-        // The issue's key is in the pull request's description and in a commit's message, and nowhere else.
+        // The first issue's key is in one pull request's description and in its commit's message, and nowhere
+        // else. Beside it, a pull request whose title holds the second issue's key, which is an assignment.
         await using var pipeline = new PipelineHarness();
-        var github = AddDeliveredIssues(pipeline, 1);
+        var github = AddDeliveredIssues(pipeline, 2);
         github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Described("Synthetic description that mentions FAKE-1")
             .Commit(Sha(1), authored: Local(2026, 1, 6, 10), message: "FAKE-1: synthetic message that mentions the key");
+        github.AddPullRequest(7402, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Titled("FAKE-2: add the synthetic thing")
+            .Commit(Sha(2), authored: Local(2026, 1, 6, 10));
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // A mention is not an assignment: no key is kept, the commits are not asked for, and the issue has no pull request.
-        await Assert.That(await pipeline.QueryAsync<string>(Keys)).IsEmpty();
-        await Assert.That(github.CommitsAskedFor).IsEmpty();
-        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope" });
+        // A mention is not an assignment: no key is kept for the first pull request, its commits are not asked for, and the first issue has no pull request.
+        await Assert.That((await pipeline.QueryAsync<string>(Keys)).ToArray()).IsEquivalentTo(new[] { "7402: title FAKE-2" });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7402 });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope", "FAKE-2: 1 " });
     }
 
     [Test]
@@ -304,7 +307,7 @@ public class IssueAttributionRoutesTests
     [Test]
     public async Task Nothing_a_title_or_a_link_holds_besides_the_key_and_the_pull_request_it_names_is_written_anywhere_and_no_key_or_number_is_shown()
     {
-        // Three issues with brief starts would add nothing here: one issue, named by a title and by a link, and another by a link alone.
+        // One issue named by a title and by a link, another by a link alone and by a link outside the configured repositories.
         await using var pipeline = new PipelineHarness();
         var github = AddDeliveredIssues(pipeline, 2);
         github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Titled("FAKE-1: add the synthetic thing").Commit(Sha(1), authored: Local(2026, 1, 6, 10));
