@@ -28,7 +28,7 @@ public class PullRequestsWithoutReviewTests
             + $"FROM pr_without_review_per_sprint WHERE {where} ORDER BY sprint_id, host_scope_position")];
 
     /// <summary>
-    /// Sprint 41 with four Jira assignees, which the default numbers withhold whole, and three pull requests by
+    /// Sprint 41 with four Jira assignees, and three pull requests by
     /// one author: one reviewed only after the sprint closed, one closed in the sprint with no review, and one
     /// reviewed in the sprint.
     /// </summary>
@@ -42,16 +42,15 @@ public class PullRequestsWithoutReviewTests
     }
 
     [Test]
-    public async Task A_review_after_the_sprint_closed_leaves_the_pull_request_waiting_at_its_close_and_the_report_shows_the_counts_by_the_default_numbers()
+    public async Task A_review_after_the_sprint_closed_leaves_the_pull_request_waiting_at_its_close_and_the_report_shows_the_counts()
     {
         await using var pipeline = new PipelineHarness();
         AddAFourPersonSprintAndThreePullRequests(pipeline);
 
         await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
 
-        // The Jira figures of the same run are withheld; the pull request counts are not (owner decision D114).
         var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\nDelivered issues: suppressed\n");
+        await Assert.That(report).Contains("\nDelivered issues: 4\n");
         await Assert.That(report).Contains(TableHead + "| GitHub | 1 | 1 | 2 | 0 | 0 | 0 | 0 |\n\n- Still waiting");
 
         // Only the pull request reviewed in the sprint has a wait: neither of the other two is a wait of zero.
@@ -59,20 +58,20 @@ public class PullRequestsWithoutReviewTests
     }
 
     [Test]
-    public async Task By_the_default_numbers_the_owner_query_gives_the_same_counts_and_still_withholds_the_jira_figures()
+    public async Task The_owner_query_gives_the_same_counts_beside_the_jira_figures()
     {
         await using var pipeline = new PipelineHarness();
         AddAFourPersonSprintAndThreePullRequests(pipeline);
         await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
 
-        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT * FROM pr_without_review_per_sprint;", "SELECT sprint_id, delivered_count, suppressed FROM delivered_per_sprint;")).IsEqualTo(
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT * FROM pr_without_review_per_sprint;", "SELECT sprint_id, delivered_count FROM delivered_per_sprint;")).IsEqualTo(
             """
             | sprint_id | host_scope | host_scope_position | coverage | waiting | closed_without_review | no_activity | automation_only | ops_only | unclassifiable | history_not_read |
             | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
             | 41 | github | 1 | read | 1 | 1 | 2 | 0 | 0 | 0 | 0 |
-            | sprint_id | delivered_count | suppressed |
-            | --- | --- | --- |
-            | 41 | NULL | 1 |
+            | sprint_id | delivered_count |
+            | --- | --- |
+            | 41 | 4 |
 
             """.ReplaceLineEndings("\n"));
     }
@@ -80,7 +79,7 @@ public class PullRequestsWithoutReviewTests
     [Test]
     public async Task What_was_submitted_splits_the_waiting_and_the_closed_into_ops_only_automation_only_and_no_activity_and_adds_no_pull_request()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
 
@@ -122,7 +121,7 @@ public class PullRequestsWithoutReviewTests
         // Read in full first: one waiting with nothing on it, one closed with nothing, and one whose only
         // review names no reviewer. Then a fourth is opened and the Ops roster cannot be read: its reviews
         // are not read, and the row no longer rests on a full read of the reviews.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12));
@@ -145,7 +144,7 @@ public class PullRequestsWithoutReviewTests
     [Test]
     public async Task A_review_that_cannot_be_classified_gives_no_wait_and_is_counted_apart_from_the_waiting()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
 
@@ -166,7 +165,7 @@ public class PullRequestsWithoutReviewTests
     [Test]
     public async Task While_the_ops_roster_cannot_be_read_the_pull_requests_are_counted_as_not_read_and_not_as_having_no_activity()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "APPROVED", Local(2026, 1, 21, 12)).Merged(Local(2026, 1, 22, 12));
@@ -195,7 +194,7 @@ public class PullRequestsWithoutReviewTests
     [Test]
     public async Task A_sprint_that_is_still_running_is_counted_as_of_the_run_and_a_closed_one_stays_as_it_was_at_its_close()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
         pipeline.Jira.AddSprint42(stillRunning: true);
         var github = FakeGitHub.For(pipeline);
@@ -228,7 +227,7 @@ public class PullRequestsWithoutReviewTests
     {
         // Review 2, finding 16. Sprint 43 was started in Jira on Tuesday 3 February with a start date of
         // Monday the 9th: it is active, and its window has not begun at the as-of time.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Jira.AddSprint(43, "Fake Sprint 43", Local(2026, 2, 9, 9), Local(2026, 2, 23, 9));
         var github = FakeGitHub.For(pipeline);

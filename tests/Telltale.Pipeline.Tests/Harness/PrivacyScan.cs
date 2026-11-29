@@ -3,9 +3,8 @@ using static Telltale.Tests.Shared.TeamTime;
 namespace Telltale.Pipeline.Tests.Harness;
 
 /// <summary>
-/// The privacy scenario and the scan of what a run over it wrote. One copy for the test of the rule under the
-/// default numbers (PrivacyTests) and the test of the same rule under suppression off (SuppressionOffTests;
-/// owner decision D68), so the two cannot drift apart.
+/// The privacy scenario and the scan of what a run over it wrote. One copy for every test that scans a run
+/// (PrivacyTests, NothingIsWithheldTests and the brief visit classes), so they cannot drift apart.
 /// </summary>
 public static class PrivacyScan
 {

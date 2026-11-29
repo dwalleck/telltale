@@ -29,7 +29,7 @@ public class PullRequestHostSourceTests
 
     private static PipelineHarness TwoClosedSprints()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         return pipeline;
     }

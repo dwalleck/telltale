@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Telltale.Core.Configuration;
 using Telltale.Core.Storage;
 
 namespace Telltale.Pipeline.Tests.Harness;
@@ -12,9 +11,8 @@ namespace Telltale.Pipeline.Tests.Harness;
 public static class HarnessSteps
 {
     /// <summary>
-    /// A record of derived data built under the default numbers of the minimum group size with no status listed
-    /// for brief visits, for a test that renders a report directly and is about neither: the report takes
-    /// nothing else from the record.
+    /// A record of derived data built with no status listed for brief visits, for a test that renders a report
+    /// directly and is not about them: the report takes nothing else from the record.
     /// </summary>
     public static DerivedSource RecordUnderTheDefaults { get; } = new(
         "synthetic-digest",
@@ -23,8 +21,6 @@ public static class HarnessSteps
         BaselineSprintIds: "[]",
         StatusRoles: "",
         AbandonedResolutionIds: "",
-        MinimumGroupSize.Default.Team,
-        MinimumGroupSize.Default.AssigneesBehindAFigure,
         DerivedSource.NoBriefVisitThresholds);
 
     /// <summary>

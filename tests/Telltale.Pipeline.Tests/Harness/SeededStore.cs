@@ -79,11 +79,10 @@ public static class SeededStore
     /// with its message on <paramref name="error"/>. Nothing is derived: that is the executable's to do.
     /// </summary>
     /// <param name="directory">The working directory the executable will be run from.</param>
-    /// <param name="minimumGroupSize">The <c>minimumGroupSize</c> setting, or null to leave it out.</param>
     /// <param name="briefVisitThresholds">The <c>briefVisitThresholds</c> setting, or null to leave it out.</param>
     /// <param name="output">Where <c>backfill</c> writes what it would write to standard output.</param>
     /// <param name="error">Where <c>backfill</c> writes what it would write to standard error.</param>
-    public static async Task<int> WriteAsync(string directory, JsonObject? minimumGroupSize, JsonObject? briefVisitThresholds, TextWriter output, TextWriter error)
+    public static async Task<int> WriteAsync(string directory, JsonObject? briefVisitThresholds, TextWriter output, TextWriter error)
     {
         var jira = new FakeJira();
         AddHistory(jira);
@@ -105,11 +104,6 @@ public static class SeededStore
             ["holidays"] = new JsonArray(),
             ["baselineSprintIds"] = new JsonArray(BaselineSprintId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
         };
-        if (minimumGroupSize is not null)
-        {
-            config["minimumGroupSize"] = minimumGroupSize;
-        }
-
         if (briefVisitThresholds is not null)
         {
             config["briefVisitThresholds"] = briefVisitThresholds;

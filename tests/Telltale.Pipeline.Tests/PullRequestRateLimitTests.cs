@@ -43,7 +43,7 @@ public class PullRequestRateLimitTests
     {
         // Five pull requests, two a page, the lowest number updated last: pages (1, 2), (3, 4), (5). The
         // reviews are read by number, and the limit is used up at pull request 3, for an hour.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 2;
@@ -99,7 +99,7 @@ public class PullRequestRateLimitTests
     [Test]
     public async Task A_limit_that_is_lifted_within_minutes_is_waited_out_and_the_command_goes_on()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 22, 12));
@@ -120,7 +120,7 @@ public class PullRequestRateLimitTests
     public async Task A_refusal_that_is_no_used_up_limit_is_still_a_refusal_and_is_not_waited_out()
     {
         // 403 with requests left is about the token or the repository: waiting changes nothing.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12));
@@ -144,7 +144,7 @@ public class PullRequestRateLimitTests
     public async Task Any_failure_part_way_through_the_reviews_keeps_what_was_read_whole_and_one_at_the_first_review_stores_nothing()
     {
         // A wait of an hour asked for with Retry-After ends the run as it always did; what was read is kept too.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 22, 12));

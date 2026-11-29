@@ -45,7 +45,7 @@ A person is stored only as `IdentityHash.Of(...)`, hashed inside the collector. 
 **A metric view.**
 A file in `Sql/Views`. A view made by a `Sql/Derived` script is internal and `query` cannot read it.
 Add its name to `tests/Telltale.Pipeline.Tests/Harness/MetricViews.cs`. One test fails on a column whose name holds a word for a person.
-A column whose name contains `suppressed` gets a row in the flags table of `SuppressionOffTests`, which states what each flag holds.
+A view gives no person's hash and no issue ID, and no column says a figure was withheld: none is (ADR-0009). `NothingIsWithheldTests` fails on a column named for a person or for a withheld figure.
 Describe the view in the README under `query`.
 With no pull request host configured the report must stay byte for byte what it was: many tests pin whole sections.
 
@@ -73,5 +73,5 @@ A collector returns a batch and writes nothing. A read that stops part-way hands
 - **Business days, medians, P85:** `BusinessCalendar.cs` and `Sql/Derived/duration_sample.sql` with `duration_figures.sql`. Every figure joins those two scripts.
 - **Sprint windows:** `SprintWindows.cs`. An issue's delivery in overlapping sprints goes to the earliest-started (`DeliverySprints.cs`); a pull request event in overlapping sprints goes to none (`PullRequestTiming.SprintOf`).
 - **The as-of time:** `PipelineSteps.AsOf`: the clock, moved just past the newest time any source reported.
-- **Minimum group size:** inside the Jira metric views, from the numbers in `minimum_group_size`. The two pull request views apply none (D114).
+- **People:** a person is `IdentityHash.Of(...)` in a raw table and nowhere else. No metric view reads a hash, and nothing is grouped by person (ADR-0009). There is no minimum group size; `ConfigFile` refuses a file that still has `minimumGroupSize` (`RemovedMinimumGroupSize.cs`).
 - **Stored times:** `StoredTime.cs`, UTC text to the millisecond. A time from a host is cut to that before it is compared with a stored one.

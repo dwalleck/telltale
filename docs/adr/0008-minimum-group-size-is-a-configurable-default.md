@@ -1,6 +1,6 @@
 # The minimum group size's numbers are defaults that a deployment may change or turn off
 
-Superseded by [ADR-0009](0009-no-names-pseudonymous-person-results-no-minimum-group-size.md) on 2026-11-28: the minimum group size is removed. The code applies the setting described here until `.scratch/remove-minimum-group-size` is built. The text below is kept as it was written.
+Superseded by [ADR-0009](0009-no-names-pseudonymous-person-results-no-minimum-group-size.md) on 2026-11-28: the minimum group size is removed, and the tool no longer has the setting described here. The text below is kept as it was written.
 
 Amends [ADR-0003](0003-pseudonymized-aggregates-only.md). Decided by the project owner on 2026-11-12, after the first run on real data (owner decisions D64 to D69).
 

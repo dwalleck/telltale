@@ -30,7 +30,7 @@ public class AdoStoppedReadTests
 
     private static (PipelineHarness Pipeline, FakeAdo Ado) AdoOnly()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         return (pipeline, FakeAdo.For(pipeline));

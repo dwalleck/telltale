@@ -18,10 +18,10 @@ public class BriefVisitsLeftOutOfCycleTimeTests
 {
     /// <summary>The cycle time rows of every sprint, in sprint and bucket order. Days are rounded to a thousandth.</summary>
     private const string BucketsSql =
-        "SELECT sprint_id, point_bucket, issue_count, ROUND(median_business_days, 3) AS median_business_days, ROUND(p85_business_days, 3) AS p85_business_days, ROUND(median_calendar_days, 3) AS median_calendar_days, ROUND(p85_calendar_days, 3) AS p85_calendar_days, suppressed FROM cycle_time_per_sprint_and_bucket ORDER BY sprint_id, point_bucket;";
+        "SELECT sprint_id, point_bucket, issue_count, ROUND(median_business_days, 3) AS median_business_days, ROUND(p85_business_days, 3) AS p85_business_days, ROUND(median_calendar_days, 3) AS median_calendar_days, ROUND(p85_calendar_days, 3) AS p85_calendar_days FROM cycle_time_per_sprint_and_bucket ORDER BY sprint_id, point_bucket;";
 
     private const string BucketsHead =
-        "| sprint_id | point_bucket | issue_count | median_business_days | p85_business_days | median_calendar_days | p85_calendar_days | suppressed |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n";
+        "| sprint_id | point_bucket | issue_count | median_business_days | p85_business_days | median_calendar_days | p85_calendar_days |\n| --- | --- | --- | --- | --- | --- | --- |\n";
 
     [Test]
     public async Task A_delivered_issue_whose_cycle_starts_with_a_brief_visit_has_no_cycle_time_and_is_still_delivered()
@@ -42,8 +42,8 @@ public class BriefVisitsLeftOutOfCycleTimeTests
 
         // Counted, the seven are in the bucket and the four pull its median down to two days. Left out, the
         // bucket is the three whose cycle is believable, in business and in calendar days.
-        await Assert.That(counted).IsEqualTo(BucketsHead + "| 41 | 3 | 7 | 2 | 4 | 2 | 6 | 0 |\n");
-        await Assert.That(await QueryAsync(pipeline, BucketsSql)).IsEqualTo(BucketsHead + "| 41 | 3 | 3 | 4 | 4 | 6 | 6 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(BucketsHead + "| 41 | 3 | 7 | 2 | 4 | 2 | 6 |\n");
+        await Assert.That(await QueryAsync(pipeline, BucketsSql)).IsEqualTo(BucketsHead + "| 41 | 3 | 3 | 4 | 4 | 6 | 6 |\n");
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).Contains("\nDelivered issues: 7\n");
         await Assert.That(report).Contains(ReportText.CycleTimeHeader + "| 3 | 3 | 4.0 | 4.0 | 6.0 | 6.0 |\n");
@@ -78,7 +78,7 @@ public class BriefVisitsLeftOutOfCycleTimeTests
         await Assert.That(report).EndsWith(
             "\n- Fake Development: 4 issues had a visit shorter than 5 minutes" + (timeInStatus == "exclude" ? ReportText.LeftOutOfTheRow("4") : "") + "\n"
             + "- Delivered issues whose cycle starts with a brief visit, " + cycleLineEnding + "\n");
-        await Assert.That(await QueryAsync(pipeline, CycleStartsSql)).IsEqualTo(CycleStartsHead + "| 41 | 4 | 0 |\n");
+        await Assert.That(await QueryAsync(pipeline, CycleStartsSql)).IsEqualTo(CycleStartsHead + "| 41 | 4 |\n");
     }
 
     [Test]
@@ -207,8 +207,8 @@ public class BriefVisitsLeftOutOfCycleTimeTests
 
         pipeline.Config["baselineSprintIds"] = new JsonArray("41", "42");
         ListDevelopment(pipeline);
-        const string BaselineSql = "SELECT point_bucket, median_business_days, p85_business_days, suppressed FROM baseline_cycle_time_per_bucket;";
-        const string BaselineHead = "| point_bucket | median_business_days | p85_business_days | suppressed |\n| --- | --- | --- | --- |\n";
+        const string BaselineSql = "SELECT point_bucket, median_business_days, p85_business_days FROM baseline_cycle_time_per_bucket;";
+        const string BaselineHead = "| point_bucket | median_business_days | p85_business_days |\n| --- | --- | --- |\n";
 
         await pipeline.RunAllAsync(["backfill"], ["derive"]);
         var counted = await QueryAsync(pipeline, BaselineSql);
@@ -216,8 +216,8 @@ public class BriefVisitsLeftOutOfCycleTimeTests
         await pipeline.RunAllAsync(["derive"], ["report", "--sprint", "42"]);
 
         // Counted, ten cycles are pooled: 2, 2, 2, 2, 3, 3, 3, 4, 4, 4. Left out, six: 3, 3, 3, 4, 4, 4.
-        await Assert.That(counted).IsEqualTo(BaselineHead + "| 3 | 3 | 4 | 0 |\n");
-        await Assert.That(await QueryAsync(pipeline, BaselineSql)).IsEqualTo(BaselineHead + "| 3 | 3.5 | 4 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(BaselineHead + "| 3 | 3 | 4 |\n");
+        await Assert.That(await QueryAsync(pipeline, BaselineSql)).IsEqualTo(BaselineHead + "| 3 | 3.5 | 4 |\n");
         await Assert.That(await pipeline.ReadReportAsync(42)).Contains(ReportText.CycleTimeHeaderWithBaseline + "| 3 | 3 | 3.0 | 3.0 | 3.0 | 3.0 | 3.5 | 4.0 |\n");
     }
 
@@ -306,15 +306,11 @@ public class BriefVisitsLeftOutOfCycleTimeTests
     [Arguments("cycles left out and cycles kept", "| Point bucket | Issues with a cycle time | Median (business days) | P85 (business days) | Median (calendar days) | P85 (calendar days) |\n| --- | ---: | ---: | ---: | ---: | ---: |\n| 3 | 3 | 4.0 | 4.0 | 6.0 | 6.0 |\n")]
     [Arguments("nothing left out", "| Point bucket | Issues with a cycle time | Median (business days) | P85 (business days) | Median (calendar days) | P85 (calendar days) |\n| --- | ---: | ---: | ---: | ---: | ---: |\n| 3 | 3 | 4.0 | 4.0 | 6.0 | 6.0 |\n")]
     [Arguments("every cycle left out", "No issue delivered in this sprint has a cycle time.\n")]
-    [Arguments("a sprint short of a team", "suppressed\n")]
     public async Task The_cycle_time_table_carries_one_note_under_it_whatever_it_holds(string sprint, string table)
     {
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
-        if (sprint != "a sprint short of a team")
-        {
-            pipeline.Jira.AddIdleTeam(Local(2026, 1, 2, 9), 41);
-        }
+        pipeline.Jira.AddIdleTeam(Local(2026, 1, 2, 9), 41);
 
         if (sprint != "nothing left out")
         {
@@ -374,7 +370,7 @@ public class BriefVisitsLeftOutOfCycleTimeTests
             .Replace(WhatIsDoneWithCycleTimeAlone, ReportText.Treatment.NothingIsDone)
             .Replace(ReportText.Treatment.TheyHaveNoCycleTime, ReportText.Treatment.TheyAreInTheFigures)
             .Replace(ReportText.Treatment.WhenLeavingOutWasAdded("cycle time is"), "")
-            .Replace(ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime("suppressed"), ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+            .Replace(ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime("0"), ReportText.CyclesThatStartWithBriefVisit("0"));
         await Assert.That(putBack).IsEqualTo(counted);
     }
 
@@ -412,7 +408,7 @@ public class BriefVisitsLeftOutOfCycleTimeTests
             .Replace(ReportText.Treatment.WhyForACycle, "")
             .Replace(ReportText.Treatment.TheyHaveNoCycleTime, ReportText.Treatment.TheyAreInTheFigures)
             .Replace(ReportText.Treatment.WhenLeavingOutWasAdded("time in status and cycle time are"), ReportText.Treatment.WhenLeavingOutWasAdded("time in status is"))
-            .Replace(ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime("suppressed"), ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+            .Replace(ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime("0"), ReportText.CyclesThatStartWithBriefVisit("0"));
         await Assert.That(putBackToTimeInStatus).IsEqualTo(timeInStatusLeftOut);
     }
 
@@ -434,9 +430,9 @@ public class BriefVisitsLeftOutOfCycleTimeTests
         ReportText.Treatment.IsASetting + ReportText.Treatment.LeftOutOfCycleTimeAlone + ReportText.Treatment.CycleTimeIsLeftOut
         + ReportText.Treatment.Why + ReportText.Treatment.WhyForACycle + ReportText.Treatment.WhatLeavingOutDoesNotDo;
 
-    private const string CycleStartsSql = "SELECT sprint_id, issue_count, suppressed FROM cycle_starts_with_brief_visit_per_sprint ORDER BY sprint_id;";
+    private const string CycleStartsSql = "SELECT sprint_id, issue_count FROM cycle_starts_with_brief_visit_per_sprint ORDER BY sprint_id;";
 
-    private const string CycleStartsHead = "| sprint_id | issue_count | suppressed |\n| --- | --- | --- |\n";
+    private const string CycleStartsHead = "| sprint_id | issue_count |\n| --- | --- |\n";
 
     /// <summary>The store's content (<see cref="PipelineHarness.ReadStoreContentAsync"/>) as one block per table or view, by its name; a block starts with the name.</summary>
     private static Dictionary<string, string> BlocksOf(string storeContent) =>

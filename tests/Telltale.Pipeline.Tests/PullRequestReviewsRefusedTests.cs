@@ -33,7 +33,7 @@ public class PullRequestReviewsRefusedTests
     [Arguments("an unknown shape")]
     public async Task A_pull_request_whose_reviews_cannot_be_read_is_stored_without_them_and_the_others_are_read(string how)
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         foreach (var (author, number) in Accounts.Authors.Select((author, index) => (author, index + 1)))
@@ -76,7 +76,7 @@ public class PullRequestReviewsRefusedTests
     {
         // Review 2, finding 12. Pull request 1 got its first code review and approval in sprint 41 and stays
         // open. Pull request 2 has no review yet. Both are stored, read.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         var settled = github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Reviewed(Accounts.Reviewer, "APPROVED", Local(2026, 1, 7, 12));
@@ -110,7 +110,7 @@ public class PullRequestReviewsRefusedTests
     [Test]
     public async Task Three_such_pull_requests_in_a_row_stop_the_read_and_those_already_stored_as_unread_do_not_count_at_the_next()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         foreach (var number in Enumerable.Range(1, 6))

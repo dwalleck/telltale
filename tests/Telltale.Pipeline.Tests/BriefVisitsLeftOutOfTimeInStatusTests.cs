@@ -18,16 +18,16 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
 {
     /// <summary>The time in status rows of the statuses after New, in which the idle team sits. Days are rounded to a thousandth: twenty seconds are 0.0002 of a day.</summary>
     private const string RowsSql =
-        "SELECT sprint_id, status_name, issue_count, ROUND(median_business_days, 3) AS median_business_days, ROUND(total_business_days, 3) AS total_business_days, suppressed FROM time_in_status_per_sprint WHERE status_name <> 'Fake New' ORDER BY sprint_id, board_position;";
+        "SELECT sprint_id, status_name, issue_count, ROUND(median_business_days, 3) AS median_business_days, ROUND(total_business_days, 3) AS total_business_days FROM time_in_status_per_sprint WHERE status_name <> 'Fake New' ORDER BY sprint_id, board_position;";
 
     private const string RowsHead =
-        "| sprint_id | status_name | issue_count | median_business_days | total_business_days | suppressed |\n| --- | --- | --- | --- | --- | --- |\n";
+        "| sprint_id | status_name | issue_count | median_business_days | total_business_days |\n| --- | --- | --- | --- | --- |\n";
 
     private const string BriefVisitsSql =
-        "SELECT sprint_id, status_name, threshold_minutes, brief_visit_issue_count, suppressed FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
+        "SELECT sprint_id, status_name, threshold_minutes, brief_visit_issue_count FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
 
     private const string BriefVisitsHead =
-        "| sprint_id | status_name | threshold_minutes | brief_visit_issue_count | suppressed |\n| --- | --- | --- | --- | --- |\n";
+        "| sprint_id | status_name | threshold_minutes | brief_visit_issue_count |\n| --- | --- | --- | --- |\n";
 
     [Test]
     public async Task An_issue_whose_only_time_in_a_listed_status_is_a_brief_visit_is_not_in_the_status_row()
@@ -49,12 +49,12 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         // three with a believable stay. Review is not listed: its row is the same.
         await Assert.That(counted).IsEqualTo(
             RowsHead
-            + "| 41 | Fake Development | 7 | 0 | 6.001 | 0 |\n"
-            + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n");
+            + "| 41 | Fake Development | 7 | 0 | 6.001 |\n"
+            + "| 41 | Fake Review | 4 | 2 | 7.999 |\n");
         await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(
             RowsHead
-            + "| 41 | Fake Development | 3 | 2 | 6 | 0 |\n"
-            + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n");
+            + "| 41 | Fake Development | 3 | 2 | 6 |\n"
+            + "| 41 | Fake Review | 4 | 2 | 7.999 |\n");
     }
 
     [Test]
@@ -82,12 +82,12 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         await pipeline.RunAllAsync(["derive"]);
 
         // The count is the same; the median and the total are of the two days that remain of each issue.
-        await Assert.That(counted).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 2.25 | 6.75 | 0 |\n");
-        await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 2 | 6 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 2.25 | 6.75 |\n");
+        await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 2 | 6 |\n");
     }
 
     [Test]
-    public async Task The_baseline_median_is_of_what_remains_in_every_baseline_sprint_and_a_baseline_sprint_left_with_no_row_does_not_withhold_it()
+    public async Task The_baseline_median_is_of_what_remains_in_every_baseline_sprint_also_when_a_baseline_sprint_is_left_with_no_row()
     {
         // Sprints 41 and 42 are the baseline. In sprint 41 four people's issues were caught up through
         // Development and nobody else was there. In sprint 42 three people's issues did three days there.
@@ -102,8 +102,8 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
 
         pipeline.Config["baselineSprintIds"] = new JsonArray("41", "42");
         ListDevelopment(pipeline);
-        const string BaselineSql = "SELECT status_name, ROUND(median_business_days, 3) AS median_business_days, suppressed FROM baseline_time_in_status WHERE status_name = 'Fake Development';";
-        const string BaselineHead = "| status_name | median_business_days | suppressed |\n| --- | --- | --- |\n";
+        const string BaselineSql = "SELECT status_name, ROUND(median_business_days, 3) AS median_business_days FROM baseline_time_in_status WHERE status_name = 'Fake Development';";
+        const string BaselineHead = "| status_name | median_business_days |\n| --- | --- |\n";
 
         await pipeline.RunAllAsync(["backfill"], ["derive"]);
         var counted = await QueryAsync(pipeline, RowsSql, BaselineSql);
@@ -113,19 +113,19 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         // Counted: seven issues are pooled, and the fourth of them is one caught up in twenty seconds.
         await Assert.That(counted).IsEqualTo(
             RowsHead
-            + "| 41 | Fake Development | 4 | 0 | 0.001 | 0 |\n"
-            + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n"
-            + "| 42 | Fake Development | 3 | 3 | 9 | 0 |\n"
+            + "| 41 | Fake Development | 4 | 0 | 0.001 |\n"
+            + "| 41 | Fake Review | 4 | 2 | 7.999 |\n"
+            + "| 42 | Fake Development | 3 | 3 | 9 |\n"
             + BaselineHead
-            + "| Fake Development | 0 | 0 |\n");
+            + "| Fake Development | 0 |\n");
 
-        // Left out: sprint 41 has no Development row, which withholds nothing, and the pool is sprint 42's three.
+        // Left out: sprint 41 has no Development row, and the pool is sprint 42's three.
         await Assert.That(await QueryAsync(pipeline, RowsSql, BaselineSql)).IsEqualTo(
             RowsHead
-            + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n"
-            + "| 42 | Fake Development | 3 | 3 | 9 | 0 |\n"
+            + "| 41 | Fake Review | 4 | 2 | 7.999 |\n"
+            + "| 42 | Fake Development | 3 | 3 | 9 |\n"
             + BaselineHead
-            + "| Fake Development | 3 | 0 |\n");
+            + "| Fake Development | 3 |\n");
         await Assert.That(await pipeline.ReadReportAsync(42)).Contains("\n| Fake Development" + Mark + " | 3 | 3.0 | 9.0 | 3.0 |\n");
     }
 
@@ -145,8 +145,8 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
 
         await Assert.That(counted).IsEqualTo(
             RowsHead
-            + "| 41 | Fake Development | 4 | 0 | 0.001 | 0 |\n"
-            + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n");
+            + "| 41 | Fake Development | 4 | 0 | 0.001 |\n"
+            + "| 41 | Fake Review | 4 | 2 | 7.999 |\n");
         await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(counted);
     }
 
@@ -173,7 +173,7 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         LeaveBriefVisitsOutOfTimeInStatus(pipeline);
         await pipeline.RunAllAsync(["derive"]);
 
-        await Assert.That(counted).StartsWith(RowsHead + "| 41 | Fake Development | 3 | 0 | 0.001 | 0 |\n");
+        await Assert.That(counted).StartsWith(RowsHead + "| 41 | Fake Development | 3 | 0 | 0.001 |\n");
         await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(counted);
     }
 
@@ -205,44 +205,8 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         await pipeline.RunAllAsync(["derive"]);
 
         // Sixty seconds in all, of three stays that were each far longer than the threshold.
-        await Assert.That(counted).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 0 | 0.001 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(RowsHead + "| 41 | Fake Development | 3 | 0 | 0.001 |\n");
         await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(counted);
-    }
-
-    [Test]
-    public async Task The_team_of_a_sprint_does_not_change_when_a_persons_only_time_in_it_was_left_out()
-    {
-        // Four people's issues stay in New through the sprint. The fifth person's one issue was a member of
-        // the sprint for ten seconds, in the middle of a visit of twenty seconds to Development.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprint41();
-        foreach (var (person, number) in People.Team.Take(4).Select((person, index) => (person, index + 81)))
-        {
-            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 2, 9)).AssignedTo(person).InSprints(41);
-        }
-
-        var wednesday = Local(2026, 1, 7, 10);
-        pipeline.Jira.AddIssue("FAKE-5", Local(2026, 1, 5, 9)).AssignedTo(People.Five)
-            .Moved(wednesday, Workflow.Development)
-            .SprintsChanged(wednesday.AddSeconds(5), 41)
-            .SprintsChanged(wednesday.AddSeconds(15))
-            .Moved(wednesday.AddSeconds(20), Workflow.Review);
-        ListDevelopment(pipeline);
-        const string TeamSql = "SELECT sprint_id, team_suppressed FROM sprint_team;";
-        const string TeamOfFive = "| sprint_id | team_suppressed |\n| --- | --- |\n| 41 | 0 |\n";
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"]);
-        var counted = await QueryAsync(pipeline, TeamSql, RowsSql);
-        LeaveBriefVisitsOutOfTimeInStatus(pipeline);
-        await pipeline.RunAllAsync(["derive"], ["report", "--sprint", "41"]);
-
-        // Counted, the fifth person's issue is the Development row. Left out, the row is gone and the team is
-        // still five: the tables are shown. New is the table's one row: four issues, each there for the sprint's
-        // ten business days and an hour.
-        await Assert.That(counted).IsEqualTo(TeamOfFive + RowsHead + "| 41 | Fake Development | 1 | NULL | NULL | 1 |\n");
-        await Assert.That(await QueryAsync(pipeline, TeamSql, RowsSql)).IsEqualTo(TeamOfFive + RowsHead);
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains(ReportText.TimeInStatusHeader + "| Fake New | 4 | 10.0 | 40.2 |\n" + ReportText.MethodHeading);
     }
 
     [Test]
@@ -325,7 +289,7 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         pipeline.Clock.Advance(TimeSpan.FromDays(1));
         await pipeline.RunAllAsync(["derive"]);
 
-        await Assert.That(rows).Contains("| 41 | Fake Development | 3 | 2 | 6 | 0 |\n");
+        await Assert.That(rows).Contains("| 41 | Fake Development | 3 | 2 | 6 |\n");
         await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(rows);
         await Assert.That(await pipeline.ReadStoreContentAsync(withoutAsOf: true)).IsEqualTo(store);
     }
@@ -372,41 +336,12 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
 
         // Nobody is left in Development, so it has no row, as a status nobody spent time in has none. The count
         // that explains it is of the four that were in the row before (D93).
-        await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(RowsHead + "| 41 | Fake Review | 4 | 2 | 7.999 | 0 |\n");
-        await Assert.That(await QueryAsync(pipeline, BriefVisitsSql)).IsEqualTo(BriefVisitsHead + "| 41 | Fake Development | 5 | 4 | 0 |\n");
+        await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(RowsHead + "| 41 | Fake Review | 4 | 2 | 7.999 |\n");
+        await Assert.That(await QueryAsync(pipeline, BriefVisitsSql)).IsEqualTo(BriefVisitsHead + "| 41 | Fake Development | 5 | 4 |\n");
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).DoesNotContain("| Fake Development");
         // The number of cycles that start with a brief visit is what it is while brief visits are counted (D87).
         await Assert.That(report).EndsWith("\n- Fake Development: 4 issues had a visit shorter than 5 minutes" + ReportText.LeftOutOfTheRow("4") + "\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
-    }
-
-    [Test]
-    public async Task The_brief_visit_count_is_withheld_by_the_check_of_the_row_before_so_it_is_shown_beside_a_row_that_reads_suppressed()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-
-        // Before: five issues of five people. Three were caught up, so two issues of two people remain.
-        foreach (var (person, number) in People.Team.Take(3).Select((person, index) => (person, index + 1)))
-        {
-            Scenarios.CaughtUp(pipeline.Jira, $"FAKE-{number}", person);
-        }
-
-        AddTwoDaysInDevelopment(pipeline.Jira, "FAKE-11", People.Four);
-        AddTwoDaysInDevelopment(pipeline.Jira, "FAKE-12", People.Five);
-        ListDevelopment(pipeline);
-        LeaveBriefVisitsOutOfTimeInStatus(pipeline);
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        // The row that remains has two assignees behind it and withholds its figures. The count has three
-        // behind it, and the row it is measured against had five (D99).
-        await Assert.That(await QueryAsync(pipeline, RowsSql)).IsEqualTo(
-            RowsHead
-            + "| 41 | Fake Development | 2 | NULL | NULL | 1 |\n"
-            + "| 41 | Fake Review | 3 | 2 | 5.999 | 0 |\n");
-        await Assert.That(await QueryAsync(pipeline, BriefVisitsSql)).IsEqualTo(BriefVisitsHead + "| 41 | Fake Development | 5 | 3 | 0 |\n");
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith("\n- Fake Development: 3 issues had a visit shorter than 5 minutes" + ReportText.LeftOutOfTheRow("3") + "\n" + ReportText.CyclesThatStartWithBriefVisit("3"));
     }
 
     [Test]
@@ -438,10 +373,9 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         // Nothing else differs but the method note's sentences that leaving out changes or adds: the
         // report with those put back as they read under count, and the line, the mark and what the
         // footer line goes on to say taken away, is the report under count. The footer line of the listed
-        // status that has a row goes on to the number left out of it, which is nothing and so reads as a
-        // withheld number does.
-        await Assert.That(leftOut).Contains("\n- Fake Development: issues with a visit shorter than 5 minutes: suppressed" + ReportText.LeftOutOfTheRow("suppressed") + "\n");
-        var putBack = leftOut.Replace(LineUnderTheHeading, "").Replace(Mark, "").Replace(ReportText.LeftOutOfTheRow("suppressed"), "");
+        // status that has a row goes on to the number left out of it, which is nothing and reads 0.
+        await Assert.That(leftOut).Contains("\n- Fake Development: 0 issues had a visit shorter than 5 minutes" + ReportText.LeftOutOfTheRow("0") + "\n");
+        var putBack = leftOut.Replace(LineUnderTheHeading, "").Replace(Mark, "").Replace(ReportText.LeftOutOfTheRow("0"), "");
         foreach (var (leftOutWording, countedWording) in MethodNoteSentences)
         {
             await Assert.That(counted).Contains(countedWording);
@@ -451,25 +385,6 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         }
 
         await Assert.That(putBack).IsEqualTo(counted);
-    }
-
-    [Test]
-    public async Task The_line_under_the_heading_follows_the_line_on_a_lowered_minimum_group_size()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-        AddTwoDaysInDevelopmentForThreePeople(pipeline.Jira);
-        ListDevelopment(pipeline);
-        LeaveBriefVisitsOutOfTimeInStatus(pipeline);
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team: 0, assigneesBehindAFigure: 0);
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        await Assert.That(await pipeline.ReadReportAsync(41)).StartsWith(
-            Heading
-            + "Small-group suppression is off: a figure in this report may rest on the work of one or two people.\n\n"
-            + LineUnderTheHeading
-            + "Delivered issues: ");
     }
 
     private const string Heading = "# Fake Sprint 41 (2026-01-05 to 2026-01-19)\n\n";
@@ -483,7 +398,7 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
     /// its paragraph on time in status, on what the total sums, and those of its paragraph on brief visits. Each
     /// is given with its wording when brief visits are left out of time in status and its wording while they
     /// are counted, which is what it was before a treatment could be chosen; a sentence that is there only
-    /// when they are left out has no other wording. Under the default numbers.
+    /// when they are left out has no other wording.
     /// </summary>
     private static readonly (string LeftOut, string Counted)[] MethodNoteSentences =
     [
@@ -492,13 +407,9 @@ public class BriefVisitsLeftOutOfTimeInStatusTests
         (ReportText.BriefVisitsParagraph.TheCountIsOfTheRowBeforeAnythingWasLeftOut, ReportText.BriefVisitsParagraph.TheCountIsOfTheRow),
         (ReportText.Treatment.IsASetting + ReportText.Treatment.LeftOutOfTimeInStatusAlone + ReportText.Treatment.TimeInStatusIsLeftOut + ReportText.Treatment.Why + ReportText.Treatment.WhatLeavingOutDoesNotDo,
             ReportText.Treatment.NothingIsDone),
-        (ReportText.BriefVisitsParagraph.ACountReadsSuppressedByTheRowBefore, ReportText.BriefVisitsParagraph.ACountReadsSuppressed),
-        (ReportText.Treatment.TheSecondNumber + ReportText.Treatment.TheSecondNumberReadsSuppressed, ""),
+        (ReportText.Treatment.TheSecondNumber + ReportText.Treatment.TheSecondNumberReadsZero, ""),
         (ReportText.BriefVisitsParagraph.AStatusWithNoRowBeforeHasNoLine, ReportText.BriefVisitsParagraph.AStatusWithNoRowHasNoLine),
         (ReportText.Treatment.WhenLeavingOutWasAdded("time in status is"), ""),
-
-        // Why a sprint's time in status counts stay when its delivered count is withheld (owner decisions D55, D112).
-        ("apart from an issue whose only time in a status listed for brief visits was brief visits, which is not in that status's count, ", ""),
     ];
 
     /// <summary>The store's content (<see cref="PipelineHarness.ReadStoreContentAsync"/>) as one block per table or view, by its name; a block starts with the name.</summary>

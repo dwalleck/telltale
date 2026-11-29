@@ -50,18 +50,15 @@ public class PullRequestHostScopeTests
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task The_combined_figures_are_of_the_pooled_waits_and_not_the_mean_of_the_hosts_figures_whatever_the_minimum_group_size(bool checksOff)
+    public async Task The_combined_figures_are_of_the_pooled_waits_and_not_the_mean_of_the_hosts_figures()
     {
         // Elapsed days. GitHub: 1, 9: median 5, P85 (rank ceil(0.85 x 2) = 2) 9. Azure DevOps: 2, 2, 3, 3, 4:
         // median 3, P85 (rank ceil(4.25) = 5) 4. Pooled: 1, 2, 2, 3, 3, 4, 9: median the 4th, 3; P85 (rank
         // ceil(5.95) = 6) 4. The mean of the hosts' medians would be 4 and of their P85s 6.5.
         // Business days. GitHub: 1, 7: median 4, P85 7. Azure DevOps: 0.5, 1, 2, 3, 4: median 2, P85 4.
         // Pooled: 0.5, 1, 1, 2, 3, 4, 7: median 2, P85 (the 6th) 4. The means would be 3 and 5.5.
-        // One author on each host, under the default numbers (five and three) and with both checks off:
-        // pull request figures are shown either way (owner decision D114).
-        await using var pipeline = checksOff ? SuppressionOff() : new PipelineHarness();
+        // One author on each host.
+        await using var pipeline = new PipelineHarness();
         AddTwoMergesOnGitHubAndFiveOnAzureDevOps(pipeline);
 
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
@@ -89,7 +86,7 @@ public class PullRequestHostScopeTests
             + "| Merge | Combined | 7 | 3.0 | 4.0 | 2.0 | 4.0 |\n"
             + "\n- Each host has its own rows, and a combined row holds the waits of every host together: its median and P85 are taken of those waits, never of the hosts' medians or P85s.\n"
             + "- These are the pull requests of the configured repositories: every one of them, linked to a Jira issue or not, whoever opened it. They are not necessarily this team's pull requests, and no team is inferred from them.\n");
-        await Assert.That(report).Contains("- Pull request figures are not subject to the minimum group size: none is withheld for the number of people behind it, and none is reported per person.\n");
+        await Assert.That(report).Contains("- No pull request figure is reported per person.\n");
 
         // Nothing either host says of a person or a pull request's text is in the report.
         foreach (var forbidden in FakeGitHubText().Concat(FakeAdoText()))
@@ -101,7 +98,7 @@ public class PullRequestHostScopeTests
     [Test]
     public async Task With_one_host_configured_its_rows_are_the_only_ones_and_the_report_has_no_host_column()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline).AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Merged(Local(2026, 1, 21, 12));
 

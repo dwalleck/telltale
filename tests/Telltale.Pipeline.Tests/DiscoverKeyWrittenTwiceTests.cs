@@ -20,7 +20,7 @@ public class DiscoverKeyWrittenTwiceTests
     [Test]
     [Arguments($$"""{ "briefVisitThresholds": { {{Twice}} } }""", " under briefVisitThresholds")]
     [Arguments($$"""{ "statusRoles": { {{Twice}} } }""", " under statusRoles")]
-    [Arguments($$"""{ "minimumGroupSize": { {{Twice}} } }""", " under minimumGroupSize")]
+    [Arguments($$"""{ "github": { {{Twice}} } }""", " under github")]
     [Arguments($$"""{ "jira": { "briefVisitTreatment": { {{Twice}} } } }""", " under jira")]
     [Arguments($$"""{ "holidays": [ "2026-01-19", { "deeper": [ { {{Twice}} } ] } ] }""", " under holidays")]
     [Arguments($$"""{ "briefVisitTreatment": { "timeInStatus": { {{Twice}} } } }""", null)]
@@ -31,6 +31,7 @@ public class DiscoverKeyWrittenTwiceTests
     [Arguments($$"""[ { "briefVisitTreatment": { {{Twice}} } } ]""", "")]
     public async Task Discover_says_that_a_key_is_written_twice_and_under_which_known_setting_and_prints_no_part_of_the_key(string file, string? where)
     {
+        // (A key written twice under minimumGroupSize, a setting the tool no longer has, is RemovedMinimumGroupSizeTests'.)
         // A known setting, a misplaced briefVisitTreatment object, a list inside a setting, the top level, a
         // setting the tool does not know, and a file whose root is a list. Under a part of the real
         // briefVisitTreatment the part's own message speaks, as run's would (D105): the row with no place.

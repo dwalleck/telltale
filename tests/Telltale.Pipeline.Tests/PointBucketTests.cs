@@ -6,7 +6,7 @@ namespace Telltale.Pipeline.Tests;
 /// <summary>
 /// The point bucket is the estimate at the moment the cycle started (GLOSSARY: Point bucket; ADR-0006).
 /// January 2026 for reading the dates: the 5th and 12th are Mondays.
-/// A figure is shown only for a team of five with three assignees behind it (SuppressionTests), so the tests
+/// The fixtures date from when a figure was shown only for a team of five with three assignees behind it, so the tests
 /// that read the table have the fake serve each issue once per team member: a count is five times the issues
 /// the test adds.
 /// </summary>

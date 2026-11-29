@@ -1,5 +1,4 @@
--- Not a metric view: one row per issue and duration, which only the views that apply the minimum group size
--- may read. It lists every duration a median or a P85 is taken of, so that the picking of the two is written
+-- Not a metric view: one row per issue and duration, which only the metric views may read. It lists every duration a median or a P85 is taken of, so that the picking of the two is written
 -- once (duration_figures) for every table of the report.
 -- measure says what the duration is: 'cycle business' and 'cycle calendar' are the cycle time of an issue
 -- delivered in the sprint, in business and in calendar days; 'status' is the business days an issue spent in

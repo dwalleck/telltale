@@ -24,7 +24,7 @@ public class PullRequestHostFailureTests
     [Test]
     public async Task A_backfill_says_what_it_replaced_although_a_pull_request_host_then_fails()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         Delivered(pipeline.Jira, 42, "FAKE-11", points: 3, People.One, days: 1);
         Delivered(pipeline.Jira, 42, "FAKE-12", points: 3, People.Two, days: 1);
@@ -42,7 +42,7 @@ public class PullRequestHostFailureTests
     [Test]
     public async Task Run_still_derives_and_writes_the_report_when_only_a_pull_request_host_failed_and_then_fails()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         Delivered(pipeline.Jira, 42, "FAKE-11", points: 3, People.One, days: 1);
         FakeGitHub.For(pipeline).AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12));
@@ -62,7 +62,7 @@ public class PullRequestHostFailureTests
     [Test]
     public async Task Run_writes_no_report_when_Jira_fails_whatever_the_pull_request_hosts_would_answer()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12));

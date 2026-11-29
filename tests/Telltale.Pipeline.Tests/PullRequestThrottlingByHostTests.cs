@@ -39,7 +39,7 @@ public class PullRequestThrottlingByHostTests
 
     private static (PipelineHarness Pipeline, FakeAdo Ado) AdoOnly()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         return (pipeline, FakeAdo.For(pipeline));
@@ -90,7 +90,7 @@ public class PullRequestThrottlingByHostTests
     [Arguments(HttpStatusCode.TooManyRequests)]
     public async Task GitHub_too_waits_what_a_readable_Retry_After_says_on_an_answer_that_says_its_limit_is_used_up(HttpStatusCode status)
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 22, 12));

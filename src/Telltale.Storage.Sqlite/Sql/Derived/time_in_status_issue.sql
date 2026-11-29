@@ -1,4 +1,4 @@
--- Not a metric view: one row per issue, which only the views that apply the minimum group size may read.
+-- Not a metric view: one row per issue, which only the metric views may read (no query reads a row per issue).
 -- It says, once, which issues are in a status's time in status row for a sprint (GLOSSARY: Time in status):
 -- an issue counts toward a status only if it spent business time there (owner decision D21). One that was in
 -- the status only over a weekend or a holiday has no row here, so it is in neither the row's count nor its

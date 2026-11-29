@@ -702,7 +702,7 @@ public class RealJiraCollectionTests
         """{"issueChangeLogs":[{"issueId":"900001","changeHistories":[{"id":"200001","created":"2026-01-08T15:00:00.000+0000","items":[""" + item + """]}]}]}""";
 
     /// <summary>
-    /// A team of five in sprint 41, so its delivered count is shown (SuppressionTests): five idle issues created
+    /// A team of five in sprint 41: five idle issues created
     /// on Monday 12 January, after every other issue's last update, so the search returns them last. They have no history.
     /// </summary>
     private static void AddTeamAfterTheOthers(FakeJira jira) => jira.AddIdleTeam(Local(2026, 1, 12, 9), 41);

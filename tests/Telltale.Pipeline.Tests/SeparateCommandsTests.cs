@@ -319,7 +319,7 @@ public class SeparateCommandsTests
             .Moved(Local(2026, 1, 22, 9), Workflow.Done);
         jira.AddIssue("FAKE-3", Local(2026, 1, 20, 9))
             .Moved(Local(2026, 2, 2, 11), Workflow.Development);
-        // A team of five in each sprint, so its delivered count is shown (SuppressionTests).
+        // A team of five in each sprint.
         jira.AddTeam(41, 42, 43);
     }
 }

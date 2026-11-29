@@ -12,7 +12,7 @@ namespace Telltale.Cli;
 /// <c>null</c> is refused, not read as the setting being left out. The rules on the statuses and on the
 /// numbers themselves are <see cref="TelltaleSettings.CheckedBriefVisitThresholds"/>'s. The setting has a type
 /// of its own, and <see cref="ConfigFile"/> registers this reader for that type, as it does
-/// <see cref="MinimumGroupSizeConverter"/>.
+/// <see cref="BriefVisitTreatmentConverter"/>.
 /// </summary>
 internal sealed class BriefVisitThresholdsConverter : JsonConverter<BriefVisitThresholdsInMinutes>
 {

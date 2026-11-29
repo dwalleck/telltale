@@ -22,10 +22,10 @@ public class AdoPullRequestsWithoutReviewTests
     private static async Task<(string, string, long, double)[]> FiguresAsync(PipelineHarness pipeline) =>
         [.. await pipeline.QueryAsync<(string, string, long, double)>(Figures)];
 
-    /// <summary>A harness with suppression off, sprints 41 and 42 closed, no GitHub token, and a synthetic Azure DevOps.</summary>
+    /// <summary>A harness with sprints 41 and 42 closed, no GitHub token, and a synthetic Azure DevOps.</summary>
     private static (PipelineHarness Pipeline, FakeAdo Ado) AdoOnly()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         return (pipeline, FakeAdo.For(pipeline));
@@ -133,7 +133,7 @@ public class AdoPullRequestsWithoutReviewTests
     [Test]
     public async Task With_both_hosts_each_has_its_row_and_the_combined_row_counts_every_pull_request_once()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         var ado = FakeAdo.For(pipeline);

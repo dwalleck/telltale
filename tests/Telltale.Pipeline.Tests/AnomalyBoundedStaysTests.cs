@@ -8,8 +8,7 @@ namespace Telltale.Pipeline.Tests;
 /// <summary>
 /// A stay whose start or end comes from a changelog anomaly is not counted as a brief visit, however short it
 /// looks (GLOSSARY: Brief visit; the owner's decision of 2026-11-13, bv-D15 of the brief-status-visits run),
-/// through <c>derive</c> and then <c>query</c>. Every test is about one issue of one person, with both numbers
-/// of the minimum group size at zero, so that the count is shown whatever it is. Each expected row also gives
+/// through <c>derive</c> and then <c>query</c>. Every test is about one issue of one person. Each expected row also gives
 /// the issue count of the status's time in status row: the issue is in the row, and only the brief visit count
 /// says whether its stay was counted. Sprint 41 runs from Monday 5 January 2026, 09:00, to Monday the 19th, 10:00.
 /// </summary>
@@ -67,10 +66,10 @@ public class AnomalyBoundedStaysTests
         return await QueryAsync(pipeline, CountsSql);
     }
 
-    /// <summary>A store of sprint 41 alone, with small-group suppression off.</summary>
+    /// <summary>A store of sprint 41 alone.</summary>
     private static PipelineHarness SprintFortyOne()
     {
-        var pipeline = Scenarios.SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
         return pipeline;
     }

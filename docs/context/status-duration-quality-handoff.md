@@ -2,6 +2,8 @@
 
 Date: 2026-11-12
 
+**Note, 2026-11-28:** this is a dated record of 2026-11-12 and is kept as it was written. Part of it no longer holds. The minimum group size was removed (ADR-0009): no figure is withheld for the number of people behind it, and `CLAUDE.md` forbids a new figure from withholding one. So the section "Privacy must follow the contributors to each figure" and every mention of suppression, of the five-person and three-assignee gates and of baseline suppression below describe a rule the tool no longer has; do not specify or build them. `sprint_team.sql`, `SuppressionTests.cs` and the `suppressed` columns it names are gone. What it says of brief visits was built later (`briefVisitThresholds`, `briefVisitTreatment`).
+
 ## Purpose and safety
 
 The first real-use investigation exposed a distinction between correctly calculating Jira history and measuring the work that actually happened. The next task is to make duration quality visible, then decide whether independent source events can support better measurements.

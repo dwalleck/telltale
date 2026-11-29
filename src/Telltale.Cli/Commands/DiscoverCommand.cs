@@ -139,21 +139,13 @@ internal static class DiscoverCommand
         var storyPointsInFile = Choose(given.StoryPointField, StoryPointField.Option, jira, StoryPointField.Setting, $"jira.{StoryPointField.Setting}", FieldIdProblem("customfield_10016"));
         RequireAll(path, ("--site-url", siteText is null), ("--board", boardId is null), ("--time-zone", timeZone is null), ("--backfill-start", backfillStart is null));
 
-        // The minimum group size has no option and discover never changes it, so what the file holds is what
-        // run would load. It is refused here, by the loader's own reading and rule: a rerun on numbers run
-        // would refuse stops before Jira is asked anything and before a change is listed that is then not
-        // made (owner decision D70). The check of the text about to be written still covers it.
+        // minimumGroupSize is a setting the tool no longer has (ADR-0009), and run refuses a file that has it,
+        // whatever is written under it. A rerun on such a file stops here, with what run would say, before Jira
+        // is asked anything and before a change is listed that is then not made. Nothing under the setting is
+        // read. The check of the text about to be written still covers it.
         if (root.ContainsKey("minimumGroupSize"))
         {
-            try
-            {
-                // The file was read, so each setting is written once, and here is its text as it was typed.
-                ConfigFile.RequireMinimumGroupSize(AsWritten(previous!, "minimumGroupSize").Single(), path);
-            }
-            catch (UserFacingException exception)
-            {
-                throw RunWouldRefuse(path, exception);
-            }
+            throw RunWouldRefuse(path, ConfigFile.MinimumGroupSizeRemoved(path));
         }
 
         // The brief visit thresholds are the owner's as well: discover never writes, changes or removes them.
@@ -221,14 +213,6 @@ internal static class DiscoverCommand
         root["abandonedResolutionIds"] ??= new JsonArray();
         Set(root, "timeZone", timeZone!, "timeZone", changes);
         root["holidays"] ??= new JsonArray();
-
-        // The minimum group size is written only into a new file, with its default numbers, so the owner sees
-        // the rule and where to change it (owner decision D69). In a file that exists the setting is the
-        // owner's, absent or present: leaving it out there is a choice, and discover does not undo it.
-        if (previous is null)
-        {
-            root["minimumGroupSize"] = ConfigFile.Written(MinimumGroupSize.Default);
-        }
 
         foreach (var change in changes)
         {
@@ -545,6 +529,7 @@ internal static class DiscoverCommand
         }
         catch (JsonException) when (keys.KeyIsWrittenTwice)
         {
+            RequireNoMinimumGroupSize(text, path);
             RequireReadableBriefVisitTreatment(text, path);
             throw Unreadable(path, keys.SettingOfKeyWrittenTwice is { } setting ? $"a key is written twice under {setting}" : "a key is written twice");
         }
@@ -553,6 +538,32 @@ internal static class DiscoverCommand
             // The walk read the whole file and found nothing, so this is not expected. Whatever the reader
             // refused, its message is not passed on: it can quote the file.
             throw Unreadable(path, "it is not JSON the tool can read");
+        }
+    }
+
+    /// <summary>
+    /// For a file in which a key is written twice. <c>minimumGroupSize</c> is a setting the tool no longer has,
+    /// and <c>run</c> refuses a file that has it at the setting's first token, so also when the setting, or a
+    /// key under it, is the one written twice. Discover says what run would say: told to correct the key
+    /// written twice, the owner would do so and only then be told to delete the setting. A file without the
+    /// setting comes back from here.
+    /// </summary>
+    private static void RequireNoMinimumGroupSize(string text, string path)
+    {
+        IReadOnlyList<string> written;
+        try
+        {
+            written = AsWritten(text, "minimumGroupSize");
+        }
+        catch (JsonException)
+        {
+            // The walk that found the key written twice read the whole file, so this one does too.
+            return;
+        }
+
+        if (written.Count > 0)
+        {
+            throw RunWouldRefuse(path, ConfigFile.MinimumGroupSizeRemoved(path));
         }
     }
 

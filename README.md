@@ -2,7 +2,7 @@
 
 Telltale is a .NET command-line tool that collects a team's delivery data into one local SQLite store and reports team-level flow metrics per sprint.
 
-It reports on the team's work, never on individuals. Person fields are hashed before they are stored, and by default a figure that covers too few people is withheld.
+It names no person: person fields are hashed before they are stored, and its reports are of the team's work. No figure is withheld for the number of people behind it.
 
 ## Status
 
@@ -18,27 +18,22 @@ One markdown file per sprint, with:
 - **Cycle time by point bucket:** median and 85th percentile, in business days, for issues grouped by story points.
 - **Time in status:** how many issues spent time in each workflow status, their median time and total business days. Totals sum issue time within the sprint and membership windows, not effort.
 - **Baseline columns:** cycle-time medians and P85s and time-in-status medians pooled over a fixed list of earlier sprints, for comparison.
-- **Pull request timing:** when the configuration has the `github` setting, the `ado` setting (Azure DevOps) or both, how many pull requests of the listed repositories got their first code review in the sprint, how many their first code approval and how many were merged in it, each with the median and the P85 of the wait since the pull request was opened, in elapsed days and in business days; and under that, how many pull requests had no first code review when the sprint closed. With both settings each host has its own rows, beside combined ones. These figures are not subject to the minimum group size. See [Pull requests](#pull-requests).
+- **Pull request timing:** when the configuration has the `github` setting, the `ado` setting (Azure DevOps) or both, how many pull requests of the listed repositories got their first code review in the sprint, how many their first code approval and how many were merged in it, each with the median and the P85 of the wait since the pull request was opened, in elapsed days and in business days; and under that, how many pull requests had no first code review when the sprint closed. With both settings each host has its own rows, beside combined ones. See [Pull requests](#pull-requests).
 - **Method note and data quality footer:** how the figures were computed and what was left out.
-- **Brief visit lines in the footer:** when the configuration lists statuses under `briefVisitThresholds`, one line for each listed status that has a row in the sprint's time in status table, or had one before any brief visit was left out, says how many of the issues in the row before anything was left out had a visit shorter than the status's threshold, or reads `suppressed`. A listed status that had no such row has no line, and a sprint whose tables are withheld has none. No figure is changed because of a brief visit unless `briefVisitTreatment` says so. See [Brief visit thresholds](#brief-visit-thresholds).
-- **A cycle time line in the footer:** when a listed status has the role `work`, the footer's last line says how many of the sprint's delivered issues have a cycle that starts with a brief visit, or reads `suppressed`.
+- **Brief visit lines in the footer:** when the configuration lists statuses under `briefVisitThresholds`, one line for each listed status that has a row in the sprint's time in status table, or had one before any brief visit was left out, says how many of the issues in the row before anything was left out had a visit shorter than the status's threshold. A listed status that had no such row has no line. No figure is changed because of a brief visit unless `briefVisitTreatment` says so. See [Brief visit thresholds](#brief-visit-thresholds).
+- **A cycle time line in the footer:** when a listed status has the role `work`, the footer's last line says how many of the sprint's delivered issues have a cycle that starts with a brief visit.
 - **What leaving brief visits out adds:** when `briefVisitTreatment` sets `exclude` for time in status or for cycle time, a line under the heading says which of the two were adjusted, and the method note says what was left out, why, and what that does not do. With `exclude` for time in status, the row of every listed status is marked `(adjusted: see the footer)` and each brief visit line goes on to the number of issues left out of the row. With `exclude` for cycle time, the cycle time table has a note under it. See [Brief visit treatment](#brief-visit-treatment).
 
 Time is counted in business days in the team's time zone, skipping weekends and the configured holidays. The definitions are in [`GLOSSARY.md`](GLOSSARY.md).
 
 ## Privacy rules
 
-The rule of the design is that no person is named. Since 2026-11-28 a figure may be grouped by person as a pseudonymous result, outside the sprint report, and the minimum group size is retired ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md)). The tool has not caught up: it gives no result grouped by person, and it still withholds small groups as the points below describe (see [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md) and [ADR-0008](docs/adr/0008-minimum-group-size-is-a-configurable-default.md), both superseded):
+The rule is that no person is named ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md), which supersedes part of [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md)):
 
-- **No per-person results.** Jira account IDs, and the account IDs of pull request authors, are hashed with a secret salt before storage. Names, emails, logins and issue keys are not stored, and nothing is stored of who reviewed a pull request. No setting changes this.
-- **Small groups are withheld by default.** A sprint needs a team of at least five, and a figure needs at least three distinct assignees behind it. Anything short of that reads `suppressed`.
-- **The two numbers are a setting.** `minimumGroupSize` in the configuration file sets other numbers. A number of zero turns its check off, and with both at zero nothing is withheld. See [Minimum group size](#minimum-group-size).
-- **With `assigneesBehindAFigure` at zero or one, a figure in a report can be the work of a single person.** The people are still not named, but anyone who knows who did the work can tell whose figure it is.
-- **A report written below the defaults says so.** When either number is below its default, a line under the report's heading gives the numbers in force, or says that small-group suppression is off. The method note of every report states the rule the report was written under.
-- **The rule lives in the database views.** `report` and `query` both read through them, so neither can show a figure that the numbers in force withhold.
-- **Pull request figures are not withheld for group size.** The two pull request views apply neither number, whatever `minimumGroupSize` says, and still give nothing per person. See [Pull requests](#pull-requests).
-- **Opening the database file in another program bypasses the rule.** That program reads every table.
-- **Whoever edits the configuration file is trusted with it.** The rule is applied to each brief visit count on its own. Someone who derives twice under different `briefVisitThresholds` can subtract one shown count from the other, and the difference can rest on fewer people than the numbers in force allow. Someone who derives twice under different values of `briefVisitTreatment` can set a figure under `count` beside the same figure under `exclude`, which says something about the issues left out even when their count is withheld. See [Brief visit thresholds](#brief-visit-thresholds) and [Brief visit treatment](#brief-visit-treatment).
+- **No names.** Jira account IDs, and the account IDs of pull request authors, are hashed with a secret salt before storage. Names, emails, logins and issue keys are not stored, and nothing is stored of who reviewed a pull request. No setting changes this.
+- **No figure is withheld for the number of people behind it.** A sprint of one person, a point bucket one person worked on and a count of nothing are all shown. Such a figure is in effect about that person, to anyone who knows who did the work. The tool had a minimum group size that withheld such figures; it was removed on 2026-11-28.
+- **Nothing is grouped by person.** No report and no metric view gives a figure per person. ADR-0009 allows one later, as a pseudonymous result outside the sprint report; none is built.
+- **`report` and `query` read only the metric views.** The views give no person's hash and no issue ID. Opening the database file in another program reads every table, the hashes and the issue IDs included.
 
 ## Requirements
 
@@ -99,7 +94,7 @@ Run it from a working folder outside your clone of this repository, so the store
    telltale discover --site-url https://example.atlassian.net/ --board 42 --time-zone America/Chicago --backfill-start 2026-07-01
    ```
 
-3. **Review `config/telltale.json`.** Give every status a role (`not started`, `work`, `blocked` or `done`); at least one must be `done`. List the resolutions that mean an issue was abandoned, the company holidays, and the baseline sprint IDs. `discover` wrote `minimumGroupSize` with its default numbers; leave it, or see [Minimum group size](#minimum-group-size). To count brief visits, add `briefVisitThresholds` by hand; see [Brief visit thresholds](#brief-visit-thresholds). To leave them out of time in status or cycle time, add `briefVisitTreatment` as well; see [Brief visit treatment](#brief-visit-treatment).
+3. **Review `config/telltale.json`.** Give every status a role (`not started`, `work`, `blocked` or `done`); at least one must be `done`. List the resolutions that mean an issue was abandoned, the company holidays, and the baseline sprint IDs. To count brief visits, add `briefVisitThresholds` by hand; see [Brief visit thresholds](#brief-visit-thresholds). To leave them out of time in status or cycle time, add `briefVisitTreatment` as well; see [Brief visit treatment](#brief-visit-treatment).
 
 4. **Fetch the history.**
 
@@ -136,7 +131,7 @@ Writes `config/telltale.json` from what the Jira site says about the board. The 
 
 A rerun keeps what the file already says, and saves a backup of the file before rewriting it.
 
-A new file gets `minimumGroupSize` with five and three. A rerun never changes the setting: it keeps the numbers the file has, and does not add the setting to a file without it.
+A rerun on a file that still has `minimumGroupSize` stops before it asks Jira anything, with what `run` says of such a file (see [Minimum group size](#minimum-group-size)).
 
 `discover` never writes `briefVisitThresholds`. A rerun keeps the setting as the file has it and never changes or removes it. A rerun on a file whose `briefVisitThresholds` would be refused writes nothing and leaves the file untouched. It prints `discover did not write <file>, because run would refuse it:` followed by the message `run` would give.
 
@@ -173,7 +168,7 @@ A request that fails in a way that can pass by itself is sent again up to five t
 
 ### `derive`
 
-Drops and rebuilds every derived table and view from the raw data: issue cycles, time in each status, sprint windows and the metric views. Run it after changing `statusRoles`, `abandonedResolutionIds`, `holidays`, `timeZone`, `baselineSprintIds`, `minimumGroupSize`, `briefVisitThresholds` or `briefVisitTreatment`. It calls no Jira.
+Drops and rebuilds every derived table and view from the raw data: issue cycles, time in each status, sprint windows and the metric views. Run it after changing `statusRoles`, `abandonedResolutionIds`, `holidays`, `timeZone`, `baselineSprintIds`, `briefVisitThresholds` or `briefVisitTreatment`. It calls no Jira.
 
 ### `report [--sprint <id>]`
 
@@ -185,19 +180,19 @@ Runs `sync`, `derive` and `report` in one step. When Jira cannot be read the run
 
 ### `query "<sql>"`
 
-Runs one `SELECT` over the metric views and prints the rows as a markdown table. Use `--file <path>` to read the SQL from a file. It reads only the metric views, so withheld figures stay withheld. The two pull request views, `pr_timing_per_sprint` and `pr_without_review_per_sprint`, withhold nothing for group size: their figures are not subject to `minimumGroupSize` (see [Pull requests](#pull-requests)), and they give no figure per person.
+Runs one `SELECT` over the metric views and prints the rows as a markdown table. Use `--file <path>` to read the SQL from a file. It reads only the metric views, which give no figure per person, no person's hash and no issue ID. No figure is withheld for the number of people behind it, so no view has a `suppressed` column.
 
 ```
 telltale query "SELECT * FROM delivered_per_sprint"
 ```
 
-The main views are `delivered_per_sprint`, `cycle_time_per_sprint_and_bucket`, `time_in_status_per_sprint`, `baseline_cycle_time_per_bucket`, `baseline_time_in_status`, `data_quality`, `brief_visits_per_sprint` and `cycle_starts_with_brief_visit_per_sprint`. `minimum_group_size` holds the two numbers the derived data was built under, and `brief_visit_treatment` the treatment of brief visits it was built under.
+The main views are `delivered_per_sprint`, `cycle_time_per_sprint_and_bucket`, `time_in_status_per_sprint`, `baseline_cycle_time_per_bucket`, `baseline_time_in_status`, `data_quality`, `brief_visits_per_sprint` and `cycle_starts_with_brief_visit_per_sprint`. `brief_visit_treatment` holds the treatment of brief visits the derived data was built under.
 
-`brief_visits_per_sprint` has one row per sprint and status listed under `briefVisitThresholds` that had a row in the sprint's time in status table before any brief visit was left out: the threshold in minutes, the count, and a `suppressed` flag. A withheld count is `NULL` with `suppressed` at 1. While brief visits are counted, that is every listed status with a row in the time in status table. Under `exclude` for time in status, a status whose every issue was left out has a row here and none in `time_in_status_per_sprint`. Without `briefVisitThresholds` the view has no rows.
+`brief_visits_per_sprint` has one row per sprint and status listed under `briefVisitThresholds` that had a row in the sprint's time in status table before any brief visit was left out: the threshold in minutes and the count, which is 0 when no issue had a brief visit. While brief visits are counted, that is every listed status with a row in the time in status table. Under `exclude` for time in status, a status whose every issue was left out has a row here and none in `time_in_status_per_sprint`. Without `briefVisitThresholds` the view has no rows.
 
-The view has two more columns, `left_out_issue_count` and `left_out_suppressed`: the number of issues left out of the status's time in status row, and its flag. Under `exclude` for time in status, a withheld number is `NULL` with `left_out_suppressed` at 1. Under `count` nothing is left out: the number is empty (`NULL`) beside a flag of 0.
+The view has one more column, `left_out_issue_count`: the number of issues left out of the status's time in status row. Under `exclude` for time in status it is 0 when nobody was left out. Under `count` nothing is left out and the number is empty (`NULL`).
 
-`cycle_starts_with_brief_visit_per_sprint` has one row per sprint when a listed status has the role `work`, and no rows otherwise: `issue_count`, the number of the sprint's delivered issues whose cycle starts with a brief visit, and a `suppressed` flag. The number is the same under either treatment.
+`cycle_starts_with_brief_visit_per_sprint` has one row per sprint when a listed status has the role `work`, and no rows otherwise: `issue_count`, the number of the sprint's delivered issues whose cycle starts with a brief visit, which is 0 when there is none. The number is the same under either treatment.
 
 `brief_visit_treatment` has one row with two columns, `time_in_status` and `cycle_time`, each `count` or `exclude`. A figure of `time_in_status_per_sprint` or `cycle_time_per_sprint_and_bucket` looks the same under either treatment, so read this view beside it to know which one it was measured under.
 
@@ -229,9 +224,6 @@ The view has two more columns, `left_out_issue_count` and `left_out_suppressed`:
   // The earlier sprints to compare against. Choose them once and leave the list alone.
   // Optional; without it reports show no baseline.
   "baselineSprintIds": ["41", "42", "43"],
-  // The smallest team a sprint needs, and the fewest distinct assignees a figure needs behind it.
-  // Zero turns that check off. Optional; without it the numbers are five and three.
-  "minimumGroupSize": { "team": 5, "assigneesBehindAFigure": 3 },
   // Status ID to the shortest believable stay, in minutes. Optional; without it no status is checked.
   "briefVisitThresholds": {
     "10001": 5,
@@ -273,7 +265,6 @@ The view has two more columns, `left_out_issue_count` and `left_out_suppressed`:
 | `timeZone` | An IANA time zone ID of the form `Area/City`. | `"America/Chicago"` |
 | `holidays` | A list of dates, each as `"yyyy-MM-dd"`. May be empty. | `["2026-12-25"]` |
 | `baselineSprintIds` | A list of sprint IDs, each a quoted string of digits. Optional. | `["41", "42"]` |
-| `minimumGroupSize` | An object with the two numbers `team` and `assigneesBehindAFigure`. Each is a whole number of zero or more, written in plain digits, not quoted, with no fraction and no exponent, and no greater than 2,147,483,647. Optional; when it is present both numbers are required. | `{ "team": 5, "assigneesBehindAFigure": 3 }` |
 | `briefVisitThresholds` | An object of status ID (a string of digits, as in `statusRoles`) to threshold: a number of minutes greater than zero, not quoted. A fraction is allowed. Each status must be in `statusRoles` with a role other than `done`, and may be listed once. Optional; may be empty. | `{ "10001": 5, "10002": 0.5 }` |
 | `briefVisitTreatment` | An object with the parts `timeInStatus` and `cycleTime`, each `"count"` or `"exclude"`. Optional, and so is each part: a part left out is `"count"`. `"count"` changes no figure. `"exclude"` for `timeInStatus` leaves the time of every brief visit to a listed status out of time in status. `"exclude"` for `cycleTime` gives a delivered issue whose cycle starts with a brief visit no cycle time. `"exclude"` needs a status listed in `briefVisitThresholds`, and for `cycleTime` one with the role `work`. | `{ "timeInStatus": "exclude", "cycleTime": "count" }` |
 | `github` | An object. Optional. `repositories` is required: a list of repositories, each as `"owner/name"`, and only these are read. `opsTeam` is optional: the team whose reviews are not code reviews, as `"organization/team-slug"`. `apiUrl` is optional: the absolute `https://` address of the REST API, for GitHub Enterprise Server the host's address followed by `/api/v3/`; without it the address is `https://api.github.com/`. After changing the address, run `backfill`: every other command refuses until then. `collectFrom` is optional: a date as `"yyyy-MM-dd"`; a pull request last updated before the start of that day (UTC) is not collected. It bounds last activity, not opening, so a pull request opened earlier and reviewed or merged since is still read. Without it there is no bound. The date says what is brought into the store, not what is kept up to date: after the date is moved forward, a pull request the store already holds is still compared with the list and updated, however old, so one stored as open that closed before the new date is stored as closed. To reach such pull requests a read goes on past a page of pull requests too old to collect while stored ones are still to come, which can cost list pages and no review requests. After moving the date back, run `backfill`: a `sync` stops at the first page of unchanged pull requests and would not reach the older ones. A sprint that began before the date is covered only in part and is marked so (see "Coverage" under [Pull requests](#pull-requests)). The token is a secret and has no place here. | `{ "repositories": ["example-org/payments"] }` |
@@ -285,10 +276,7 @@ Things that are refused when the file is loaded, with a message that names the f
 - **A sprint's name** in place of its ID. The ID is the number in the sprint's address in Jira (`sprint=41`).
 - **A time zone abbreviation or offset**, such as `CST` or `UTC-6`. Neither carries the daylight-saving rules that business days depend on. US zones are `America/New_York`, `America/Chicago`, `America/Denver`, `America/Phoenix` and `America/Los_Angeles`.
 - **Any other date form**, such as `"11/26/2026"` or a date with a time.
-- **A `minimumGroupSize` number that is not a whole number of zero or more in plain digits**: a negative number, a fraction (`2.5`, and `5.0` as well), an exponent (`1e1`), a number greater than 2,147,483,647, a quoted number (`"5"`), `null`, `true` or `false`. The message names the number, for example `minimumGroupSize.team must be written as a whole number of zero or more.`
-- **`minimumGroupSize` with one of its numbers missing, or written as anything but an object**, such as `null`, `false`, `0` or `"off"`. To turn the rule off, write both numbers as zero. For five and three, leave the setting out.
-- **Any other name inside `minimumGroupSize`**, including `team` with another capitalization: `minimumGroupSize.cohort is not a setting the tool knows.`
-- **A `minimumGroupSize` number written twice**: `minimumGroupSize.team is written twice.`
+- **`minimumGroupSize`, whatever is written under it.** The tool no longer has the setting (see [Minimum group size](#minimum-group-size)).
 - **A status under `briefVisitThresholds` that is not in `statusRoles`**, which catches a mistyped status ID: `briefVisitThresholds: every status listed must be a status in statusRoles, and one is not.` The messages of the setting's own rules, the six listed here, never quote a status ID or a threshold. A file that is not valid JSON (a status ID written without quotes, for example) is refused by every command, and by `discover`, with the line and the position of the fault and no text from the file: `it is not JSON the tool can read, and the fault is at line 12, position 5`. `discover` does not quote a key that is written twice, wherever in the file it is: it says that a key is written twice, and under which setting when the setting is one the tool knows. A part of `briefVisitTreatment` written twice gets the message `run` gives for it.
 - **A status with the role `done` under `briefVisitThresholds`**: `briefVisitThresholds: a status with the role done cannot be listed, and one is. A done status has no time in status row.`
 - **A threshold that is not a number greater than zero**: zero, a negative number, a quoted number (`"5"`), `null`, `true` or `false`, a list or an object. The message is `briefVisitThresholds: every threshold must be written as a number of minutes greater than zero, and one is not.`
@@ -311,35 +299,23 @@ About `holidays`:
 
 ### Minimum group size
 
-`minimumGroupSize` holds the two numbers of the rule that withholds figures resting on few people:
+`minimumGroupSize` is a setting the tool no longer has. It held the two numbers of a rule that withheld figures resting on few people, and the rule was removed on 2026-11-28 ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md)): no figure is withheld for the number of people behind it.
 
-- `team`: the fewest distinct assignees a sprint needs. A sprint with fewer reads `suppressed` for its delivered count and both tables.
-- `assigneesBehindAFigure`: the fewest distinct assignees among the issues one figure is computed from. It governs two things:
-  - A row of either table with fewer assignees behind it keeps its issue count and reads `suppressed` for its figures.
-  - A sprint with fewer assignees among its delivered issues reads `suppressed` for its delivered count, and its cycle time table reads `suppressed` with no rows and no counts. Its time in status table keeps its rows.
+A configuration file that still has the setting is refused by every command, whatever is written under it, and nothing written under it is repeated:
 
-Without the setting the numbers are five and three, and writing five and three gives the same reports as leaving it out. The numbers apply to the baseline sprints, to the footer's two counts of the whole store and to its brief visit counts as well.
-
-To change the rule, write other numbers. Any two whole numbers from zero to 2,147,483,647 are accepted, above the defaults as well as below, and the number behind a figure may be greater than the team number.
-
-To turn one check off, write zero for it. With both at zero the rule is off and no report reads `suppressed` anywhere:
-
-```jsonc
-"minimumGroupSize": { "team": 0, "assigneesBehindAFigure": 0 }
+```
+The configuration file config/telltale.json is not valid: minimumGroupSize is a setting the tool no longer has, because no figure is withheld for the number of people behind it. Delete it from the file.
 ```
 
-One is not zero. With `assigneesBehindAFigure` at 1, a row made only of unassigned issues is still withheld, and so is a footer count with nobody behind it.
+Delete the setting's line from the file. `discover` no longer writes it into a new file, and a rerun on a file that has it stops with the same message before it asks Jira anything.
 
-After changing the setting, run `telltale derive`, or `telltale run`, which includes it. Until then `report` and `query` stop with `minimumGroupSize in the configuration file changed since the derived data was built. Run derive first.` No `backfill` is needed.
+After upgrading from a version that had the rule, run `telltale derive` once (see [Upgrading](#upgrading)); no `backfill` is needed. With both numbers at zero the figures of a report are what they were. What is gone from a report:
 
-What a report then shows:
+- the line under the heading that gave the numbers in force, or said that small-group suppression is off;
+- the method note's paragraphs on the rule and on who counts as an assignee, in whose place one line says that no person is named;
+- the word `suppressed`, in every table and every footer line. A count of nothing reads `0`.
 
-- **Either number below its default:** a line under the heading gives both numbers and says what that allows. With four and two the whole line is `Minimum group size in this report: a minimum team of four (below the default of five) and a minimum of two assignees behind a figure (below the default of three). A sprint with a team smaller than five can be reported, and a figure may rest on the work of fewer people than the default allows.`
-- **Both numbers zero:** the line reads `Small-group suppression is off: a figure in this report may rest on the work of one or two people.`
-- **Both numbers at or above their defaults:** no line.
-- **In every case:** the method note describes the rule with the numbers in force, or says that small-group suppression is off.
-
-The setting changes only this rule. Person fields are still hashed before they are stored, and no report or view is grouped by person.
+Every metric view lost its `suppressed` columns, and the views `minimum_group_size` and `sprint_team` are gone, so a saved query that names one of them has to change.
 
 ### Pull requests
 
@@ -355,7 +331,7 @@ Each row has the number of pull requests (`sample_count`) and four figures: the 
 - **Dismissed reviews.** GitHub does not say what a dismissed review had been, and a review keeps the outcome it had when it was first collected. An approval collected before it was dismissed stays an approval. A review already dismissed when first collected is a code review and not an approval, and because it may have been one, a pull request with such a review before its first known approval has no first code approval in any figure.
 - **When the Ops team cannot be read.** That is when GitHub refuses the team (it answers 403 or 404) or gives an answer the tool cannot read as a list of members. The sync goes on and says so on standard error. It reads the pull requests and no review, since a review cannot be classified without the team. Until a later sync reads the team, the GitHub rows of `first_code_review` and `first_code_approval` in `pr_timing_per_sprint` have `coverage` `reviews not read` and no count, for every sprint, and the report says they are not shown; `merge` is unaffected. The next sync that reads the team asks for the reviews it could not read. A failure to get an answer at all (the connection, the proxy, a rate limit, a token GitHub does not take) says nothing about the team: it ends the sync as a failed read of GitHub, to be run again.
 - **Elapsed days.** The figure is the wait divided by 24 hours, weekends and holidays included.
-- **Privacy.** The store keeps when a pull request was opened, merged and closed, its author as a salted hash, and for each review its time and its class. It keeps no title, branch name, login or comment text, and nothing of who reviewed. Pull request figures are not subject to the minimum group size: `minimumGroupSize` withholds none of them, and they are never grouped by person.
+- **Privacy.** The store keeps when a pull request was opened, merged and closed, its author as a salted hash, and for each review its time and its class. It keeps no title, branch name, login or comment text, and nothing of who reviewed. Pull request figures are never grouped by person.
 - **A changed list.** After changing `repositories`, run `sync` to read a newly listed repository and `derive` to recount, or `run`, which does both. A GitHub repository that the last finished read of the host did not go through has its whole list read by that `sync`, not only as far as the first page with nothing new: that covers a repository listed for the first time and one listed again after it was taken out, of which the store may hold some pull requests and not others. Until a sync has read a newly listed repository, a `derive` alone gives the host's rows the `coverage` `repository not read`: what the store lacks of that repository is not counted as zero, and the report says so. Pull requests of a repository taken off the list stay in the store and are in no figure.
 
 #### Azure DevOps
@@ -380,7 +356,7 @@ Under the pull request table the report has a second table, **Without a first co
 - **What had been submitted.** `no_activity`, `automation_only` and `ops_only` split `waiting` and `closed_without_review` together and add up to them; they are not further pull requests. `ops_only` is something by the Ops team, whatever automation did besides, and is null for `ado`, which has no Ops team. `automation_only` is something by automation and nothing by the Ops team. `no_activity` is nothing, or only the author's own: the history was read and holds nothing else.
 - **A history that was not read.** On either host it is a single pull request whose reviews (on Azure DevOps: threads) were refused (with a 403 or 404), did not come to an end or were not understood. Any other failure of such a request is the host or the route to it and stops the read of the host at once, on either host: no answer in time or a 5xx after the retries, a throttle that asks for too long a wait, the 15 minutes a command may spend on failures used up, the proxy, a token the host does not take (401). For the single pull request the sync says so on standard error and goes on, stores the pull request without them, gives no first code review or first code approval wait for that pull request alone unless an earlier collection already stored the review or approval that ends it (what was not read is later, so it cannot come first), and asks for them again at every sync until they are read. Three such pull requests one after another stop the sync as a failed read of the host; one already stored this way is not counted among the three. The pull requests read before the stop are stored (see `backfill`); on Azure DevOps that takes the threads of at least one pull request read whole before it, and otherwise nothing of that read is stored. On GitHub it is also every pull request whose reviews were not read while the Ops team could not be. When the reviews of such a stored pull request are read later and the store no longer says who its author is (a `backfill` under a new salt clears every stored author hash, and the list did not give the pull request), the sync first asks GitHub for that one pull request to learn its author, so that the author's own review is not taken for a code review. That is the only time a single pull request is asked for. If GitHub refuses it or its answer cannot be read, the pull request stays as it is, its reviews not read, and the sync says so and goes on.
 - **Coverage.** The view has the `host_scope`, `host_scope_position` and `coverage` of `pr_timing_per_sprint` for `first_code_review` (see "More than one host"). Under any coverage but `read` and `complete` the numbers are of what the store holds, and one that would be 0 is `NULL`, printed as `not known`: not a count of zero. That includes a host's row of a sprint that began before its `collectFrom` date, which is `partial`. A later sprint is `read`, with one gap on GitHub: a pull request left open and not updated since before `github.collectFrom` is not collected, so it is in no sprint's `waiting` number. An Azure DevOps pull request whose own threads were not read does not change the host's coverage; it is counted under `history_not_read`.
-- **Not withheld.** Like the pull request figures, these numbers are not subject to the minimum group size, and none is per person.
+- **Not per person.** Like the pull request figures, none of these numbers is of a person.
 
 #### More than one host
 
@@ -404,23 +380,17 @@ Every row of `pr_timing_per_sprint` says whose pull requests it is of, in `host_
 
 What a report then shows. A status's row, here and in the next list, is its row in the sprint's time in status table before any brief visit was left out. While brief visits are counted, the default, that is the row the table shows. Under `exclude` for time in status the table shows what remains, which can be fewer issues or no row at all; see [Brief visit treatment](#brief-visit-treatment).
 
-- **One line per listed status at the end of the footer**, in board order, for each listed status that has such a row. A shown count reads `Development: 4 issues had a visit shorter than 5 minutes`. A withheld one reads `Development: issues with a visit shorter than 5 minutes: suppressed`.
+- **One line per listed status at the end of the footer**, in board order, for each listed status that has such a row. A count reads `Development: 4 issues had a visit shorter than 5 minutes`, and a count of nothing `Development: 0 issues had a visit shorter than 5 minutes`.
 - **The count is of issues in that row**, each counted once, so it is never larger than that row's issue count. Under `exclude` for time in status it can be larger than the issue count the table shows.
-- **One more line when a listed status has the role `work`**, after those: `Delivered issues whose cycle starts with a brief visit, which are in the cycle time figures: 4`. That is its wording while brief visits are counted for cycle time, the default; under `exclude` for cycle time it says the issues have no cycle time. A cycle starts with a brief visit when the stay that begins where the cycle starts is one. The line is there for every sprint, also one with a team smaller than `team`, where it reads `suppressed`.
+- **One more line when a listed status has the role `work`**, after those: `Delivered issues whose cycle starts with a brief visit, which are in the cycle time figures: 4`. That is its wording while brief visits are counted for cycle time, the default; under `exclude` for cycle time it says the issues have no cycle time. A cycle starts with a brief visit when the stay that begins where the cycle starts is one. The line is there for every sprint, and a number of nothing reads `0`.
 - **A paragraph at the end of the method note** says what a brief visit is, what the footer's last line counts and that the line was added on 2026-11-16, and that the rule was added on 2026-11-12, after the first run on real data. While brief visits are counted for both metrics, the default, it says that they are counted and no figure was excluded or corrected; when either metric leaves them out it says what was left out and why instead.
 - **No other figure changes**, unless `briefVisitTreatment` says so (see [Brief visit treatment](#brief-visit-treatment)). The medians, totals and counts are what they are without the setting, and so is the footer's changelog anomaly count: a brief visit is not a changelog anomaly, and `derive` and `run` print nothing about it.
 - **There is no baseline count.** To see a baseline sprint's counts, run `telltale report --sprint <id>` on that sprint.
 
-How the minimum group size applies:
+What the counts can be combined into:
 
-- A count is withheld when that row has, or with nothing left out would have, its figures withheld, or when fewer than `assigneesBehindAFigure` distinct assignees (three by default) are among the issues counted.
-- A count of zero is withheld too, so a zero and a withheld count both read `suppressed`.
-- A sprint with a team smaller than `team` (five by default) has no brief visit lines.
-- With `assigneesBehindAFigure` at zero no count is withheld, and a count of zero reads `0 issues had a visit shorter than 5 minutes`.
-- The number in the cycle time line is withheld when the sprint's delivered count is withheld, when fewer than `assigneesBehindAFigure` distinct assignees are among the issues it counts, and when it is zero. With `assigneesBehindAFigure` at zero a number of zero reads `0`.
-- A shown count can be subtracted from that row's issue count, which gives the number of issues with no brief visit. That number is not checked against the minimum group size. Under `exclude` for time in status the table shows the issue count of what remains and not of that row, so the subtraction there gives another number; see [Brief visit treatment](#brief-visit-treatment).
-- The number in the cycle time line can be combined with shown brief visit counts to say something about a withheld one: the issues it counts are often among those the per-status counts count. The number is not withheld for it.
-- Each derive's counts are checked on their own. Deriving under one threshold and then under another gives two counts whose difference is the number of issues with a stay between the two thresholds, and that difference can rest on one or two people. The tool does not prevent this: whoever edits the configuration file is trusted with it, as whoever opens the database file is.
+- A count can be subtracted from that row's issue count, which gives the number of issues with no brief visit. Under `exclude` for time in status the table shows the issue count of what remains and not of that row, so the subtraction there gives another number; see [Brief visit treatment](#brief-visit-treatment).
+- Deriving under one threshold and then under another gives two counts whose difference is the number of issues with a stay between the two thresholds.
 
 After changing the setting, run `telltale derive`, or `telltale run`, which includes it. Until then `report` and `query` stop with `briefVisitThresholds in the configuration file changed since the derived data was built. Run derive first.` No `backfill` is needed. Writing the same length of time another way (`6`, `6.0`) is not a change.
 
@@ -439,7 +409,7 @@ What each value does to each figure:
 - A status that is not listed under `briefVisitThresholds` is untouched.
 - The brief visit counts and the number in the footer's cycle time line are the same under either treatment. Under `exclude` for time in status a count is of the issues that were in the status's row before anything was left out.
 - Leaving out is not a correction. No length is estimated or replaced, and the adjusted figures describe the issues that were moved on time, which may not be typical.
-- Samples get smaller. More rows and buckets read `suppressed` than under `count`, and a bucket's P85 can be its largest value.
+- Samples get smaller, and a bucket's P85 can be its largest value.
 - The raw history is not changed by a treatment. Change the setting and derive again to measure the other way.
 
 What a report then shows, with either part as `exclude`:
@@ -450,15 +420,12 @@ What a report then shows, with either part as `exclude`:
 - **One note under the cycle time table**, with `exclude` for cycle time, whatever the table holds: `A delivered issue whose cycle starts with a brief visit has no cycle time and is not in this table (adjusted: see the footer).` The footer's cycle time line then reads `Delivered issues whose cycle starts with a brief visit, which have no cycle time: 4`.
 - **The method note's paragraph on brief visits** states the treatment of each metric, what was left out, why, what leaving out does not do, and that leaving out was added on 2026-11-16, after results had been seen.
 
-How the minimum group size applies:
+What the figures can be combined into:
 
-- Every figure is checked on what remains. A row or a bucket left with fewer than `assigneesBehindAFigure` distinct assignees behind it reads `suppressed` for its figures, and a baseline figure reads `suppressed` when any baseline sprint's adjusted row does.
-- A brief visit count is checked against the row before anything was left out, so it can be shown beside a row that reads `suppressed`.
-- The number of issues left out of a row is withheld when fewer than `assigneesBehindAFigure` distinct assignees are among the issues left out, and when it is zero, so a zero and a withheld number both read `suppressed`. With `assigneesBehindAFigure` at zero it is not withheld, and a number of zero reads `0`.
-- Shown figures can give a withheld number of a listed status, or a bound on it. A footer line with no row in the table shows that the status's left-out number and its brief visit count are each at least one. A shown brief visit count larger than the row's issue count shows that the left-out number is at least their difference. A brief visit count shown beside a row that reads `suppressed` shows that the left-out number is at least one. A withheld left-out number is less than a shown brief visit count, so with one issue in the row it is the number itself. No count is withheld for any of these.
-- A shown brief visit count less a shown left-out number is the number of issues that had a brief visit and are still in the row. That number is not checked against the minimum group size.
-- Under `exclude` for cycle time, the delivered count less the sum of the bucket counts is the number of delivered issues with no cycle time: those that never entered a work status plus those left out. When no issue of the first kind exists, that gives the second number also when the footer withholds it.
-- Each derive's figures are checked on their own. Deriving under `count` and then under `exclude` gives two figures that can be set side by side, which says something about the issues left out even when their count is withheld. The tool does not prevent this, as it does not prevent subtracting the counts of two derives under different thresholds: whoever edits the configuration file is trusted with it.
+- A footer line with no row in the table shows that every issue of the status was left out.
+- A brief visit count less the left-out number is the number of issues that had a brief visit and are still in the row.
+- Under `exclude` for cycle time, the delivered count less the sum of the bucket counts is the number of delivered issues with no cycle time: those that never entered a work status plus those left out.
+- Deriving under `count` and then under `exclude` gives two figures that can be set side by side.
 
 After changing the setting, run `telltale derive`, or `telltale run`, which includes it. Until then `report` and `query` stop with `briefVisitTreatment in the configuration file changed since the derived data was built. Run derive first.` No `backfill` is needed.
 
@@ -471,7 +438,7 @@ dotnet test
 
 Tests use TUnit and run against a fake Jira, so they need no network and no secrets. The build treats warnings as errors.
 
-At most four tests of each test project run at once, so `dotnet test` leaves the machine usable. The two projects run side by side, so up to eight tests run at once while both are running. Set `TELLTALE_TEST_PARALLELISM` to another whole number on a machine with cores to spare, or to `0` for no limit; any other value stops the run. A test that speaks of every metric view reads the one list in `tests/Telltale.Pipeline.Tests/Harness/MetricViews.cs`. A new view is added there, and a view with a `suppressed` column also gets a row in the flags table of `SuppressionOffTests`.
+At most four tests of each test project run at once, so `dotnet test` leaves the machine usable. The two projects run side by side, so up to eight tests run at once while both are running. Set `TELLTALE_TEST_PARALLELISM` to another whole number on a machine with cores to spare, or to `0` for no limit; any other value stops the run. A test that speaks of every metric view reads the one list in `tests/Telltale.Pipeline.Tests/Harness/MetricViews.cs`. A new view is added there.
 
 A commit that only changes layout, such as one that rewraps the glossary, goes into `.git-blame-ignore-revs`, so that `git blame` still shows when each definition was written. Run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in a clone to have `git blame` skip those commits; GitHub's blame view does so by itself.
 
@@ -500,8 +467,7 @@ telltale query "SELECT * FROM delivered_per_sprint"
 ```
 
 - **Everything it writes is synthetic.** `config/telltale.json` and `data/telltale.db` are filled by the real `backfill` from the tests' fake Jira: `FAKE-` issues, fake people and fake statuses. No real Jira data is involved.
-- **The history** is two completed sprints, 41 (listed as the baseline) and 42, with a team of six. Each has delivered and unfinished issues and four issues that passed through Development in twenty seconds; sprint 42 has a reopened issue and a row that reads `suppressed`.
-- **`--minimum-group-size <team>,<assignees behind a figure>`** writes `minimumGroupSize`, for example `0,0`.
+- **The history** is two completed sprints, 41 (listed as the baseline) and 42, with a team of six. Each has delivered and unfinished issues and four issues that passed through Development in twenty seconds; sprint 42 has a reopened issue and a status row that one person's issue is alone in.
 - **`--brief-visit-threshold <status>=<minutes>`** writes an entry of `briefVisitThresholds` and may be repeated, for example `development=5`. A status is its ID or its name without "Fake"; `--help` lists them.
 - **The working folder must be empty or new**, unless `--force` is given, which replaces the configuration file and the store and leaves other files alone. A folder inside a checkout of this repository is always refused.
 - `backfill`, `sync`, `run` and `discover` call Jira, so they do not work on a seeded store. To change a setting afterwards, edit the configuration file and run `telltale derive`.

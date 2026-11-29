@@ -34,7 +34,7 @@ public class PullRequestHostCoverageTests
     {
         // First everything is read: a GitHub merge in sprint 41 after one day (Tuesday 6 to Wednesday 7
         // January) and an Azure DevOps merge in sprint 42 after two (Tuesday 20 to Thursday 22 January).
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         var ado = FakeAdo.For(pipeline);
@@ -79,7 +79,7 @@ public class PullRequestHostCoverageTests
     [Test]
     public async Task When_neither_host_can_be_read_the_command_says_what_each_answered_and_no_row_has_a_count()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline).AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Merged(Local(2026, 1, 21, 12));
         FakeAdo.For(pipeline).AddPullRequest(1, AdoIdentities.AuthorOne, Local(2026, 1, 20, 12)).Completed(Local(2026, 1, 22, 12));
@@ -110,7 +110,7 @@ public class PullRequestHostCoverageTests
     [Test]
     public async Task With_one_host_configured_and_its_read_failed_the_report_says_so_under_the_table_and_shows_no_zero()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline).AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Merged(Local(2026, 1, 21, 12));
         pipeline.Jira.Handler.Override(HttpMethod.Get, "/api/v3/repos/" + FakeGitHub.Repository + "/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
@@ -130,7 +130,7 @@ public class PullRequestHostCoverageTests
     public async Task A_configured_host_that_was_never_read_because_its_token_is_missing_has_no_count_and_is_not_a_host_without_pull_requests()
     {
         // Azure DevOps alone at first: one merge in sprint 42 after two days. With one host there is no combined row.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         FakeAdo.For(pipeline).AddPullRequest(1, AdoIdentities.AuthorOne, Local(2026, 1, 20, 12)).Completed(Local(2026, 1, 22, 12));
@@ -175,7 +175,7 @@ public class PullRequestHostCoverageTests
     [Test]
     public async Task A_host_that_was_read_and_has_no_pull_request_counts_zero_and_the_combined_rows_are_complete()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline);
         FakeAdo.For(pipeline).AddPullRequest(1, AdoIdentities.AuthorOne, Local(2026, 1, 20, 12)).Completed(Local(2026, 1, 22, 12));
@@ -207,7 +207,7 @@ public class PullRequestHostCoverageTests
         // GitHub: opened Tuesday 20 January, a comment-only review the next day and a merge on Thursday the
         // 22nd, two days. Azure DevOps: opened Tuesday the 20th and a file comment on Friday the 23rd, three
         // days; no vote and no completion. The Ops team's members cannot be read, so no GitHub review is.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline).AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12))
             .Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 21, 12))
@@ -254,7 +254,7 @@ public class PullRequestHostCoverageTests
         // Both hosts have a repository the store names "fake-org/fake-sample", and each has a pull request 7 in
         // it, opened Tuesday 20 January at noon: GitHub's merged after one day, Azure DevOps's completed after
         // three. Azure DevOps lists its one twice in the same answer.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         FakeGitHub.For(pipeline).AddPullRequest(7, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Merged(Local(2026, 1, 21, 12));
         AddAnAzureDevOpsRepositoryNamedAsGitHubsThatListsPullRequest7Twice(pipeline);
@@ -290,7 +290,7 @@ public class PullRequestHostCoverageTests
         // The list is read newest first while pull requests change, so one can move down and be met again on
         // the next page. Here the first page gives pull requests 3 and 2, and the second gives 2 again and 1.
         // All three were opened on Tuesday 20 January at noon and merged one, two and three days later.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         foreach (var number in new[] { 1, 2, 3 })

@@ -5,8 +5,7 @@
 -- says which it was measured under. The values are the ones the rebuild recorded (run.brief_visit_treatment),
 -- never the configuration's: both are 'count' when the setting was left out, and when no status is listed.
 -- A metric view that needs the treatment reads it from here (brief_visits_per_sprint does).
--- The view holds nothing about a person or an issue, so it has no suppressed flag, and the minimum group size
--- does not apply to it.
+-- The view holds nothing about a person or an issue.
 CREATE VIEW brief_visit_treatment AS
 SELECT json_extract(brief_visit_treatment, '$.timeInStatus') AS time_in_status,
        json_extract(brief_visit_treatment, '$.cycleTime')    AS cycle_time

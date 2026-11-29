@@ -36,10 +36,37 @@ public class MethodNoteAndFooterTests
             ---
 
             - As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)
-            - Issues with changelog anomalies, in the whole store: suppressed
+            - Issues with changelog anomalies, in the whole store: 0
             - Issues delivered between sprints, in the whole store: 3
 
             """.ReplaceLineEndings("\n"));
+    }
+
+    [Test]
+    public async Task The_method_note_says_that_no_person_is_named_and_nothing_of_a_figure_being_withheld_also_for_a_sprint_of_one_person()
+    {
+        // ADR-0009. One person and one delivered issue: the smallest group there is, and every figure is shown.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprints41And42();
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 7, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 9, 9), Workflow.Done);
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        var report = await pipeline.ReadReportAsync(41);
+        await Assert.That(report).StartsWith("# Fake Sprint 41 (2026-01-05 to 2026-01-19)\n\nDelivered issues: 1\n");
+        await Assert.That(report).Contains("| unestimated | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n");
+        await Assert.That(report).Contains(
+            "; this is accumulated issue time, not effort or the sprint's elapsed duration.\n"
+            + ReportText.NoPersonIsNamed
+            + "- An interval that is still open (an issue still in a status, a sprint not yet completed) ends at the as-of time below.\n");
+        foreach (var gone in new[] { "suppress", "withheld", "minimum group", "group size", "minimumGroupSize", "privacy rules", "counts as a person", "counts toward nobody" })
+        {
+            await Assert.That(report).DoesNotContain(gone);
+        }
+
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
     }
 
     [Test]
@@ -363,8 +390,8 @@ public class MethodNoteAndFooterTests
             await Assert.That(report).Contains("\n- Issues delivered between sprints, in the whole store: 4\n");
         }
 
-        var quality = await pipeline.QueryAsync<(long? Anomalies, long? BetweenSprints, long Suppressed)>("SELECT anomaly_issue_count, delivered_between_sprints_count, suppressed FROM data_quality;");
-        await Assert.That(quality).IsEquivalentTo(new (long?, long?, long)[] { (null, 4, 0) });
+        var quality = await pipeline.QueryAsync<(long Anomalies, long BetweenSprints)>("SELECT anomaly_issue_count, delivered_between_sprints_count FROM data_quality;");
+        await Assert.That(quality).IsEquivalentTo(new[] { (0L, 4L) });
     }
 
     [Test]
@@ -422,83 +449,6 @@ public class MethodNoteAndFooterTests
             CollectionOrdering.Matching);
     }
 
-    [Test]
-    public async Task The_footers_counts_read_suppressed_when_the_whole_store_has_fewer_than_five_assignees()
-    {
-        // Review finding 2: with four people in the store, "1 issue delivered between sprints" is close to naming one of them.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprints41And42();
-        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 8, 9), createdIn: Workflow.Done).AssignedTo(People.One);
-        pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9)).AssignedTo(People.Two)
-            .Moved(Local(2026, 1, 19, 10, 15), Workflow.Done);
-        pipeline.Jira.AddIssue("FAKE-3", Local(2026, 1, 6, 9)).AssignedTo(People.Three);
-        pipeline.Jira.AddIssue("FAKE-4", Local(2026, 1, 6, 9)).AssignedTo(People.Four);
-        pipeline.Jira.AddIssue("FAKE-5", Local(2026, 1, 6, 9));
-
-        var exit = await pipeline.RunAsync("run", "--sprint", "41");
-
-        await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
-            """
-
-            ---
-
-            - As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)
-            - Issues with changelog anomalies, in the whole store: suppressed
-            - Issues delivered between sprints, in the whole store: suppressed
-
-            """.ReplaceLineEndings("\n"));
-
-        var quality = await pipeline.QueryAsync<(long? Anomalies, long? BetweenSprints, long Suppressed)>(
-            "SELECT anomaly_issue_count, delivered_between_sprints_count, suppressed FROM data_quality;");
-        await Assert.That(quality).IsEquivalentTo(new (long?, long?, long)[] { (null, null, 1) });
-    }
-
-    [Test]
-    [Arguments(2, "suppressed", "suppressed")]
-    [Arguments(3, "3", "3")]
-    public async Task A_footer_count_is_shown_only_with_three_distinct_assignees_among_the_issues_it_counts(int people, string anomalies, string betweenSprints)
-    {
-        // ADR-0003's rule for a result grouped by issue attributes, as in the tables: a team of five (here the
-        // whole store's) and three distinct assignees behind the figure. Each person has one issue with an
-        // anomaly (created in Done) and one delivered between the sprints; the first person has a second of each.
-        await using var pipeline = new PipelineHarness();
-        AddTwoSprintsWithATeam(pipeline.Jira);
-        foreach (var (person, number) in People.Team.Take(people).Append(People.One).Take(3).Select((person, index) => (person, index + 1)))
-        {
-            pipeline.Jira.AddIssue($"FAKE-1{number}", Local(2026, 1, 8, 9), createdIn: Workflow.Done).AssignedTo(person);
-            pipeline.Jira.AddIssue($"FAKE-2{number}", Local(2026, 1, 6, 9)).AssignedTo(person)
-                .Moved(Local(2026, 1, 19, 10, 15), Workflow.Done);
-        }
-
-        var exit = await pipeline.RunAsync("run", "--sprint", "41");
-
-        await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
-            $"""
-
-            ---
-
-            - As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)
-            - Issues with changelog anomalies, in the whole store: {anomalies}
-            - Issues delivered between sprints, in the whole store: {betweenSprints}
-
-            """.ReplaceLineEndings("\n"));
-    }
-
-    [Test]
-    public async Task A_footer_count_of_nothing_has_nobody_behind_it_and_reads_suppressed()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddTwoSprintsWithATeam(pipeline.Jira);
-
-        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
-
-        var quality = await pipeline.QueryAsync<(long? Anomalies, long? BetweenSprints, long Suppressed)>(
-            "SELECT anomaly_issue_count, delivered_between_sprints_count, suppressed FROM data_quality;");
-        await Assert.That(quality).IsEquivalentTo(new (long?, long?, long)[] { (null, null, 0) });
-    }
-
     /// <summary>
     /// Sprint 41 (5 to 19 January 2026) and sprint 42 (19 January to 2 February), both completed, with a half-hour
     /// gap between them, and a team of five in both: figures are shown only for a team (ADR-0003). The team's
@@ -533,5 +483,4 @@ public class MethodNoteAndFooterTests
             jira.AddIssue($"FAKE-81{number}", Local(2026, 1, 6, 9)).AssignedTo(person).Moved(Local(2026, 1, 19, 10, 10), Workflow.Done);
         }
     }
-
 }

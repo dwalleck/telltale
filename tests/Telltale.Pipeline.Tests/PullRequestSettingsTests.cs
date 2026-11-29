@@ -92,7 +92,7 @@ public class PullRequestSettingsTests
     [Test]
     public async Task A_changed_repository_list_needs_a_derive_and_then_only_the_listed_repositories_count()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         AddOneReviewedPullRequest(pipeline);
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
         await Assert.That((await pipeline.QueryAsync<(string, string, long, double)>(Figures)).ToArray()).IsEquivalentTo(new[] { ("42", "first_code_review", 1L, 2d) });
@@ -136,7 +136,7 @@ public class PullRequestSettingsTests
     {
         // Review 2, finding 3: the figures of the repository that was read are still there, and are not
         // passed off as everything the listed repositories have.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         AddOneReviewedPullRequest(pipeline);
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
 
@@ -163,7 +163,7 @@ public class PullRequestSettingsTests
     [Test]
     public async Task Removing_the_github_setting_takes_the_pull_request_section_out_of_the_report_after_a_derive()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         AddOneReviewedPullRequest(pipeline);
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
         await Assert.That(await pipeline.ReadReportAsync(42)).Contains("## Pull request timing");
@@ -179,7 +179,7 @@ public class PullRequestSettingsTests
     public async Task A_store_whose_only_people_are_pull_request_authors_is_bound_to_its_salt()
     {
         // No Jira issue has an assignee here, so the author of the pull request is the one hashed person.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         AddOneReviewedPullRequest(pipeline);
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
 
@@ -201,7 +201,7 @@ public class PullRequestSettingsTests
     [Test]
     public async Task A_backfill_keeps_the_pull_requests_and_under_a_new_salt_hashes_their_authors_again()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         var github = AddOneReviewedPullRequest(pipeline);
         await pipeline.RunAllAsync(["run", "--sprint", "42"]);
         var before = (await pipeline.QueryAsync<string>("SELECT author_hash FROM pull_request")).Single();

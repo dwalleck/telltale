@@ -37,7 +37,7 @@ src/
                            are computed in the SQL metric views, not here
   Telltale.Collectors/      Jira/, GitHub/, Ado/ (pull requests); Git/, Sessions/ (planned) (one project, folder per source)
   Telltale.Storage.Sqlite/  migrations (raw, derived, views), upserts, watermarks,
-                           derived rebuild, metric views with minimum group size
+                           derived rebuild, metric views
   Telltale.Reporting/       queries over views, the markdown sprint report; charts (PNG) and the
                            Confluence page builder + publisher (planned)
   Telltale.Pipeline/        the steps (collect, derive, report, query) and every rule about when one may
@@ -70,9 +70,9 @@ Development happens off the work laptop against synthetic fixtures only. Real Ji
 
 **Built.**
 
-C# computes per-issue cycle times and per-sprint time in status into derived tables on every run, so business days have one implementation. The SQL metric views do only the medians, P85s (ranked with window functions; SQLite has no percentile function) and the group-size guards.
+C# computes per-issue cycle times and per-sprint time in status into derived tables on every run, so business days have one implementation. The SQL metric views do only the medians and P85s (ranked with window functions; SQLite has no percentile function). No figure is withheld for the number of people behind it (ADR-0009).
 
-An issue counts toward its assignee at the time of the sync, hashed; assignee history is not collected, so this holds for past sprints too (owner decision D82). Unassigned issues count toward nobody.
+An issue's assignee is stored as of the last sync, hashed; assignee history is not collected (owner decision D82). No metric view reads the assignee: nothing is grouped by person (ADR-0009).
 
 Changelog anomalies are logged by derive (and so by run), the step that builds each issue's history, and each report's footer states how many issues had any.
 

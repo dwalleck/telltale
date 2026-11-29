@@ -11,7 +11,7 @@ namespace Telltale.Pipeline.Tests;
 /// <summary>
 /// The cycle time table. January 2026 for reading the dates: the 5th, 12th and 19th are Mondays,
 /// so the 10th-11th and 17th-18th are weekends.
-/// A figure is shown only for a team of five with three assignees behind it (SuppressionTests), so most tests
+/// The fixtures date from when a figure was shown only for a team of five with three assignees behind it, so most tests
 /// here have the fake serve each issue once per team member: a count is five times the issues the test adds,
 /// and a median or P85 is what it is for those issues alone.
 /// </summary>
@@ -445,7 +445,7 @@ public class CycleTimeTests
         {
             AsOf = end,
             Anomalies = [],
-        }, new DerivedSource("synthetic-digest", ZoneId, Holidays: "", BaselineSprintIds: "[]", StatusRoles: "", AbandonedResolutionIds: "", MinimumTeam: 5, MinimumAssigneesBehindAFigure: 3, BriefVisitThresholds: "{}"));
+        }, new DerivedSource("synthetic-digest", ZoneId, Holidays: "", BaselineSprintIds: "[]", StatusRoles: "", AbandonedResolutionIds: "", BriefVisitThresholds: "{}"));
 
         // Derive cannot make such a row (IssueCycle holds no sprint, cycle time or bucket for an issue that is
         // not delivered), so it is put in the table by hand.
@@ -469,7 +469,7 @@ public class CycleTimeTests
             .Moved(Local(2026, 1, 14, 9), Workflow.Development)
             .Moved(Local(2026, 1, 19, 10, 15), Workflow.Done);
 
-        // Both sprints have a team, so neither has the single row of a suppressed sprint (owner decision D45).
+        // Both sprints have a team of five, as the fixtures of this class do.
         pipeline.Jira.AddTeam(41, 42);
 
         await pipeline.RunAsync("run", "--sprint", "41");

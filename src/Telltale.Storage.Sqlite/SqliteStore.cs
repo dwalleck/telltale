@@ -23,13 +23,13 @@ namespace Telltale.Storage.Sqlite;
 /// Their rows are added and updated by Jira's own IDs (<see cref="WriteRawAsync"/>),
 /// except for a batch with <see cref="RawBatch.ReplacesEverything"/>: a backfill removes every issue, change and sprint and writes what it
 /// fetched in their place, so a row for something that has left Jira does not stay. Statuses are only ever added and updated.</item>
-/// <item><c>Sql/Derived</c>: derived tables, and internal views over them that no query may read (they apply no
-/// minimum group size). Every rebuild drops what the last one created and runs every script, so a
+/// <item><c>Sql/Derived</c>: derived tables, and internal views over them that no query may read (they are not
+/// metric views). Every rebuild drops what the last one created and runs every script, so a
 /// changed definition needs no migration (ADR-0002). A script only creates; it never drops.
 /// The order the scripts of a folder run in means nothing, and no script's name is chosen for it: see
 /// <see cref="ReplaceDerivedAsync"/>.</item>
 /// <item><c>Sql/Views</c>: metric views, the only thing Reporting and ad hoc SQL read. Rebuilt the same way, after the
-/// derived tables. A group-size guard belongs inside its view (ADR-0003).</item>
+/// derived tables. A metric view gives no person hash and no issue ID, which the tables under it hold (ADR-0009).</item>
 /// <item>Tables and views the scripts create are recorded in <c>derived_object</c>, with their kind: <c>table</c>,
 /// <c>internal view</c> or <c>view</c> (a metric view). Anything else in the database
 /// (a view the owner saved by hand) is left alone.</item>
@@ -378,7 +378,10 @@ public sealed class SqliteStore : ITelltaleStore
             """,
             new
             {
-                batch.HostState.Host, batch.HostState.State, batch.HostState.Roster, CollectFrom = StoredTime.ToStored(batch.HostState.CollectFrom),
+                batch.HostState.Host,
+                batch.HostState.State,
+                batch.HostState.Roster,
+                CollectFrom = StoredTime.ToStored(batch.HostState.CollectFrom),
                 Repositories = batch.HostState.Repositories is { } repositories ? JsonSerializer.Serialize(repositories) : null,
                 batch.HostState.Source,
             },
@@ -631,13 +634,13 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO run (as_of, raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, minimum_team, minimum_assignees_behind_a_figure, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories, objects_version)
-            VALUES (@asOf, @rawDigest, @timeZone, @holidays, @baselineSprintIds, @statusRoles, @abandonedResolutionIds, @minimumTeam, @minimumAssigneesBehindAFigure, @briefVisitThresholds, @briefVisitTreatment, @pullRequestRepositories, @objectsVersion);
+            INSERT INTO run (as_of, raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories, objects_version)
+            VALUES (@asOf, @rawDigest, @timeZone, @holidays, @baselineSprintIds, @statusRoles, @abandonedResolutionIds, @briefVisitThresholds, @briefVisitTreatment, @pullRequestRepositories, @objectsVersion);
             """,
-            ["@asOf", "@rawDigest", "@timeZone", "@holidays", "@baselineSprintIds", "@statusRoles", "@abandonedResolutionIds", "@minimumTeam", "@minimumAssigneesBehindAFigure", "@briefVisitThresholds", "@briefVisitTreatment", "@pullRequestRepositories", "@objectsVersion"],
+            ["@asOf", "@rawDigest", "@timeZone", "@holidays", "@baselineSprintIds", "@statusRoles", "@abandonedResolutionIds", "@briefVisitThresholds", "@briefVisitTreatment", "@pullRequestRepositories", "@objectsVersion"],
             [[
                 StoredTime.ToStored(derived.AsOf), source.RawDigest, source.TimeZone, source.Holidays, source.BaselineSprintIds, source.StatusRoles, source.AbandonedResolutionIds,
-                source.MinimumTeam, source.MinimumAssigneesBehindAFigure, source.BriefVisitThresholds, source.BriefVisitTreatment, source.PullRequestRepositories, DerivedObjectsVersion,
+                source.BriefVisitThresholds, source.BriefVisitTreatment, source.PullRequestRepositories, DerivedObjectsVersion,
             ]],
             cancellationToken);
 
@@ -696,8 +699,8 @@ public sealed class SqliteStore : ITelltaleStore
             derived.Anomalies.Select(anomaly => new object?[] { anomaly.IssueId, anomaly.Message }),
             cancellationToken);
 
-        // A view a Derived script creates is internal: the metric views read it, and nothing else may, because
-        // it applies no minimum group size. Only what the Views scripts create is a metric view.
+        // A view a Derived script creates is internal: the metric views read it, and nothing else may. Only
+        // what the Views scripts create is a metric view.
         var internalViews = (await connection.QueryAsync<string>(Command(cancellationToken, "SELECT name FROM sqlite_master WHERE type = 'view' AND name NOT IN @before;", new { before }, transaction))).AsList();
         foreach (var (_, sql) in Scripts.InFolder("Views"))
         {
@@ -728,7 +731,7 @@ public sealed class SqliteStore : ITelltaleStore
         await RequireDerivedByThisVersionAsync(connection, cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<DerivedSource?>(Command(
             cancellationToken,
-            "SELECT raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, minimum_team, minimum_assignees_behind_a_figure, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories FROM run;"));
+            "SELECT raw_digest, time_zone, holidays, baseline_sprint_ids, status_roles, abandoned_resolution_ids, brief_visit_thresholds, brief_visit_treatment, pull_request_repositories FROM run;"));
     }
 
     /// <summary>
@@ -832,8 +835,8 @@ public sealed class SqliteStore : ITelltaleStore
     /// <summary>
     /// Prepares a connection for a query over the metric views. The query will run against copies of the
     /// metric views' rows in the connection's temporary schema, and from here on the connection may read
-    /// nothing else. So the views' own rules (the minimum group size above all, ADR-0003) are applied before
-    /// the query sees a row, whatever SQL it is given. An unqualified view name finds the copy first.
+    /// nothing else. So a query sees only what the metric views give, which is no person hash and no issue
+    /// ID (ADR-0009), whatever SQL it is given. An unqualified view name finds the copy first.
     /// Returns the names of the metric views.
     /// </summary>
     private static async Task<HashSet<string>> LimitToMetricViewsAsync(SqliteConnection connection, string sql, CancellationToken cancellationToken)

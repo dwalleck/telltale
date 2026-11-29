@@ -19,7 +19,7 @@ public class SeededStoreTests
         using var seeded = new SeededDirectory();
         var thresholds = new JsonObject { [Workflow.Development.Id] = 5 };
 
-        await Assert.That(await seeded.SeedAsync(minimumGroupSize: null, thresholds)).IsEqualTo(0);
+        await Assert.That(await seeded.SeedAsync(thresholds)).IsEqualTo(0);
         await Assert.That(await seeded.RunAsync("derive")).IsEqualTo(0);
         await Assert.That(await seeded.RunAsync("report")).IsEqualTo(0);
 
@@ -30,25 +30,19 @@ public class SeededStoreTests
         // The 3-point issues took 2, 2 and 3 days, and the reopened one 5: Tuesday to the Tuesday after.
         // Sprint 41, the baseline, has 2, 3 and 4.
         await Assert.That(report).Contains(ReportText.CycleTimeHeaderWithBaseline + "| 3 | 4 | 2.5 | 5.0 | 2.5 | 7.0 | 3.0 | 4.0 |\n");
-        await Assert.That(report).Contains("\n| Fake Blocked | 1 | suppressed | suppressed | none |\n");
+        await Assert.That(report).Contains("\n| Fake Blocked | 1 | 3.0 | 3.0 | none |\n");
         await Assert.That(report).EndsWith("\n- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
         await Assert.That(seeded.Jira.Requests).IsEmpty();
     }
 
     [Test]
-    public async Task A_seeded_store_takes_the_minimum_group_size_it_is_given_and_a_refused_setting_fails_the_seeding()
+    public async Task A_setting_the_tool_refuses_fails_the_seeding()
     {
         using var seeded = new SeededDirectory();
 
-        // The team is six people: a minimum team of seven withholds the sprint.
-        await Assert.That(await seeded.SeedAsync(Scenarios.MinimumGroupSize(team: 7, assigneesBehindAFigure: 3), briefVisitThresholds: null)).IsEqualTo(0);
-        await Assert.That(await seeded.RunAsync("derive")).IsEqualTo(0);
-        await Assert.That(await seeded.RunAsync("report", "--sprint", "42")).IsEqualTo(0);
-        await Assert.That(await seeded.ReadReportAsync(SeededStore.ReportedSprintId)).Contains("\nDelivered issues: suppressed\n");
-
         // A done status cannot be listed for brief visits: the tool's own rule answers, and the seeding fails.
         var refused = new JsonObject { [Workflow.Done.Id] = 5 };
-        await Assert.That(await seeded.SeedAsync(minimumGroupSize: null, refused)).IsNotEqualTo(0);
+        await Assert.That(await seeded.SeedAsync(refused)).IsNotEqualTo(0);
         await Assert.That(seeded.Error.ToString()).Contains("briefVisitThresholds: a status with the role done cannot be listed, and one is.");
     }
 
@@ -62,8 +56,8 @@ public class SeededStoreTests
 
         public StringWriter Error { get; } = new();
 
-        public Task<int> SeedAsync(JsonObject? minimumGroupSize, JsonObject? briefVisitThresholds) =>
-            SeededStore.WriteAsync(_directory, minimumGroupSize, briefVisitThresholds, TextWriter.Null, Error);
+        public Task<int> SeedAsync(JsonObject? briefVisitThresholds) =>
+            SeededStore.WriteAsync(_directory, briefVisitThresholds, TextWriter.Null, Error);
 
         /// <summary>Runs one command line with the paths of <see cref="AppServices.ForProduction"/> under the directory, and no secret.</summary>
         public Task<int> RunAsync(params string[] args) => CliApp.RunAsync(args, new AppServices(

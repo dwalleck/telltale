@@ -15,9 +15,9 @@ namespace Telltale.Pipeline.Tests;
 public class AcceptedBriefVisitThresholdsTests
 {
     private const string ViewSql =
-        "SELECT status_name, threshold_minutes, brief_visit_issue_count, suppressed FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
+        "SELECT status_name, threshold_minutes, brief_visit_issue_count FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
 
-    private const string ViewHead = "| status_name | threshold_minutes | brief_visit_issue_count | suppressed |\n| --- | --- | --- | --- |\n";
+    private const string ViewHead = "| status_name | threshold_minutes | brief_visit_issue_count |\n| --- | --- | --- |\n";
 
     [Test]
     public async Task A_threshold_may_be_a_fraction_of_a_minute_and_is_applied_as_written()
@@ -33,13 +33,13 @@ public class AcceptedBriefVisitThresholdsTests
 
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             """
-            - Issues delivered between sprints, in the whole store: suppressed
+            - Issues delivered between sprints, in the whole store: 0
             - Fake Development: 4 issues had a visit shorter than 0.5 minutes
-            - Fake Review: issues with a visit shorter than 0.25 minutes: suppressed
+            - Fake Review: 0 issues had a visit shorter than 0.25 minutes
 
             """.ReplaceLineEndings("\n") + ReportText.CyclesThatStartWithBriefVisit("4"));
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + "| Fake Development | 0.5 | 4 | 0 |\n| Fake Review | 0.25 | NULL | 1 |\n");
+            ViewHead + "| Fake Development | 0.5 | 4 |\n| Fake Review | 0.25 | 0 |\n");
     }
 
     [Test]
@@ -55,7 +55,7 @@ public class AcceptedBriefVisitThresholdsTests
 
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             """
-            - Issues delivered between sprints, in the whole store: suppressed
+            - Issues delivered between sprints, in the whole store: 0
             - Fake New: 4 issues had a visit shorter than 5 minutes
             - Fake Development: 4 issues had a visit shorter than 5 minutes
             - Fake Blocked: 4 issues had a visit shorter than 5 minutes
@@ -87,7 +87,7 @@ public class AcceptedBriefVisitThresholdsTests
         // No lines and an unchanged report: byte for byte, as both were written at the same fixed time.
         var report = await absent.ReadReportBytesAsync(41);
         await Assert.That(await empty.ReadReportBytesAsync(41)).IsEqualTo(report);
-        await Assert.That(await absent.ReadReportAsync(41)).EndsWith("\n- Issues delivered between sprints, in the whole store: suppressed\n");
+        await Assert.That(await absent.ReadReportAsync(41)).EndsWith("\n- Issues delivered between sprints, in the whole store: 0\n");
         await Assert.That(await listed.ReadReportAsync(41)).EndsWith("\n- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
 
         // No rows: every table and view of the store holds the same, the record of the settings included.

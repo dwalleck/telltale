@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Telltale.Core;
@@ -29,32 +28,23 @@ public static class ConfigFile
         // A setting written twice is refused: the reader of the file could not tell which value is in force.
         AllowDuplicateProperties = false,
 
-        // minimumGroupSize is read by hand, so that null, a quoted number or a missing number is refused by name.
-        // briefVisitThresholds is too, so that what is refused is named without the status ID it stands under.
+        // minimumGroupSize is a setting the tool no longer has: its reader refuses it by name, whatever is written under it.
+        // briefVisitThresholds is read by hand, so that what is refused is named without the status ID it stands under.
         // briefVisitTreatment is too, so that a part or a value the tool does not know is refused without being repeated.
         // Each setting has a type of its own, and its reader is found by that type.
-        Converters = { new MinimumGroupSizeConverter(), new BriefVisitThresholdsConverter(), new BriefVisitTreatmentConverter() },
+        Converters = { new RemovedMinimumGroupSizeConverter(), new BriefVisitThresholdsConverter(), new BriefVisitTreatmentConverter() },
 
         // The reader the runtime would choose anyway, named so that the settings it maps can be asked for (KnownSettings).
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
     /// <summary>
-    /// The minimum group size as the file holds it, with the names the file is read by: what <c>discover</c>
-    /// writes stays in step with what the run reads. It takes this one setting and no other, so nothing that
-    /// could be null reaches the converter's <c>Write</c>.
+    /// What every command says of a file at <paramref name="path"/> that has <c>minimumGroupSize</c>, a setting
+    /// the tool no longer has (ADR-0009): the refusal <see cref="ReadAsync"/> gives for it, word for word.
+    /// <c>discover</c> says it of an existing file before it calls Jira, and reads nothing under the setting.
     /// </summary>
-    internal static JsonNode Written(MinimumGroupSize numbers) => JsonSerializer.SerializeToNode(numbers, Options)!;
-
-    /// <summary>
-    /// Reads and checks the <c>minimumGroupSize</c> that the file at <paramref name="path"/> holds, on its own:
-    /// <paramref name="written"/> is the setting's own text, cut from the file as it was typed (see
-    /// <see cref="RequireBriefVisitTreatment"/>), and it is read by the converter and the rule
-    /// <see cref="ReadAsync"/> applies to it, and with the same message. <c>discover</c> asks this of an existing
-    /// file before it calls Jira (owner decision D70).
-    /// </summary>
-    internal static void RequireMinimumGroupSize(string written, string path) =>
-        RequireSetting<MinimumGroupSize, MinimumGroupSize>(written, numbers => TelltaleSettings.CheckedMinimumGroupSize(numbers), path);
+    internal static UserFacingException MinimumGroupSizeRemoved(string path) =>
+        NotValid(path, new JsonException(RemovedMinimumGroupSize.Refused));
 
     /// <summary>
     /// Reads and checks the <c>briefVisitThresholds</c> that the file at <paramref name="path"/> holds, on its
@@ -78,7 +68,7 @@ public static class ConfigFile
     /// they refuse. <paramref name="written"/> is the setting's own text, cut from the file as it was typed
     /// and not written out again from what was parsed: the setting's reader then sees what <c>run</c>'s
     /// reader sees, a value that is no text at all included. Written out again, such a value (<c>"\uD800"</c>)
-    /// ends the command with a stack trace. The three settings discover checks are all passed this way.
+    /// ends the command with a stack trace. The two settings discover checks are both passed this way.
     /// <paramref name="thresholds"/> are the file's thresholds, checked, and empty when it lists none: the
     /// setting is refused when it leaves brief visits out and there are none to leave out. <paramref name="roles"/>
     /// are the file's status roles, or null when it has none yet: then whether a listed status has the work

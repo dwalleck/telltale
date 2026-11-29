@@ -3,7 +3,7 @@ namespace Telltale.Core.Configuration;
 /// <summary>
 /// <c>briefVisitThresholds</c> as the configuration file has it: each listed status ID with its threshold in
 /// minutes, not yet checked (<see cref="TelltaleSettings.CheckedBriefVisitThresholds"/> checks it). The setting
-/// has a type of its own, as <see cref="MinimumGroupSize"/> has, so that the file's reader can be given one
+/// has a type of its own, as <see cref="BriefVisitTreatmentSetting"/> has, so that the file's reader can be given one
 /// reader for it by type, and no other setting that happens to be a dictionary is read by that one.
 /// </summary>
 public sealed class BriefVisitThresholdsInMinutes(IReadOnlyDictionary<string, double> byStatusId)

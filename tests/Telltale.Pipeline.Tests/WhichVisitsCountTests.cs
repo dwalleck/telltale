@@ -8,10 +8,9 @@ namespace Telltale.Pipeline.Tests;
 /// <summary>
 /// Which visits count toward a brief visit count (GLOSSARY: Brief visit; owner decisions D59 to D61; the
 /// confirmed reading "Which visits count toward a sprint"; decision bv-D1 for a stay of no length), through
-/// <c>derive</c> and then <c>query</c> or the report. Every test is about one issue of one person, with both
-/// numbers of the minimum group size at zero, so that the count is shown whatever it is and reads 1 when the
-/// issue is counted and 0 when it is not. Each expected row also gives the issue count of the status's time in
-/// status row, to show the issue is in the row. Whether a count is withheld is not this class's subject.
+/// <c>derive</c> and then <c>query</c> or the report. Every test is about one issue of one person: the count
+/// reads 1 when the issue is counted and 0 when it is not. Each expected row also gives the issue count of
+/// the status's time in status row, to show the issue is in the row.
 /// Sprint 41 runs from Monday 5 January 2026, 09:00, to Monday the 19th, 10:00. The issue is created on Friday
 /// 2 January in New and is in sprint 41 from then on, unless the test says otherwise.
 /// </summary>
@@ -118,7 +117,7 @@ public class WhichVisitsCountTests
     {
         // Sprint 42 is still running when the clock reads Tuesday 3 February, 12:00. The issue was moved to
         // Development twenty seconds before that and is still there.
-        await using var pipeline = Scenarios.SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint42(stillRunning: true);
         pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 19, 11)).AssignedTo(People.One).InSprints(42)
             .Moved(Local(2026, 2, 3, 11, 59).AddSeconds(40), Workflow.Development);
@@ -316,7 +315,7 @@ public class WhichVisitsCountTests
     {
         // Twenty seconds in Development in sprint 41. The issue is carried over to sprint 42 (from Monday
         // 19 January, 10:30) and spends two days in Development there.
-        await using var pipeline = Scenarios.SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var wednesday = Local(2026, 1, 7, 10);
         Issue(pipeline)
@@ -337,7 +336,7 @@ public class WhichVisitsCountTests
         // Sunday 8 March 2026: at 02:00 the team's clocks go to 03:00. In Development from 01:30 to 03:30 on
         // the wall: one hour between the two instants, under a threshold of 90 minutes, where the wall's two
         // hours would be over it. Two days in Development earlier in the week put the issue in the row.
-        await using var pipeline = Scenarios.SuppressionOff(now: Local(2026, 4, 1, 12));
+        await using var pipeline = new PipelineHarness(now: Local(2026, 4, 1, 12));
         pipeline.Jira.AddSprint(43, "Fake Sprint 43", Local(2026, 3, 2, 9), Local(2026, 3, 16, 9), completed: Local(2026, 3, 16, 10));
         pipeline.Jira.AddIssue("FAKE-1", Local(2026, 3, 2, 9)).AssignedTo(People.One).InSprints(43)
             .Moved(Local(2026, 3, 3, 9), Workflow.Development)
@@ -411,10 +410,10 @@ public class WhichVisitsCountTests
         return await QueryAsync(pipeline, CountsSql);
     }
 
-    /// <summary>A store of sprint 41 alone, with small-group suppression off.</summary>
+    /// <summary>A store of sprint 41 alone.</summary>
     private static PipelineHarness SprintFortyOne()
     {
-        var pipeline = Scenarios.SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
         return pipeline;
     }

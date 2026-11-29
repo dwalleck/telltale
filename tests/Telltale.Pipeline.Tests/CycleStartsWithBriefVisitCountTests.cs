@@ -6,8 +6,8 @@ using static Telltale.Tests.Shared.TeamTime;
 namespace Telltale.Pipeline.Tests;
 
 /// <summary>
-/// The number of delivered issues whose cycle starts with a brief visit, end to end (GLOSSARY: Brief visit,
-/// Minimum group size; owner decisions D87, D90, D91, D97 and D100): with a work status listed under
+/// The number of delivered issues whose cycle starts with a brief visit, end to end (GLOSSARY: Brief visit;
+/// owner decisions D87, D90, D91 and D100): with a work status listed under
 /// <c>briefVisitThresholds</c>, each sprint report's data quality footer gives the number directly after its
 /// brief visit lines, and <c>query</c> reads the same number from the metric view
 /// <c>cycle_starts_with_brief_visit_per_sprint</c>. No other figure changes.
@@ -16,9 +16,9 @@ namespace Telltale.Pipeline.Tests;
 /// </summary>
 public class CycleStartsWithBriefVisitCountTests
 {
-    private const string ViewSql = "SELECT sprint_id, issue_count, suppressed FROM cycle_starts_with_brief_visit_per_sprint ORDER BY sprint_id;";
+    private const string ViewSql = "SELECT sprint_id, issue_count FROM cycle_starts_with_brief_visit_per_sprint ORDER BY sprint_id;";
 
-    private const string ViewHead = "| sprint_id | issue_count | suppressed |\n| --- | --- | --- |\n";
+    private const string ViewHead = "| sprint_id | issue_count |\n| --- | --- |\n";
 
     [Test]
     public async Task The_footer_and_the_view_give_the_number_of_delivered_issues_whose_cycle_starts_with_a_brief_visit()
@@ -37,12 +37,12 @@ public class CycleStartsWithBriefVisitCountTests
         await Assert.That(report).Contains("\nDelivered issues: 5\n");
         await Assert.That(report).EndsWith(
             """
-            - Issues delivered between sprints, in the whole store: suppressed
+            - Issues delivered between sprints, in the whole store: 0
             - Fake Development: 4 issues had a visit shorter than 5 minutes
             - Delivered issues whose cycle starts with a brief visit, which are in the cycle time figures: 4
 
             """.ReplaceLineEndings("\n"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | 4 | 0 |\n");
+        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | 4 |\n");
     }
 
     [Test]
@@ -108,30 +108,24 @@ public class CycleStartsWithBriefVisitCountTests
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).Contains("\nDelivered issues: 7\n");
         await Assert.That(report).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit("3"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | 3 | 0 |\n");
+        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | 3 |\n");
         var flagged = await pipeline.QueryAsync<string>("SELECT issue_id FROM issue_cycle WHERE starts_with_brief_visit = 1;");
         await Assert.That(flagged).IsEquivalentTo(new[] { "FAKE-1", "FAKE-4", "FAKE-5", "FAKE-8" }.Select(jira.IdOf));
     }
 
     [Test]
-    [Arguments("", 5, 3, "NULL | 1", "suppressed")]
-    [Arguments("1,2", 5, 3, "NULL | 1", "suppressed")]
-    [Arguments("1,1,2,2", 5, 3, "NULL | 1", "suppressed")]
-    [Arguments("1,2,0", 5, 3, "NULL | 1", "suppressed")]
-    [Arguments("1,2,3", 5, 3, "3 | 0", "3")]
-    [Arguments("1,2,3,0", 5, 3, "4 | 0", "4")]
-    [Arguments("1,2", 5, 2, "2 | 0", "2")]
-    [Arguments("0", 5, 1, "NULL | 1", "suppressed")]
-    [Arguments("", 5, 1, "NULL | 1", "suppressed")]
-    [Arguments("", 5, 0, "0 | 0", "0")]
-    [Arguments("0", 5, 0, "1 | 0", "1")]
-    public async Task The_number_is_shown_only_with_the_configured_number_of_distinct_assignees_behind_it_and_nothing_reads_as_a_withheld_number_does(
-        string caughtUp, int team, int assigneesBehindAFigure, string countAndFlag, string figure)
+    [Arguments("", 0)]
+    [Arguments("1,2", 2)]
+    [Arguments("1,1,2,2", 4)]
+    [Arguments("1,2,0", 3)]
+    [Arguments("1,2,3", 3)]
+    [Arguments("1,2,3,0", 4)]
+    [Arguments("0", 1)]
+    public async Task The_number_counts_every_delivered_issue_whose_cycle_starts_with_a_brief_visit_whoever_it_is_assigned_to_and_nothing_reads_0(string caughtUp, int counted)
     {
-        // Three people each delivered an issue that did two days in Development, so the delivered count is
-        // shown in every case. The issues caught up are listed by the person they are assigned to, 0 for
+        // Three people each delivered an issue that did two days in Development. The issues caught up are listed by the person they are assigned to, 0 for
         // nobody: nothing; two people's; four issues of two people; two people's and an unassigned one; three
-        // people's. An unassigned issue counts toward nobody, and is counted among the issues.
+        // people's. An unassigned issue is counted among the issues.
         await using var pipeline = new PipelineHarness();
         AddSprint41WithItsTeam(pipeline.Jira);
         foreach (var (person, number) in People.Team.Skip(2).Select((person, index) => (person, index + 11)))
@@ -146,32 +140,13 @@ public class CycleStartsWithBriefVisitCountTests
         }
 
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).Contains($"\nDelivered issues: {3 + people.Count}\n");
-        await Assert.That(report).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit(figure));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + $"| 41 | {countAndFlag} |\n");
-    }
-
-    [Test]
-    public async Task The_number_is_withheld_when_the_sprints_delivered_count_is_withheld_though_four_assignees_are_behind_it()
-    {
-        // Four people, and no fifth: the sprint is short of a team, so its delivered count is withheld. Each
-        // one's issue was caught up through Development, so four assignees are behind the number.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprint41();
-        AddFourCaughtUpIssuesOfFourPeople(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\nDelivered issues: suppressed\n");
-        await Assert.That(report).EndsWith("\n- Issues delivered between sprints, in the whole store: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | NULL | 1 |\n");
+        await Assert.That(report).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit($"{counted}"));
+        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + $"| 41 | {counted} |\n");
     }
 
     [Test]
@@ -205,9 +180,9 @@ public class CycleStartsWithBriefVisitCountTests
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"], ["report", "--sprint", "42"]);
 
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | NULL | 1 |\n| 42 | NULL | 1 |\n");
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(await pipeline.ReadReportAsync(42)).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead + "| 41 | 0 |\n| 42 | 0 |\n");
+        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit("0"));
+        await Assert.That(await pipeline.ReadReportAsync(42)).EndsWith("\n" + ReportText.CyclesThatStartWithBriefVisit("0"));
     }
 
     [Test]
@@ -239,7 +214,7 @@ public class CycleStartsWithBriefVisitCountTests
     }
 
     [Test]
-    public async Task A_second_derive_of_the_same_raw_data_and_settings_gives_the_same_number_and_the_same_flags()
+    public async Task A_second_derive_of_the_same_raw_data_and_settings_gives_the_same_number()
     {
         await using var pipeline = new PipelineHarness();
         AddSprint41WithItsTeam(pipeline.Jira);
@@ -252,36 +227,9 @@ public class CycleStartsWithBriefVisitCountTests
         pipeline.Clock.Advance(TimeSpan.FromDays(1));
         await pipeline.RunAllAsync(["derive"]);
 
-        await Assert.That(counted).IsEqualTo(ViewHead + "| 41 | 4 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(ViewHead + "| 41 | 4 |\n");
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(counted);
         await Assert.That(await pipeline.ReadStoreContentAsync(withoutAsOf: true)).IsEqualTo(store);
-    }
-
-    [Test]
-    [Arguments("4", 1)]
-    [Arguments("NULL", 0)]
-    [Arguments("NULL", 1)]
-    public async Task The_report_prints_no_number_from_a_row_the_view_marks_suppressed_and_none_from_a_row_without_one(string count, int suppressed)
-    {
-        // The flag decides, as it does for every figure: a view that set the flag and still let a number
-        // through (a fault, or a view changed by hand) must not get it into the report, and a row with no
-        // number and no flag must not read as a count of nothing.
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-        AddFourCaughtUpIssuesOfFourPeople(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        await pipeline.RunAllAsync(["backfill"], ["derive"]);
-        await pipeline.ExecuteAsync(
-            $"""
-            DROP VIEW cycle_starts_with_brief_visit_per_sprint;
-            CREATE VIEW cycle_starts_with_brief_visit_per_sprint AS
-            SELECT '41' AS sprint_id, {count} AS issue_count, {suppressed} AS suppressed;
-            """);
-
-        await pipeline.RunAllAsync(["report", "--sprint", "41"]);
-
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
-            "\n- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
     }
 
     /// <summary>Sprint 41 as the harness has it, and a team of five whose issues stay in New through it.</summary>

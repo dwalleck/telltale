@@ -19,7 +19,7 @@ public class PullRequestReviewedWhileClosedTests
 
     private static PipelineHarness InSprint42()
     {
-        var pipeline = SuppressionOff(Local(2026, 1, 27, 12));
+        var pipeline = new PipelineHarness(Local(2026, 1, 27, 12));
         pipeline.Jira.AddSprint41();
         pipeline.Jira.AddSprint42(stillRunning: true);
         return pipeline;
@@ -99,7 +99,7 @@ public class PullRequestReviewedWhileClosedTests
         // Closed on the 9th and seen closed by a collection on the 12th. Reopened on the 14th, still in
         // sprint 41, which closes on the 19th; the next collection is on the 27th. By the bound alone the
         // pull request would count as closed until the 27th, and sprint 41 would have it closed without a review.
-        await using var pipeline = SuppressionOff(Local(2026, 1, 12, 12));
+        await using var pipeline = new PipelineHarness(Local(2026, 1, 12, 12));
         pipeline.Jira.AddSprint41();
         pipeline.Jira.AddSprint42(stillRunning: true);
         var github = FakeGitHub.For(pipeline);

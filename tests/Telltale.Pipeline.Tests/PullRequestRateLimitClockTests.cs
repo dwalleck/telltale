@@ -39,7 +39,7 @@ public class PullRequestRateLimitClockTests
     /// </summary>
     private static (PipelineHarness Pipeline, FakeGitHub GitHub) LimitedUntil(Func<PipelineHarness, DateTimeOffset> reset, TimeSpan behind, bool saysItsTime)
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 22, 12));

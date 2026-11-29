@@ -8,7 +8,7 @@ namespace Telltale.Cli;
 /// <summary>
 /// Reads the configuration file's <c>briefVisitTreatment</c>: an object whose parts each say what is done with
 /// brief visits for one metric, <c>count</c> or <c>exclude</c> (owner decision D83). A part left out means
-/// <c>count</c>. It is read by hand, as <see cref="MinimumGroupSizeConverter"/> reads its setting, so that
+/// <c>count</c>. It is read by hand, as <see cref="BriefVisitThresholdsConverter"/> reads its setting, so that
 /// whatever is refused is named by the setting and nothing written in the file is repeated: a name or a value
 /// typed there could be a secret pasted into the wrong place (owner decision D43). The rules that need the
 /// thresholds and the status roles as well are <see cref="TelltaleSettings.CheckedBriefVisitTreatment"/>'s.

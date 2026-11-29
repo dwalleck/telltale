@@ -30,5 +30,5 @@ public class RecordedBriefVisitTreatmentTests
     }
 
     private static DerivedSource Source(string treatment) =>
-        new("synthetic-digest", "America/Chicago", "", "[]", "", "", 5, 3, DerivedSource.NoBriefVisitThresholds, treatment);
+        new("synthetic-digest", "America/Chicago", "", "[]", "", "", DerivedSource.NoBriefVisitThresholds, treatment);
 }

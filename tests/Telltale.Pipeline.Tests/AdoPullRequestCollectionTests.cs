@@ -22,7 +22,7 @@ public class AdoPullRequestCollectionTests
 
     private static (PipelineHarness Pipeline, FakeAdo Ado) AdoOnly()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         return (pipeline, FakeAdo.For(pipeline));
@@ -48,7 +48,7 @@ public class AdoPullRequestCollectionTests
     [Test]
     public async Task Without_the_ado_setting_nothing_is_asked_of_azure_devops_and_its_token_is_not_needed()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.AdoToken);
         var github = FakeGitHub.For(pipeline);

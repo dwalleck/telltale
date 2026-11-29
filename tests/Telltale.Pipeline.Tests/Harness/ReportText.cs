@@ -30,7 +30,7 @@ public static class ReportText
     /// <summary>
     /// The footer's last line when a work status is listed for brief visits, directly after the brief visit
     /// lines (owner decisions D87 and D100): the number of delivered issues whose cycle starts with a brief
-    /// visit. <paramref name="figure"/> is the number, or <c>suppressed</c>.
+    /// visit. <paramref name="figure"/> is the number.
     /// </summary>
     public static string CyclesThatStartWithBriefVisit(string figure) =>
         $"- Delivered issues whose cycle starts with a brief visit, which are in the cycle time figures: {figure}\n";
@@ -45,13 +45,16 @@ public static class ReportText
     /// <summary>
     /// How a listed status's footer line goes on, before its line break, when brief visits are left out of
     /// time in status (owner decisions D84 and D86): that those visits are left out of the row, and the number
-    /// of issues that are not in the row's count. <paramref name="figure"/> is the number, or <c>suppressed</c>.
+    /// of issues that are not in the row's count. <paramref name="figure"/> is the number.
     /// </summary>
     public static string LeftOutOfTheRow(string figure) =>
         $"; those visits are left out of the status's time in status row, and issues that had no other business time in the status and so are not in the row's count: {figure}";
 
     /// <summary>What follows the two tables: the method note's heading.</summary>
     public const string MethodHeading = "\n## Method\n";
+
+    /// <summary>The method note's line on people (ADR-0009), the same in every report.</summary>
+    public const string NoPersonIsNamed = "- No person is named in this report, and no figure in it is grouped by person. Person fields are hashed before they are stored.\n";
 
     /// <summary>
     /// What a report carries outside its method note and footer when brief visits are left out of a metric
@@ -82,10 +85,9 @@ public static class ReportText
 
     /// <summary>
     /// The sentences of the method note's paragraph on brief visits that have another wording when brief
-    /// visits are left out of time in status (owner decisions D93, D98 and D99), each in both wordings, under
-    /// the default numbers of the minimum group size: which row the count is measured against, when a count
-    /// reads "suppressed", and which listed status has no line. The sentences on what is done with brief
-    /// visits are in <see cref="Treatment"/>.
+    /// visits are left out of time in status (owner decisions D93 and D98), each in both wordings: which row
+    /// the count is measured against, and which listed status has no line; and the sentence between them, on
+    /// a count of nothing. The sentences on what is done with brief visits are in <see cref="Treatment"/>.
     /// </summary>
     public static class BriefVisitsParagraph
     {
@@ -95,17 +97,13 @@ public static class ReportText
         public const string TheCountIsOfTheRowBeforeAnythingWasLeftOut =
             " For each status the configuration file lists (briefVisitThresholds), the footer gives how many of the issues that were in the status's time in status row before anything was left out had a brief visit during the time the row counts.";
 
-        public const string ACountReadsSuppressed =
-            " A count reads \"suppressed\" when its row in the time in status table reads \"suppressed\" for its figures, or when fewer than three distinct assignees are among the issues counted.";
-
-        public const string ACountReadsSuppressedByTheRowBefore =
-            " A count reads \"suppressed\" when its row in the time in status table would read \"suppressed\" for its figures with nothing left out, or when fewer than three distinct assignees are among the issues counted.";
+        public const string ACountOfNothingReadsZero = " A count of nothing reads 0.";
 
         public const string AStatusWithNoRowHasNoLine =
-            " A listed status with no row in the time in status table has no line, and a sprint whose team is smaller than five has no line for any listed status.";
+            " A listed status with no row in the time in status table has no line.";
 
         public const string AStatusWithNoRowBeforeHasNoLine =
-            " A listed status that had no row in the time in status table before anything was left out has no line; one whose every issue was left out has a line and no row, and a sprint whose team is smaller than five has no line for any listed status.";
+            " A listed status that had no row in the time in status table before anything was left out has no line; one whose every issue was left out has a line and no row.";
     }
 
     /// <summary>
@@ -148,13 +146,11 @@ public static class ReportText
             " Leaving out is not a correction: the time the work took is still recorded under the earlier status, the adjusted figures describe the issues that were moved on time, which may not be typical, and no length was estimated or replaced."
             + " No other figure was changed because of a brief visit.";
 
-        /// <summary>The second number of a listed status's footer line, there when time in status leaves brief visits out. What it reads when withheld follows it, by the numbers in force.</summary>
+        /// <summary>The second number of a listed status's footer line, there when time in status leaves brief visits out. <see cref="TheSecondNumberReadsZero"/> follows it.</summary>
         public const string TheSecondNumber =
             " A listed status's line goes on to a second number: how many of the issues with a brief visit had no other business time in the status and so are not in the row's count.";
 
-        /// <summary>Under the default numbers.</summary>
-        public const string TheSecondNumberReadsSuppressed =
-            " It reads \"suppressed\" when fewer than three distinct assignees are among the issues left out, and so also when nobody was left out.";
+        public const string TheSecondNumberReadsZero = " It reads 0 when nobody was left out.";
 
         /// <summary>What the footer's cycle time line counts. It is there when a listed status has the work role, under either treatment.</summary>
         public const string TheCycleTimeLine =
@@ -164,9 +160,8 @@ public static class ReportText
 
         public const string TheyHaveNoCycleTime = " Those issues have no cycle time.";
 
-        /// <summary>Under the default numbers.</summary>
-        public const string TheCycleNumberReadsSuppressed =
-            " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than five, when fewer than three distinct assignees are among the issues it counts, and when it is nothing.";
+        /// <summary>Follows what the cycle time line counts, under either treatment.</summary>
+        public const string ANumberOfNothingReadsZero = " A number of nothing reads 0.";
 
         /// <summary>Ends the sentences on the cycle time line, under either treatment (owner decision D109): the date is the day the line was decided (D87), not that of the rule of 2026-11-12 that the next sentence dates.</summary>
         public const string TheCycleTimeLineWasAdded = " This line was added on 2026-11-16, after results had been seen.";
