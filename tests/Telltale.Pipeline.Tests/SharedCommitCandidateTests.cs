@@ -503,6 +503,45 @@ public class SharedCommitCandidateTests
     }
 
     [Test]
+    public async Task A_request_for_commits_that_Jira_does_not_take_stops_the_read_and_keeps_the_pull_request_links_read_of_that_issue_before_it()
+    {
+        // Two issues, each with a pull request and a commit Jira lists. Jira answers the request for the
+        // first issue's commits with 401: that is the client giving up, never one issue's failure.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequestAndItsCommit(pipeline, 2);
+        var first = pipeline.Jira.IdOf("FAKE-1");
+        var refused = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentDetailPath, request => refused && request.Query["issueId"] == first && request.Query["dataType"] == "repository",
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic message naming Fake Person One"],"errors":{}}""", System.Net.HttpStatusCode.Unauthorized));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The read stops at once, for both kinds: the second issue is asked about nothing. The first issue's
+        // pull request links were read before the stop and are kept; its commits are stored as not read.
+        // The message says of each kind how far it came.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira answered 401 (Unauthorized) to GET rest/dev-status/latest/issue/detail?issueId={first}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository. "
+            + "The linked pull requests of 1 of 2 issues and the linked commits of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
+            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read. "
+            + "Until a read of the commits Jira lists finishes, a report says that they were not read for every issue.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests never asked, commits never asked" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { 7401L });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read", "jira commit links: failed read" });
+
+        // Jira takes the request again. The next run asks the second issue for both, which was never asked,
+        // and then the first for its commits alone.
+        refused = false;
+        var asked = pipeline.Jira.DevelopmentDetailsAskedFor.Count;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("FAKE-2");
+        await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("FAKE-2 FAKE-1");
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read", "jira commit links: read" });
+    }
+
+    [Test]
     public async Task One_issue_whose_commits_and_another_whose_pull_requests_Jira_does_not_give_each_lose_that_alone_and_each_is_asked_again_for_that_alone()
     {
         // Owner decision D142. Three issues, each with a pull request and a commit Jira lists. Jira refuses
