@@ -42,7 +42,7 @@ public class FirstCommitCoverageTests
 
         // The run fails for the host, and has still derived and reported what the store holds.
         await Assert.That(exit).IsEqualTo(1);
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: failed read", "jira development links: read" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: failed read", "jira development links: read", "jira commit links: read" });
 
         // The number of issues is Jira's and is a count. Whether one has a pull request is not known.
         await Assert.That((await pipeline.QueryAsync<(string, string, long, long?, long?, long?, long?, long?, double?)>(Coverage)).ToArray()).IsEquivalentTo(new (string, string, long, long?, long?, long?, long?, long?, double?)[]

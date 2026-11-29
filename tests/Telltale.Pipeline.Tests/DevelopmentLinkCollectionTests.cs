@@ -68,6 +68,10 @@ public class DevelopmentLinkCollectionTests
 
     private static string SummaryRequest(PipelineHarness pipeline, string key) => $"GET rest/dev-status/latest/issue/summary?issueId={pipeline.Jira.IdOf(key)}";
 
+    /// <summary>What is said of an issue of which the pull requests alone could not be read: its commits were (owner decision D142).</summary>
+    private static string StoredWithoutPullRequests(string because) =>
+        $"Jira: the pull requests among the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
+
     private static string StoredWithoutLinks(string because) =>
         $"Jira: the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
 
@@ -102,7 +106,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
 
         // No link was read, so no pull request is any issue's; that is not known to be none, and the report says what it rests on.
-        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read" });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read", "jira commit links: failed read" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, null, null, "partial") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | not known | not known | not known | not known | not known | not known |\n").And.Contains(SourcesNotAllRead);
 
@@ -135,7 +139,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: failed, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: failed, outside 0", "FAKE-4: failed, outside 0", "FAKE-5: failed, outside 0" });
         await pipeline.RunAllAsync(["derive"]);
-        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read" });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read", "jira commit links: failed read" });
 
         // The endpoint answers again. The next run asks about all five, and nothing is left unread.
         gone = false;
@@ -144,7 +148,7 @@ public class DevelopmentLinkCollectionTests
 
         await Assert.That(pipeline.Error.ToString()).IsEmpty();
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + (5 * 4));
-        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read" });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read", "jira commit links: read" });
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("were not all read");
@@ -164,9 +168,9 @@ public class DevelopmentLinkCollectionTests
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
         "configuration errors of its own" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[{"message":"Synthetic error naming Fake Person One"}],"summary":{"pullrequest":{"overall":{"count":0},"byInstanceType":{}}}}"""),
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
-        "a tool it cannot be asked under" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"Synthetic tool naming Fake Person One":{"count":1,"name":"Fake"}}}}}"""),
+        "a tool it cannot be asked under" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"Synthetic tool naming Fake Person One":{"count":1,"name":"Fake"}}},"repository":{"overall":{"count":0},"byInstanceType":{}}}}"""),
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
-        "pull requests counted and no tool named" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{}}}}"""),
+        "pull requests counted and no tool named" => (FakeJira.DevelopmentSummaryPath, StubHttpHandler.Json("""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{}},"repository":{"overall":{"count":0},"byInstanceType":{}}}}"""),
             "Jira's development summary answered in a shape this tool does not understand (FormatException)."),
         "no pull request where the summary counted one" => (FakeJira.DevelopmentDetailPath, StubHttpHandler.Json("""{"errors":[],"detail":[]}"""),
             "Jira's development detail answered in a shape this tool does not understand (FormatException)."),
@@ -199,15 +203,20 @@ public class DevelopmentLinkCollectionTests
 
         var exit = await pipeline.RunAsync("run", "--sprint", "41");
 
-        // The read ends, and the console says what was not read, quoting nothing of the answer.
+        // The read ends, and the console says what was not read, quoting nothing of the answer. An answer
+        // that fails the summary as a whole takes the issue's commits with its pull requests, in one line;
+        // one that is wrong only in what it says of pull requests costs those alone (owner decision D142).
+        var pullRequestsAlone = how is "a tool it cannot be asked under" or "pull requests counted and no tool named" or "no pull request where the summary counted one"
+            or "a pull request without an address" or "an address in the configured repository that is no pull request's";
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutLinks(said));
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(pullRequestsAlone ? StoredWithoutPullRequests(said) : StoredWithoutLinks(said));
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: read, outside 0" });
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-3 -> 7403" });
         await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "read" });
 
         // The second issue has no pull request that is known, which is not none: the numbers say they do not rest on everything.
-        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: partial" });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray())
+            .IsEquivalentTo(new[] { "github: read", "jira development links: partial", pullRequestsAlone ? "jira commit links: read" : "jira commit links: partial" });
         // GitHub was read whole: every pull request was collected, and what may be missing is a match.
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (3, 2, 2, "partial") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(SourcesNotAllReadWhole);
@@ -658,7 +667,7 @@ public class DevelopmentLinkCollectionTests
 
         // The sprint's rows have no issue, so no line speaks of them. The second table has one and rests on
         // links that were not all read: its line names that, and what it says of the numbers is true of it.
-        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: partial" });
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: partial", "jira commit links: partial" });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).DoesNotContain("for this sprint");
         await Assert.That(section).Contains(

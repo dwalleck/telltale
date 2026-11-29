@@ -432,7 +432,7 @@ public sealed record FirstCommitIssue(
     /// </summary>
     public int CorroboratingPullRequests { get; init; }
 
-    /// <summary>One of <see cref="CandidateLookups"/>: what the search for the issue's commits came to. Null when the issue's links are held as it is now and list no commit.</summary>
+    /// <summary>One of <see cref="CandidateLookups"/>: what the search for the issue's commits came to. Null when the commits Jira lists for the issue are held as it is now and there are none.</summary>
     public string? CandidateLookup { get; init; }
 }
 
@@ -453,8 +453,8 @@ public static class CandidateLookups
 
     /// <summary>
     /// No pull request was found, and that does not say none holds such a commit: a pull request's history
-    /// could not be read, was not read or cannot be shown to be whole, or the issue's development links
-    /// could not be read, so that it is not known which commits Jira lists for it.
+    /// could not be read, was not read or cannot be shown to be whole, or the commits Jira lists for the
+    /// issue could not be read, so that it is not known which they are.
     /// </summary>
     public const string Incomplete = "incomplete";
 }
@@ -578,6 +578,13 @@ public static class FirstCommitSources
 {
     /// <summary>The pull requests Jira lists among each issue's development links (owner decision D121).</summary>
     public const string JiraDevelopmentLinks = "jira development links";
+
+    /// <summary>
+    /// The commits Jira lists among each issue's development links: a source of its own, read beside the
+    /// pull request links and judged apart from them (owner decision D142). Only the numbers of what the
+    /// search for those commits came to rest on it; which pull requests are an issue's does not.
+    /// </summary>
+    public const string JiraCommitLinks = "jira commit links";
 }
 
 /// <summary>

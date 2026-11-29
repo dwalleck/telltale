@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
                 cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
@@ -709,11 +709,24 @@ public static class SprintReport
             }
         }
 
-        report.Append('\n')
+        report.Append('\n');
+
+        // The commits Jira lists are a read of their own (owner decision D142). When they were not read for
+        // every issue, that is said of them and of these two tables alone: the first two tables do not rest
+        // on them, and the lines above say nothing of commits. Nothing is written for rows with no issue,
+        // whose counts are 0 whatever was read (owner decision D131).
+        if (sprintRows.Concat(betweenSprints).Any(row => row.CommitLinkCoverage == PullRequestCoverageStates.Partial && row.IssueCount > 0))
+        {
+            report.Append("- The commits Jira lists were not read for every issue: what Jira says of an issue's commits could not be read, or was not asked for yet. ")
+                .Append("So a number in the third and the fourth table may be short of what Jira has, and \"not known\" stands in them where the store holds nothing: that is not a count of zero. ")
+                .Append("The first two tables do not rest on those commits.\n");
+        }
+
+        report
             .Append("- The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, ")
             .Append("whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. ")
             .Append("An issue is counted once: in one pull request when exactly one holds such a commit, in several when more than one does, and in none when none does and everything that could hold one was read whole. ")
-            .Append("The search is not complete when no pull request was found and a commit history was not read whole, or a host's pull requests are not all in the store, or the issue's development links were not read: that is not a search that found none. ")
+            .Append("The search is not complete when no pull request was found and a commit history was not read whole, or a host's pull requests are not all in the store, or the commits Jira lists for the issue were not read: that is not a search that found none. ")
             .Append("An issue for which Jira lists no commit is in none of the four. \"Not known\" stands in these tables as in the first two: it is not a count of zero.\n")
             .Append("- A pull request that holds such a commit is a candidate for the issue and no more: a commit two things share does not say that the pull request is the issue's. ")
             .Append("It is not among the issue's pull requests in the first two tables, it gives the issue no first commit time and no offset, it is never taken for the issue's first pull request, and it takes no pull request from an issue that has one by its key or by a link. ")
@@ -1246,6 +1259,8 @@ public static class SprintReport
         public long? CommitBeforeEntryCount { get; init; }
         public long? CommitAtEntryCount { get; init; }
         public long? CommitAfterEntryCount { get; init; }
+        /// <summary>"partial" while the commits Jira lists were not read for every issue, whatever <see cref="Coverage"/> says of the hosts and of the pull request links.</summary>
+        public string CommitLinkCoverage { get; init; } = "";
         /// <summary>What the search for the commits Jira lists for an issue came to, as numbers of issues, and how many issues have such a commit in a pull request of their own. Null where the row does not rest on a full read and the store holds none.</summary>
         public long? SingleCandidateIssueCount { get; init; }
         public long? MultipleCandidatesIssueCount { get; init; }

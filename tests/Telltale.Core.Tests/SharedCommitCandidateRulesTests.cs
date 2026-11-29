@@ -53,7 +53,7 @@ public class SharedCommitCandidateRulesTests
 
     private static RawPullRequestCommit Commit(long number, string sha, string repository = Repository) => new(PullRequestHosts.GitHub, repository, number, sha, Local(2026, 1, 5, 12));
 
-    private static RawIssueLinkRead Read(string issueId, string state = LinkReadStates.Read, DateTimeOffset? issueUpdated = null) => new(issueId, state, issueUpdated ?? Updated, PullRequestOutsideScope: false);
+    private static RawIssueCommitRead Read(string issueId, string state = LinkReadStates.Read, DateTimeOffset? issueUpdated = null) => new(issueId, state, issueUpdated ?? Updated);
 
     /// <summary>
     /// The evidence of FAKE-1 over the given raw rows, as its candidates' numbers, how many of them are its
@@ -75,7 +75,7 @@ public class SharedCommitCandidateRulesTests
     {
         PullRequests = pullRequests,
         CommitLinks = [new RawCommitLink("1", Linked)],
-        IssueLinkReads = [Read("1")],
+        IssueCommitReads = [Read("1")],
     };
 
     [Test]
@@ -111,13 +111,13 @@ public class SharedCommitCandidateRulesTests
     [Arguments("its read failed")]
     [Arguments("it changed since they were read")]
     [Arguments("they were never read")]
-    public async Task An_issue_whose_links_are_not_held_as_it_is_now_has_a_lookup_that_is_not_complete_also_when_the_store_holds_no_commit_for_it(string why)
+    public async Task An_issue_whose_commits_are_not_held_as_it_is_now_has_a_lookup_that_is_not_complete_also_when_the_store_holds_no_commit_for_it(string why)
     {
         var rows = Rows(PullRequest(1)) with
         {
             PullRequestCommits = [Commit(1, Other)],
             CommitLinks = [],
-            IssueLinkReads = why switch
+            IssueCommitReads = why switch
             {
                 "its read failed" => [Read("1", LinkReadStates.Failed)],
                 "it changed since they were read" => [Read("1", issueUpdated: Updated.AddDays(-1))],
@@ -129,7 +129,7 @@ public class SharedCommitCandidateRulesTests
     }
 
     [Test]
-    public async Task An_issue_whose_links_were_read_and_list_no_commit_has_no_lookup()
+    public async Task An_issue_whose_commits_were_read_and_are_none_has_no_lookup()
     {
         var evidence = EvidenceOf(Rows(PullRequest(1)) with { PullRequestCommits = [Commit(1, Linked)], CommitLinks = [] });
 
@@ -139,7 +139,7 @@ public class SharedCommitCandidateRulesTests
     [Test]
     public async Task A_commit_Jira_lists_for_another_issue_makes_no_candidate_for_this_one()
     {
-        var evidence = EvidenceOf(Rows(PullRequest(1)) with { PullRequestCommits = [Commit(1, Linked)], CommitLinks = [new RawCommitLink("2", Linked)], IssueLinkReads = [Read("1"), Read("2")] });
+        var evidence = EvidenceOf(Rows(PullRequest(1)) with { PullRequestCommits = [Commit(1, Linked)], CommitLinks = [new RawCommitLink("2", Linked)], IssueCommitReads = [Read("1"), Read("2")] });
 
         await Assert.That(evidence).IsEqualTo("candidates ; 0 counted, 0 its own; no lookup; no match in readable scope");
     }
@@ -155,8 +155,12 @@ public class SharedCommitCandidateRulesTests
         };
         var outside = candidate with { IssueLinkReads = [new RawIssueLinkRead("1", LinkReadStates.Read, Updated, PullRequestOutsideScope: true)] };
 
+        // The read of an issue's pull request links says nothing of its commits: with that one failed, the candidate is found all the same (owner decision D142).
+        var linksFailed = candidate with { IssueLinkReads = [new RawIssueLinkRead("1", LinkReadStates.Failed, Updated, PullRequestOutsideScope: false)] };
+
         await Assert.That(EvidenceOf(conflicting)).IsEqualTo("candidates 1; 1 counted, 0 its own; single candidate; conflicting attribution");
         await Assert.That(EvidenceOf(outside)).IsEqualTo("candidates 1; 1 counted, 0 its own; single candidate; candidate only");
+        await Assert.That(EvidenceOf(linksFailed)).IsEqualTo("candidates 1; 1 counted, 0 its own; single candidate; candidate only");
     }
 
     [Test]
@@ -180,5 +184,43 @@ public class SharedCommitCandidateRulesTests
 
         // Tied on the earliest opening with the same earliest author time, the issue's two give its first commit time: it has no reason.
         await Assert.That(EvidenceOf(rows)).IsEqualTo("candidates 1,2,3; 3 counted, 2 its own; multiple candidates; no reason");
+    }
+
+    [Test]
+    [Arguments("every issue's commits are held as the issue is now", "read")]
+    [Arguments("the last read of the commits failed", "failed read")]
+    [Arguments("the store was written before commits were read", "not read")]
+    [Arguments("an issue was never asked about its commits", "partial")]
+    [Arguments("an issue's commits could not be read", "partial")]
+    [Arguments("an issue changed since its commits were read", "partial")]
+    [Arguments("a backfill fetched the issues again", "partial")]
+    public async Task The_commits_Jira_lists_are_a_source_of_their_own_whose_state_is_what_their_own_reads_came_to_whatever_became_of_the_pull_request_links(string when, string state)
+    {
+        // Owner decision D142. The read of the pull request links failed as a source and for both issues: none of that is the commits' state.
+        var later = Updated.AddHours(1);
+        var raw = new RawData([Issue("1", "FAKE-1"), Issue("2", "FAKE-2") with { Updated = when == "an issue changed since its commits were read" ? later : Updated }], [], [], [])
+        {
+            DevelopmentLinkSource = new RawDevelopmentLinkSource(LinkReadStates.Failed, "synthetic scope")
+            {
+                Commits = when switch
+                {
+                    "the last read of the commits failed" => LinkReadStates.Failed,
+                    "the store was written before commits were read" => LinkReadStates.NotRead,
+                    _ => LinkReadStates.Read,
+                },
+            },
+            IssueLinkReads = [new RawIssueLinkRead("1", LinkReadStates.Failed, Updated, PullRequestOutsideScope: false), new RawIssueLinkRead("2", LinkReadStates.Failed, Updated, PullRequestOutsideScope: false)],
+            IssueCommitReads = when switch
+            {
+                "an issue was never asked about its commits" => [Read("1")],
+                "an issue's commits could not be read" => [Read("1"), Read("2", LinkReadStates.Failed)],
+                "a backfill fetched the issues again" => [Read("1"), new RawIssueCommitRead("2", LinkReadStates.Read, IssueUpdated: null)],
+                _ => [Read("1"), Read("2")],
+            },
+        };
+
+        var sources = FirstCommitEvidence.Sources(raw, Repositories).Select(source => $"{source.Position} {source.Source}: {source.State}").ToList();
+
+        await Assert.That(sources).IsEquivalentTo(new[] { "1 github: not read", "2 jira development links: failed read", $"3 jira commit links: {state}" });
     }
 }

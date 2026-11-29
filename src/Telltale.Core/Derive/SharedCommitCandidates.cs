@@ -19,14 +19,14 @@ public sealed class SharedCommitCandidates
 {
     private readonly ILookup<string, RawPullRequest> _candidates;
     private readonly ILookup<string, string> _linked;
-    private readonly IReadOnlyDictionary<string, RawIssueLinkRead> _linkReads;
+    private readonly IReadOnlyDictionary<string, RawIssueCommitRead> _commitReads;
     private readonly bool _everyHistoryWhole;
 
-    private SharedCommitCandidates(ILookup<string, RawPullRequest> candidates, ILookup<string, string> linked, IReadOnlyDictionary<string, RawIssueLinkRead> linkReads, bool everyHistoryWhole)
+    private SharedCommitCandidates(ILookup<string, RawPullRequest> candidates, ILookup<string, string> linked, IReadOnlyDictionary<string, RawIssueCommitRead> commitReads, bool everyHistoryWhole)
     {
         _candidates = candidates;
         _linked = linked;
-        _linkReads = linkReads;
+        _commitReads = commitReads;
         _everyHistoryWhole = everyHistoryWhole;
     }
 
@@ -38,17 +38,19 @@ public sealed class SharedCommitCandidates
 
     /// <summary>
     /// What the search for the issue's commits came to, in one of <see cref="CandidateLookups"/>; null when
-    /// there was nothing to look for: the issue's development links are held as it is now and list no commit.
+    /// there was nothing to look for: the issue's commits are held as it is now and there are none.
     /// <list type="bullet">
     /// <item>A pull request found is found, whatever else was not read: one is a single candidate, more than
     /// one are multiple candidates.</item>
     /// <item>None found says that no pull request holds the commit only when everything that could was looked
-    /// at: the issue's links are held as the issue is now (<see cref="RawIssueLinkRead.IsCurrentFor"/>), and
-    /// the history of every stored pull request of a configured repository was read whole
-    /// (<see cref="PullRequestCommitStates.Read"/>). Otherwise the lookup is incomplete: a history that could
-    /// not be read, was not read or cannot be shown to be whole may hold the commit, and links that could not
-    /// be read may list one.</item>
+    /// at: the commits Jira lists for the issue are held as the issue is now
+    /// (<see cref="RawIssueCommitRead.IsCurrentFor"/>), and the history of every stored pull request of a
+    /// configured repository was read whole (<see cref="PullRequestCommitStates.Read"/>). Otherwise the
+    /// lookup is incomplete: a history that could not be read, was not read or cannot be shown to be whole
+    /// may hold the commit, and commits that could not be read may be there.</item>
     /// </list>
+    /// The read of the issue's pull request links does not matter here: it is another read, and can have
+    /// failed while this one was read (owner decision D142).
     /// Whether the store holds every pull request of the hosts is not said here: that is a matter of each
     /// host's last read and its start date, and so of the sprint, and the metric view applies it to this
     /// outcome as it does to every count.
@@ -56,10 +58,10 @@ public sealed class SharedCommitCandidates
     public string? LookupOf(RawIssue issue)
     {
         var found = _candidates[issue.IssueId].Count();
-        var linksCurrent = _linkReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
+        var commitsCurrent = _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
         return found > 1 ? CandidateLookups.MultipleCandidates
             : found == 1 ? CandidateLookups.SingleCandidate
-            : !linksCurrent ? CandidateLookups.Incomplete
+            : !commitsCurrent ? CandidateLookups.Incomplete
             : !_linked.Contains(issue.IssueId) ? null
             : _everyHistoryWhole ? CandidateLookups.NoCandidate
             : CandidateLookups.Incomplete;
@@ -88,7 +90,7 @@ public sealed class SharedCommitCandidates
         return new SharedCommitCandidates(
             candidates,
             raw.CommitLinks.ToLookup(link => link.IssueId, link => link.Sha, StringComparer.Ordinal),
-            raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal),
+            raw.IssueCommitReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal),
             configured.Values.All(pullRequest => pullRequest.Commits == PullRequestCommitStates.Read));
     }
 }

@@ -108,6 +108,9 @@ public sealed record RawData(
     /// <summary>The pull requests of configured repositories that Jira lists among issues' development links.</summary>
     public IReadOnlyList<RawPullRequestLink> PullRequestLinks { get; init; } = [];
 
+    /// <summary>What the last read of the commits Jira lists for each issue came to. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawIssueCommitRead> IssueCommitReads { get; init; } = [];
+
     /// <summary>The commits Jira lists among issues' development links, each as the issue's ID and the SHA.</summary>
     public IReadOnlyList<RawCommitLink> CommitLinks { get; init; } = [];
 

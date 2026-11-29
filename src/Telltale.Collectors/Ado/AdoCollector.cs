@@ -242,7 +242,8 @@ public sealed class AdoCollector : IPullRequestCollector
                 // history is asked for by the rule for threads: when the
                 // pull request is new to the store, its closing or completion differs, or it is open, since
                 // nothing in the list says whether an open pull request got a commit, so the commits of an
-                // open one are asked for at every sync (owner decision D135); and when the store does not
+                // open one are asked for at every sync (owner decisions D135 and D143: of every open pull
+                // request, with or without a key); and when the store does not
                 // hold the history. A closed one stored as truncated is not asked for again for that
                 // alone: the host would give the same list.
                 var historyWanted = _issueKeys is not null;
