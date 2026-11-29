@@ -494,6 +494,9 @@ public class SharedCommitCandidateTests
             var section = SectionOf(await pipeline.ReadReportAsync(41));
             await Assert.That(section).Contains("| All issues | 4 | 4 | 4 | 4 | 0 | 0 | 0 |\n").And.DoesNotContain("were not all read");
             await Assert.That(section).Contains(CandidatesTableHead + "| All issues | not known | not known | not known | 4 | not known |\n").And.Contains(CommitsNotAllRead);
+
+            // How current the commits are is not said of commits that were not read.
+            await Assert.That(section).DoesNotContain("The commits Jira lists are as of each issue's last change");
             if (sync == 3)
             {
                 break;
@@ -522,7 +525,8 @@ public class SharedCommitCandidateTests
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read", "jira commit links: read" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
             .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (4, 4, 0, 0, 0, 4, "complete") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("The commits Jira lists are not held");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("The commits Jira lists are not held")
+            .And.Contains("- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are:");
     }
 
     [Test]
