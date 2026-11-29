@@ -59,6 +59,12 @@ Three more, on 2026-11-29, after the review of ticket 02:
 - **D129.** An offset that rounds to zero at one decimal is printed `0.0`, never `-0.0`. The before, equal and after counts are taken from the times themselves, so they still say which side the commit fell on.
 - **D130.** A project key followed by a number written with a leading zero (`PAY-0012`) is not an issue key. It matches no issue and does not count as a second key beside another one. Jira never writes a key that way, so nothing is guessed.
 
+Three more, on 2026-11-29, after the cross-ticket review of the foundation and ticket 07's report:
+
+- **D131.** A row with no issue in it shows `0` in every count, also when a source was read in part: a count over no issues rests on no source. "Not known" (D125) is for a row that has issues and a count the store cannot give.
+- **D132.** A commit history that the store held whole is removed when a later read of it fails, and the issue has no pair until a read succeeds. The pull request has changed, so the stored history may no longer be its history, and a first commit time is never given from a history that cannot be shown to be whole (D126).
+- **D133.** The issues delivered between sprints are a second table in every sprint's report, headed as being of the whole store, with an offset line of their own. It is printed also when it has no issue.
+
 ## Testing Decisions
 
 Use the existing in-process CLI pipeline as the acceptance seam: synthetic Jira and host responses, fixed clock, real collection and derivation, temporary SQLite store, sprint report and owner query. Test observable counts and timing rather than helper calls. Prior art: brief-visit treatment, incremental collection, owner query and PR timing pipeline scenarios.
