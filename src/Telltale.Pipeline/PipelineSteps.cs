@@ -136,7 +136,7 @@ public sealed class PipelineSteps
     /// come from its board, and its batch settles which salt the store's people are hashed with.
     /// </summary>
     private Task CollectFromJiraAsync(CollectionMode mode, bool allowEmpty, CancellationToken cancellationToken) =>
-        new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices)
+        new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, keepsIssueKeys: _settings.FirstCommitEvidence is not null)
             .BringUpToDateAsync(_store, mode, allowEmpty, cancellationToken);
 
     /// <summary>
@@ -184,7 +184,7 @@ public sealed class PipelineSteps
             yield return new GitHubCollector(
                 _environment.HttpHandler, github,
                 secrets.GitHubToken ?? throw new InvalidOperationException("This command was started without the GitHub token a collection from GitHub needs."),
-                secrets.HashingSalt, _environment.Clock, _environment.Notices);
+                secrets.HashingSalt, _environment.Clock, _environment.Notices, _settings.IssueKeys);
         }
 
         if (_settings.Ado is { } ado)
@@ -440,6 +440,14 @@ public sealed class PipelineSteps
         if (derivedFrom.PullRequestRepositories != current.PullRequestRepositories)
         {
             throw new UserFacingException("The pull request repositories in the configuration file changed since the derived data was built. Run derive first.");
+        }
+
+        // The first-commit evidence was built, or left out, under the setting the last derive recorded, with
+        // the issue types it left out. Deriving again is the remedy for the figures; with the setting turned
+        // on over a store filled without it, derive itself says that a backfill is needed first.
+        if (derivedFrom.FirstCommitEvidence != current.FirstCommitEvidence)
+        {
+            throw new UserFacingException($"{FirstCommitEvidenceSettings.Name} in the configuration file changed since the derived data was built. Run derive first.");
         }
 
         // Each check above compares the fields it knows and says which setting changed. This one compares the

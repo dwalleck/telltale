@@ -424,7 +424,7 @@ public class CycleTimeTests
         var people = Enumerable.Range(1, 5).ToList();
         await store.WriteRawAsync(new RawBatch(
             new RawData(
-                Issues: [.. Enumerable.Range(1, 10).Select(id => new RawIssue { IssueId = $"{id}", IssueTypeId = FakeJira.IssueTypeStoryId, Created = start, StatusId = Workflow.Done.Id, ResolutionId = null, StoryPoints = 3, AssigneeHash = $"synthetic-hash-{((id - 1) % 5) + 1}", Updated = end, SprintIds = "" })],
+                Issues: [.. Enumerable.Range(1, 10).Select(id => new RawIssue { IssueId = $"{id}", IssueTypeId = FakeJira.IssueTypeStoryId, Created = start, StatusId = Workflow.Done.Id, ResolutionId = null, StoryPoints = 3, AssigneeHash = $"synthetic-hash-{((id - 1) % 5) + 1}", Updated = end, SprintIds = "", IssueKey = null })],
                 Changes: [],
                 Sprints: [],
                 Statuses: []),

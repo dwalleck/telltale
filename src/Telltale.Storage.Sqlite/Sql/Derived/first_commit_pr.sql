@@ -1,0 +1,20 @@
+-- The pull requests attributed to the issues of first_commit_issue (IssueAttribution.cs), each with what it
+-- gives as evidence: one row per pull request, whatever became of it (merged, closed without a merge, still
+-- open, opened after the delivery). opened is its first opening. opened_after_delivery is 1 when that is
+-- after the issue's delivery moment: such a pull request is kept and never selected. commits is what the
+-- store holds of its commit history (pull_request.commits). earliest_commit is the earliest author time of
+-- its commits; null unless the history was read whole and every commit has an author time. selected is 1 for
+-- the issue's first pull request, the one opened first among those opened by the delivery: at most one row
+-- of an issue. The row carries no author: nothing here is grouped or counted by person.
+CREATE TABLE first_commit_pr (
+    host                  TEXT NOT NULL,
+    repository            TEXT NOT NULL,
+    pr_number             INTEGER NOT NULL,
+    issue_id              TEXT NOT NULL,
+    opened                TEXT NOT NULL,
+    opened_after_delivery INTEGER NOT NULL,
+    commits               TEXT NOT NULL,
+    earliest_commit       TEXT NULL,
+    selected              INTEGER NOT NULL,
+    PRIMARY KEY (host, repository, pr_number)
+) STRICT;

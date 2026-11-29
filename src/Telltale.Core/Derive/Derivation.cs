@@ -12,7 +12,7 @@ namespace Telltale.Core.Derive;
 /// </summary>
 /// <remarks>
 /// Throws <see cref="UserFacingException"/> when an issue is in, or its timeline entered, a status that has no configured role,
-/// or when an issue was stored before its Sprint field was fetched.
+/// when an issue was stored before its Sprint field was fetched, or, with the first-commit evidence on, before its key was kept.
 /// </remarks>
 public static class Derivation
 {
@@ -28,6 +28,12 @@ public static class Derivation
             throw new UserFacingException(sprintsUnknown == 1
                 ? "1 issue in the store was fetched before the Sprint field was kept, so the sprints it belonged to are unknown. Run a backfill to fetch it again. No figures were derived."
                 : $"{sprintsUnknown} issues in the store were fetched before the Sprint field was kept, so the sprints they belonged to are unknown. Run a backfill to fetch them again. No figures were derived.");
+        }
+
+        // With the first-commit evidence on, an issue without its key cannot be matched to a pull request (owner decision D123).
+        if (settings.FirstCommitEvidence is not null)
+        {
+            FirstCommitEvidence.RequireIssueKeys(raw.Issues);
         }
 
         var sprintChanges = raw.Changes
@@ -77,6 +83,7 @@ public static class Derivation
         var sprintStatusTimes = new List<SprintStatusTime>();
         var anomalies = new List<IssueAnomaly>();
         var briefVisits = new List<SprintBriefVisit>();
+        var deliveredIssues = new List<FirstCommitEvidence.DeliveredIssue>();
 
         // The one place that asks whether any status is listed: with none, no stay is worked out and nothing is looked at.
         var checksBriefVisits = settings.BriefVisitThresholds.Count > 0;
@@ -98,10 +105,13 @@ public static class Derivation
             // cycle time, as one that never entered a work status is, and stays delivered, in the point bucket
             // it had (owner decision D102). Whether the cycle starts with a brief visit is recorded whatever the
             // treatment (owner decision D87).
+            // The cycle as Jira recorded it, before any treatment. Its start is the issue's first entry into a
+            // work status, which the first-commit evidence is set beside whatever the treatment leaves out.
+            var recordedCycle = outcome is Delivered reached ? Cycles.Measure(timeline.Entries, roles, reached.At, calendar) : null;
             cycles.Add(outcome switch
             {
                 Delivered delivered => DeliveredCycle(
-                    issue, delivered, deliverySprints.For(delivered.At), Cycles.Measure(timeline.Entries, roles, delivered.At, calendar), pointChanges[issue.IssueId], reopens,
+                    issue, delivered, deliverySprints.For(delivered.At), recordedCycle, pointChanges[issue.IssueId], reopens,
                     startsWithBriefVisit: Cycles.StartsWithBriefVisit(stays, roles, settings.BriefVisitThresholds), settings.BriefVisitTreatment.CycleTime),
 
                 // An abandoned issue reached done, so it has a cycle end, but it is not a delivery: it belongs to
@@ -109,6 +119,11 @@ public static class Derivation
                 Abandoned abandoned => IssueCycle.OfAbandoned(issue.IssueId, abandoned.At, reopens),
                 NotDelivered => IssueCycle.OfNotDelivered(issue.IssueId, reopens),
             });
+
+            if (outcome is Delivered deliveredAt)
+            {
+                deliveredIssues.Add(new FirstCommitEvidence.DeliveredIssue(issue, deliveredAt.At, recordedCycle?.Start));
+            }
 
             var membership = SprintMembership.Build(issue.Created, SprintMembership.ParseSprintIds(issue.SprintIds), sprintChanges[issue.IssueId]);
             anomalies.AddRange(ChangelogAnomalies.Of(issue, timeline, membership, outcome, roles));
@@ -160,6 +175,12 @@ public static class Derivation
             }
         }
 
+        // The first-commit evidence is FirstCommitEvidence's, whole, and is built only while the setting is
+        // there: it reads the issues delivered above and their pull requests, and nothing above reads it.
+        var (firstCommitIssues, firstCommitPullRequests) = settings.FirstCommitEvidence is { } evidence
+            ? FirstCommitEvidence.Of(raw, evidence, settings.PullRequestRepositories, deliveredIssues)
+            : ([], []);
+
         return new DerivedData(
             [.. windows.Select(window => new DerivedSprintWindow(window.SprintId, window.Start, window.Completed))],
             intervals,
@@ -179,6 +200,9 @@ public static class Derivation
             PullRequestsWithoutReview = PullRequestsWithoutReview.Of(raw, settings.PullRequestRepositories, windows, asOf),
             PullRequestMeasures = PullRequestTiming.MeasuresGiven(settings.PullRequestRepositories),
             PullRequestCoverage = PullRequestTiming.Coverage(raw, settings.PullRequestRepositories),
+            FirstCommitIssues = firstCommitIssues,
+            FirstCommitPullRequests = firstCommitPullRequests,
+            FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories),
         };
     }
 
@@ -223,4 +247,7 @@ public sealed record DerivationSettings(DeliveryRules Delivery, BusinessCalendar
 
     /// <summary>The repositories whose pull requests count, by host. Empty when no pull request host is configured: then no pull request has a wait.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> PullRequestRepositories { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+
+    /// <summary>The first-commit evidence setting (owner decision D117), or null when it is left out: then no evidence is derived and no issue key is asked for.</summary>
+    public FirstCommitEvidenceSettings? FirstCommitEvidence { get; init; }
 }

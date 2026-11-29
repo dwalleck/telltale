@@ -29,9 +29,27 @@ public static class Accounts
 /// <summary>One review of a synthetic pull request. <see cref="SubmittedAt"/> is null for a pending review.</summary>
 public sealed record FakeReview(long Id, FakeAccount? By, string State, DateTimeOffset? SubmittedAt, string Body);
 
+/// <summary>
+/// One commit of a synthetic pull request, as the list of a pull request's commits gives it. Git keeps two
+/// times for a commit: <see cref="Authored"/>, when the change was written, and <see cref="Committed"/>, when
+/// the commit object was made (a rebase or an amend moves it). <see cref="Authored"/> is null for a commit the
+/// host gives without an author date, which GitHub's schema allows. The names, the addresses and the message
+/// are text that may never be stored.
+/// </summary>
+public sealed record FakeCommit(string Sha, DateTimeOffset? Authored, DateTimeOffset Committed, string Message)
+{
+    public const string AuthorName = "Fake Commit Author";
+    public const string AuthorEmail = "fake.commit.author@example.invalid";
+    public const string CommitterName = "Fake Committer";
+    public const string CommitterEmail = "fake.committer@example.invalid";
+}
+
 /// <summary>A synthetic pull request, built fluently. Its title, branch and review bodies are text that may never be stored.</summary>
 public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? author, DateTimeOffset opened)
 {
+    private string? _title;
+    private string? _branch;
+
     public int Number => number;
 
     public FakeAccount? Author => author;
@@ -42,9 +60,14 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
 
     public DateTimeOffset? ClosedAt { get; private set; }
 
-    public string Title => $"Synthetic title of pull request {number} that must never be stored";
+    /// <summary>The title: a fixed text that holds no issue key, unless the test gives one (<see cref="Titled"/>).</summary>
+    public string Title => _title ?? $"Synthetic title of pull request {number} that must never be stored";
 
-    public string Branch => $"fake-branch-{number}-that-must-never-be-stored";
+    /// <summary>The source branch (<c>head.ref</c>): a fixed name that holds no issue key, unless the test gives one (<see cref="OnBranch"/>).</summary>
+    public string Branch => _branch ?? $"fake-branch-{number}-that-must-never-be-stored";
+
+    /// <summary>The commits the host lists for the pull request, in the order they were added.</summary>
+    public List<FakeCommit> Commits { get; } = [];
 
     public List<FakeReview> Reviews { get; } = [];
 
@@ -63,6 +86,33 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
     /// <summary>What the list gives as <c>updated_at</c>: the latest of the opening, the submitted reviews, the merge and the close, as GitHub moves it.</summary>
     public DateTimeOffset Updated =>
         Reviews.Select(review => review.SubmittedAt).Append(MergedAt).Append(ClosedAt).Append(Touched).Append(opened).OfType<DateTimeOffset>().Max();
+
+    /// <summary>The pull request's source branch is <paramref name="branch"/>, for a test about what a branch name holds.</summary>
+    public FakePullRequest OnBranch(string branch)
+    {
+        _branch = branch;
+        return this;
+    }
+
+    /// <summary>The pull request's title is <paramref name="title"/>, for a test about what a title holds.</summary>
+    public FakePullRequest Titled(string title)
+    {
+        _title = title;
+        return this;
+    }
+
+    /// <summary>
+    /// A commit of the pull request, written at <paramref name="authored"/> and committed at
+    /// <paramref name="committed"/> (the same moment when left out). With <paramref name="pushed"/> the commit
+    /// arrived at that moment and moved the pull request's last update; without it the commit was there when
+    /// the pull request was opened.
+    /// </summary>
+    public FakePullRequest Commit(string sha, DateTimeOffset? authored, DateTimeOffset? committed = null, DateTimeOffset? pushed = null)
+    {
+        Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
+        Touched = pushed ?? Touched;
+        return this;
+    }
 
     /// <summary>
     /// The last review is dismissed at <paramref name="at"/>: GitHub then gives its state as <c>DISMISSED</c>,
@@ -144,6 +194,9 @@ public sealed class FakeGitHub
     public const string Repository = "fake-org/fake-sample";
     public const string OpsTeam = "fake-org/fake-ops";
 
+    /// <summary>The most commits GitHub lists for one pull request, however many it has: its documented cap.</summary>
+    public const int MostCommitsListed = 250;
+
     private const string Prefix = "/api/v3";
     private const string PullsPath = Prefix + "/repos/" + Repository + "/pulls";
     private const string MembersPath = Prefix + "/orgs/fake-org/teams/fake-ops/members";
@@ -203,13 +256,32 @@ public sealed class FakeGitHub
     public IReadOnlyList<int> ReviewsAskedFor =>
         [.. Requests.Where(request => request.Path.EndsWith("/reviews", StringComparison.Ordinal)).Select(request => int.Parse(request.Path.Split('/')[^2], CultureInfo.InvariantCulture))];
 
-    /// <summary>Text this host serves that may never be written anywhere: logins, account IDs, titles, branch names and review bodies.</summary>
+    /// <summary>The numbers of the pull requests whose commits were asked for, in the order asked, once for each request.</summary>
+    public IReadOnlyList<int> CommitsAskedFor =>
+        [.. Requests.Where(request => request.Path.EndsWith("/commits", StringComparison.Ordinal)).Select(request => int.Parse(request.Path.Split('/')[^2], CultureInfo.InvariantCulture))];
+
+    /// <summary>The path of the commits of the pull request with this number: what a test overrides to make them unreadable.</summary>
+    public static string CommitsPath(int number) => $"{PullsPath}/{number}/commits";
+
+    /// <summary>
+    /// Text this host serves that may never be written anywhere: logins, account IDs, titles, branch names,
+    /// review bodies, and of a commit the names and addresses of who wrote and committed it and its message.
+    /// A branch or a title is forbidden whole: a test's own may hold an issue key, which the store may keep.
+    /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
         .. Accounts.All.SelectMany(account => new[] { account.Login, account.Id.ToString(CultureInfo.InvariantCulture) }),
         .. PullRequests.SelectMany(pullRequest => new[] { pullRequest.Title, pullRequest.Branch }),
         .. PullRequests.SelectMany(pullRequest => pullRequest.Reviews.Select(review => review.Body)),
+        .. PullRequests.SelectMany(pullRequest => pullRequest.Commits.Select(commit => commit.Message)),
+        FakeCommit.AuthorName, FakeCommit.AuthorEmail, FakeCommit.CommitterName, FakeCommit.CommitterEmail,
     ];
+
+    /// <summary>
+    /// The SHA of every commit this host serves. The store may keep one (owner decision D120), so it is not in
+    /// <see cref="ForbiddenText"/>; a report and what <c>query</c> prints may hold none.
+    /// </summary>
+    public IReadOnlyList<string> Shas => [.. PullRequests.SelectMany(pullRequest => pullRequest.Commits.Select(commit => commit.Sha))];
 
     public FakePullRequest AddPullRequest(int number, FakeAccount? author, DateTimeOffset opened)
     {
@@ -219,6 +291,13 @@ public sealed class FakeGitHub
         // The reviews are those of the pull request that has the number when they are asked for: a test that
         // empties PullRequests and adds the number again is another server's pull request with that number.
         _handler.On(HttpMethod.Get, $"{PullsPath}/{number}/reviews", request => Page(request, PullRequests.Last(listed => listed.Number == number).Reviews.Select(ReviewJson)));
+
+        // The commits, as GitHub lists them: never more than its cap, whatever the pull request has.
+        _handler.On(HttpMethod.Get, CommitsPath(number), request =>
+        {
+            var current = PullRequests.Last(listed => listed.Number == number);
+            return Page(request, current.Commits.Take(MostCommitsListed).Select(commit => CommitJson(commit, current.Author)));
+        });
 
         // The pull request by itself: the same fields as its entry in the list.
         _handler.On(HttpMethod.Get, PullRequestPath(number), _ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -305,6 +384,36 @@ public sealed class FakeGitHub
         ["closed_at"] = Time(pullRequest.ClosedAt),
         ["merged_at"] = Time(pullRequest.MergedAt),
     };
+
+    /// <summary>
+    /// A commit as GitHub's "List commits on a pull request" gives it: the Git author and committer, each
+    /// with a name, an address and a date, the message, and beside them the GitHub accounts of both. A commit
+    /// without an author date is given with an author that has none.
+    /// </summary>
+    private static JsonObject CommitJson(FakeCommit commit, FakeAccount? account)
+    {
+        var author = new JsonObject { ["name"] = FakeCommit.AuthorName, ["email"] = FakeCommit.AuthorEmail };
+        if (commit.Authored is { } authored)
+        {
+            author["date"] = Time(authored);
+        }
+
+        return new JsonObject
+        {
+            ["sha"] = commit.Sha,
+            ["node_id"] = $"C_fake{commit.Sha[..8]}",
+            ["commit"] = new JsonObject
+            {
+                ["author"] = author,
+                ["committer"] = new JsonObject { ["name"] = FakeCommit.CommitterName, ["email"] = FakeCommit.CommitterEmail, ["date"] = Time(commit.Committed) },
+                ["message"] = commit.Message,
+                ["comment_count"] = 0,
+            },
+            ["author"] = account is null ? new JsonObject() : AccountJson(account),
+            ["committer"] = account is null ? new JsonObject() : AccountJson(account),
+            ["parents"] = new JsonArray(),
+        };
+    }
 
     private static JsonObject ReviewJson(FakeReview review)
     {

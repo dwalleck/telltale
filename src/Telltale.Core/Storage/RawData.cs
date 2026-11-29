@@ -2,8 +2,10 @@ namespace Telltale.Core.Storage;
 
 /// <summary>
 /// The fields kept from a Jira issue (ADR-0002): no summary, description or comment, the
-/// assignee only as a salted hash (ADR-0003), and the Jira issue ID but not the issue key, which
-/// anyone can look up an assignee by (owner decision D52). <see cref="SprintIds"/> is what the Sprint field lists now:
+/// assignee only as a salted hash (ADR-0003), and the Jira issue ID. The issue key, which anyone can look up
+/// an assignee by, is not kept (owner decision D52) unless the first-commit evidence is turned on, which
+/// matches pull requests to issues by it (<see cref="IssueKey"/>; owner decisions D113 and D118).
+/// <see cref="SprintIds"/> is what the Sprint field lists now:
 /// sprint IDs with a comma between them (<c>41,42</c>), the form a Sprint change has, and empty when the issue is in no sprint. It is
 /// null only for an issue stored before the field was fetched, whose sprints are therefore unknown.
 /// </summary>
@@ -32,6 +34,15 @@ public sealed record RawIssue
 
     /// <summary>What the Sprint field lists now; see the summary.</summary>
     public required string? SprintIds { get; init; }
+
+    /// <summary>
+    /// The issue's key (<c>PAY-12</c>), as Jira spells it, kept only by a collection that ran with the
+    /// first-commit evidence turned on (owner decision D118); null for an issue fetched without it. With the
+    /// evidence on, derive refuses a store in which an issue has none, and a backfill fetches them (D123).
+    /// The key is what a pull request's branch name is matched by and goes nowhere else: no metric view,
+    /// report, message or anomaly line holds it.
+    /// </summary>
+    public required string? IssueKey { get; init; }
 }
 
 /// <summary>
@@ -84,6 +95,12 @@ public sealed record RawData(
 
     /// <summary>What the last collection from each pull request host came to.</summary>
     public IReadOnlyList<RawPullRequestHost> PullRequestHosts { get; init; } = [];
+
+    /// <summary>The issue keys found for pull requests, by where each was found. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawPullRequestIssueKey> PullRequestIssueKeys { get; init; } = [];
+
+    /// <summary>The commits of the pull requests whose commit history was read. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawPullRequestCommit> PullRequestCommits { get; init; } = [];
 }
 
 /// <summary>
