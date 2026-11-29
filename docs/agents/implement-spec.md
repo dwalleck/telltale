@@ -4,7 +4,7 @@ Additions to the `implement-spec` skill for Telltale. Each one is a step the PR 
 
 ## After exploration: the owner rules on open points
 
-The exploration ends with a list of what the spec and its tickets leave undecided or state two ways. Put each to the owner with a recommendation and wait for the answers before the first implementer starts. The five questions in `triage-labels.md` ("When a spec is `ready-for-agent`") are the ones most often open. A point about what a figure means, or about the minimum group size, is the owner's alone (ADR-0008, `docs/decisions.md`).
+The exploration ends with a list of what the spec and its tickets leave undecided or state two ways. Put each to the owner with a recommendation and wait for the answers before the first implementer starts. The five questions in `triage-labels.md` ("When a spec is `ready-for-agent`") are the ones most often open. A point about what a figure means, or about what is stored or shown of a person, is the owner's alone (ADR-0009, `docs/decisions.md`).
 
 Write the answers where every implementer reads them, and record an owner decision in `docs/decisions.md` under the next free D-number before code is built on it.
 

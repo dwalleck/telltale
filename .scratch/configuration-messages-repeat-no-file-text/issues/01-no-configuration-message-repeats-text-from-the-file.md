@@ -9,7 +9,7 @@ The brief visit treatment run closed three routes: a key written twice, in `disc
 By `run`, `derive`, `report`, `query`, `backfill` and `sync`, which read the file the same way:
 
 - An unknown key written once or twice, at the top level or under `jira`, in full, in the runtime's "could not be mapped" message. `discover` prints the same for a key written once.
-- An unknown name under `minimumGroupSize`, in full: `minimumGroupSize.<name> is not a setting the tool knows.`
+- An unknown name under `minimumGroupSize`, in full: `minimumGroupSize.<name> is not a setting the tool knows.` (Noted on 2026-11-28: this route goes when `.scratch/remove-minimum-group-size` is built, which refuses the whole setting and prints nothing typed under it.)
 - A key under `statusRoles` whose value is not text, in the path the runtime gives.
 - A known setting written twice, by its name, in the runtime's own words. The name is the tool's, but the message is not.
 

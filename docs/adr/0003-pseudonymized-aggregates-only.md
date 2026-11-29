@@ -1,5 +1,7 @@
 # Identities are pseudonymized at import, and only aggregates of five or more people are reported
 
+Superseded in part by [ADR-0009](0009-no-names-pseudonymous-person-results-no-minimum-group-size.md) on 2026-11-28. What stands: a person is identified only by a salted hash computed at import, no name-to-hash table is kept, no issue key appears beside a person's results, and the two case studies are the only place a person is named. What no longer stands: the minimum group size, the claim that the tool cannot produce a per-person report, and the volunteer cohort's exception. The text below is kept as it was written.
+
 Amended by [ADR-0008](0008-minimum-group-size-is-a-configurable-default.md) on 2026-11-12: the numbers five and three below are defaults that a deployment's configuration may change or set to zero.
 
 The data could easily become individual surveillance, which would destroy the trust of the volunteers whose honest usage the evaluation depends on. People are identified only by a salted hash computed at import; the salt lives in the secret store, never in the database, and no name-to-hash table is kept. The minimum group size is enforced inside the metric views, so no query path (including ad hoc SQL) can produce a result grouped by people that covers fewer than five. The tool is built so it cannot produce a per-person report, which is the answer when leadership eventually asks for one.

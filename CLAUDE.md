@@ -15,8 +15,9 @@ Start with `docs/context/handoff.md`: it explains where this project came from, 
 
 ## Non-negotiables
 
-- The tool reports on the team's work, not on individuals. Person fields are pseudonymized at import (ADR-0003, ADR-0005), and no feature produces per-person results outside the two consented case studies.
-- The minimum group size (withholding figures that rest on few people) is a default, not a hard rule: five and three unless `minimumGroupSize` in the configuration file says otherwise, and zero turns a check off (ADR-0008). The team asked for this tool, and its Jira figures aggregate what anyone with access to the board can already see. The metric views enforce whatever numbers are configured; no report or query may show a figure the configured numbers withhold. PR timing figures are outside the rule: they are never withheld for the size of the group behind them, and their protection is that no name is stored and no result is grouped by person (D114). (Recorded exceptions: the anomaly totals `derive` logs on the console, D37; what can be computed from shown brief visit counts, D78 and D79; what shown figures give or bound about cycles that start with a brief visit and about issues left out under `exclude`, D94, D95, D97, D98 and D106.)
+- **No names.** A person is stored only as a salted hash computed at import (ADR-0003, ADR-0005). No store, report, query result or message holds a name, an email address or an account name, and no issue key, pull request number or branch name appears beside a person's results.
+- **Results grouped by person are pseudonymous and are not for leadership** (ADR-0009). A Jira or pull request figure may be grouped by person under a stable person label. Such results stay out of the sprint report and the Confluence page, and a label is never resolved to a name for anyone but that person. None is built yet. Grouping AI usage by person is undecided.
+- **There is no minimum group size** (ADR-0009). No figure is withheld for the number of people behind it. The code still has the rule until `.scratch/remove-minimum-group-size` is built; no new figure implements it.
 - Metric definitions live in `docs/context/pilot-plan.md` and the glossary. Changing a definition is a commit with a reason, because the git history is the dated record that criteria were set before results existed.
 
 ## Working in the code

@@ -1,5 +1,7 @@
 # The minimum group size's numbers are defaults that a deployment may change or turn off
 
+Superseded by [ADR-0009](0009-no-names-pseudonymous-person-results-no-minimum-group-size.md) on 2026-11-28: the minimum group size is removed. The code applies the setting described here until `.scratch/remove-minimum-group-size` is built. The text below is kept as it was written.
+
 Amends [ADR-0003](0003-pseudonymized-aggregates-only.md). Decided by the project owner on 2026-11-12, after the first run on real data (owner decisions D64 to D69).
 
 ADR-0003 fixed the minimum group size at five people for a team and three distinct assignees behind a figure, and built both numbers into the metric views. They are now one optional setting of the configuration file, `minimumGroupSize`, with the numbers `team` and `assigneesBehindAFigure`. When the setting is absent the numbers are five and three, and the rule applies exactly as ADR-0003 and owner decisions D5 to D56 describe it. The owner of a deployment may lower or raise either number. A number of zero turns that check off, and with both at zero no figure or count is withheld for the size of the group behind it.

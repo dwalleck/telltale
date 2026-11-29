@@ -22,6 +22,6 @@ A spec that adds a source of data (a collector, a host, a new kind of raw fact) 
 2. **Backfill.** What does `backfill` do to the new rows: replace, refresh or leave?
 3. **A read that stops.** What is stored when a read fails part-way, and how does the next read continue?
 4. **A changed setting.** For each new setting, what happens when it changes over a store that is already filled?
-5. **Minimum group size.** Does it apply to the new figures? ADR-0008 leaves this to each change that adds a source; D114 is the answer for pull request figures only.
+5. **People.** Does the change store anything about a person besides the person hash, or group a figure by person? ADR-0009 allows a Jira or pull request figure grouped by person only as a pseudonymous result, outside the sprint report and the Confluence page; grouping AI usage by person is undecided. There is no minimum group size, and a new figure implements none.
 
 A spec that leaves one open gets `needs-info`, with the question.
