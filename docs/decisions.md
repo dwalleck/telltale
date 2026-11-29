@@ -159,7 +159,7 @@ D83 to D110 belong to the brief visit treatment spec (`.scratch/brief-visit-trea
 
 ## First-commit evidence
 
-D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. D128 to D130 answer three points the review of the first ticket raised, on synthetic data, also before any first-commit figure existed. Nothing here changes a Jira figure, a treatment or a cycle time.
+D117 to D127 settle what the spec left open: what is read, what is stored and what the report says. They were decided before any of it was built and before any first-commit figure existed. D128 to D130 answer three points the review of the first ticket raised, on synthetic data, also before any first-commit figure existed. D131 to D133 answer three more, raised by the review of the merged foundation and by ticket 07, on the same terms. Nothing here changes a Jira figure, a treatment or a cycle time.
 
 | # | Decision | Full wording |
 | --- | --- | --- |
@@ -177,6 +177,9 @@ D117 to D127 settle what the spec left open: what is read, what is stored and wh
 | D128 | Turning `firstCommitEvidence` off does not remove at once what was stored while it was on. An issue's key, a pull request's key rows and its commit rows stay until the row is next written or until the next `backfill`, and a `backfill` with the setting off leaves none of them. Nothing reads them with the setting off, and no report, metric view or `query` result shows them. The README says this, and does not say that a store without the setting holds no key. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D129 | An offset that rounds to zero at one decimal is printed `0.0`, never `-0.0`. The before, equal and after counts are taken from the times themselves, so they still say which side the commit fell on. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 | D130 | A project key followed by a number written with a leading zero (`PAY-0012`) is not an issue key. It matches no issue and does not count as a second key beside another one. Jira never writes a key that way, so nothing is guessed. (2026-11-29, after the review of ticket 02) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D131 | A row with no issue in it shows `0` in every count, also when a source was read in part: a count over no issues rests on no source. "Not known" (D125) is for a row that has issues and a count the store cannot give. (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D132 | A commit history that the store held whole is removed when a later read of it fails, and the issue has no pair until a read succeeds. The pull request has changed, so the stored history may no longer be its history, and a first commit time is never given from a history that cannot be shown to be whole (D126). (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
+| D133 | The issues delivered between sprints are a second table in every sprint's report, headed as being of the whole store, with an offset line of their own. It is printed also when it has no issue. (2026-11-29, after the cross-ticket review and ticket 07) | first-commit evidence spec, "Owner decisions (2026-11-29)" |
 
 ## The repository
 
