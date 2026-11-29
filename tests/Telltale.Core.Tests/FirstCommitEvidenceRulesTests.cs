@@ -128,7 +128,7 @@ public class FirstCommitEvidenceRulesTests
     }
 
     [Test]
-    public async Task Two_pull_requests_opened_at_the_same_earliest_moment_give_no_first_commit_time_and_neither_is_selected()
+    public async Task Two_pull_requests_opened_at_the_same_earliest_moment_whose_earliest_commits_differ_give_no_first_commit_time_and_neither_is_selected()
     {
         var (issue, pullRequests) = EvidenceOf(
             [PullRequest(1, Local(2026, 1, 6, 10)), PullRequest(2, Local(2026, 1, 6, 10)), PullRequest(3, Local(2026, 1, 7, 10))],
@@ -150,11 +150,104 @@ public class FirstCommitEvidenceRulesTests
             [Key(1, "FAKE-1"), Key(2, "FAKE-1")],
             [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(2, 2, Local(2026, 1, 7, 10))]);
 
-        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 2, 2, null, FirstCommitReasons.MissingHistory, false, null));
+        // The later one's earliest commit is the moment by which work was observed, and nothing more (ticket 04).
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 2, 2, null, FirstCommitReasons.MissingHistory, false, null) { WorkObservedBy = Local(2026, 1, 7, 10) });
 
         // The later one keeps its evidence. The first one's stored commits are not taken for its earliest.
         await Assert.That(pullRequests.Select(pullRequest => (pullRequest.Number, pullRequest.Selected, pullRequest.EarliestCommit)))
             .IsEquivalentTo(new[] { (1L, true, (DateTimeOffset?)null), (2L, false, Local(2026, 1, 7, 10)) });
+    }
+
+    [Test]
+    public async Task Pull_requests_opened_at_the_same_earliest_moment_whose_histories_give_the_same_earliest_time_give_it_once_and_are_all_selected()
+    {
+        // Numbers 1 and 2 are tied and both hold the commit of Monday noon; each has a later commit of its
+        // own. Number 3 was opened later and has an older commit, which changes nothing.
+        var (issue, pullRequests) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10)), PullRequest(2, Local(2026, 1, 6, 10)), PullRequest(3, Local(2026, 1, 7, 10))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1"), Key(3, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(1, 2, Local(2026, 1, 6, 9)), Commit(2, 1, Local(2026, 1, 5, 12)), Commit(2, 3, Local(2026, 1, 7, 9)), Commit(3, 4, Local(2026, 1, 2, 12))]);
+
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 3, 3, Local(2026, 1, 5, 12), null, true, -3d));
+        await Assert.That(pullRequests.Where(pullRequest => pullRequest.Selected).Select(pullRequest => pullRequest.Number)).IsEquivalentTo(new[] { 1L, 2L });
+    }
+
+    [Test]
+    public async Task Pull_requests_opened_at_the_same_earliest_moment_of_which_none_gives_a_time_leave_the_first_pull_request_ambiguous()
+    {
+        // Both tied histories are truncated: they agree on nothing. A later pull request with a whole history
+        // does not make the issue one whose work was observed by a date: its first pull request is not known.
+        var (issue, pullRequests) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10), PullRequestCommitStates.Truncated), PullRequest(2, Local(2026, 1, 6, 10), PullRequestCommitStates.Truncated), PullRequest(3, Local(2026, 1, 7, 10))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1"), Key(3, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(2, 1, Local(2026, 1, 5, 12)), Commit(3, 4, Local(2026, 1, 7, 9))]);
+
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 3, 3, null, FirstCommitReasons.AmbiguousFirstPullRequest, false, null));
+        await Assert.That(pullRequests.Where(pullRequest => pullRequest.Selected)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Work_is_observed_by_the_earliest_time_a_whole_history_gives_among_the_later_pull_requests_opened_by_the_delivery()
+    {
+        // The first pull request's history is truncated. Of the later ones, number 2 gives Wednesday 10:00
+        // and number 3 Tuesday noon. Number 4's history is truncated too, and number 5 was opened after the
+        // delivery: the older commits those two hold are not taken.
+        var (issue, _) = EvidenceOf(
+            [
+                PullRequest(1, Local(2026, 1, 6, 10), PullRequestCommitStates.Truncated),
+                PullRequest(2, Local(2026, 1, 7, 11)),
+                PullRequest(3, Local(2026, 1, 8, 11)),
+                PullRequest(4, Local(2026, 1, 8, 12), PullRequestCommitStates.Truncated),
+                PullRequest(5, Delivered.AddHours(1)),
+            ],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1"), Key(3, "FAKE-1"), Key(4, "FAKE-1"), Key(5, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(2, 2, Local(2026, 1, 7, 10)), Commit(3, 3, Local(2026, 1, 6, 12)), Commit(3, 4, Local(2026, 1, 8, 9)), Commit(4, 5, Local(2026, 1, 1, 12)), Commit(5, 6, Local(2026, 1, 2, 12))]);
+
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 5, 4, null, FirstCommitReasons.MissingHistory, false, null) { WorkObservedBy = Local(2026, 1, 6, 12) });
+    }
+
+    [Test]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    public async Task A_later_history_shows_work_observed_by_its_earliest_commit_only_when_that_is_not_after_the_delivery(int secondsAfterDelivery, bool observed)
+    {
+        var earliest = Delivered.AddSeconds(secondsAfterDelivery);
+        var (issue, pullRequests) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10), PullRequestCommitStates.Failed), PullRequest(2, Local(2026, 1, 7, 11))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1")],
+            [Commit(2, 2, earliest)]);
+
+        // After the delivery the time stays the pull request's own evidence and says nothing of the issue.
+        await Assert.That(issue.WorkObservedBy).IsEqualTo(observed ? earliest : null);
+        await Assert.That(pullRequests.Single(pullRequest => pullRequest.Number == 2).EarliestCommit).IsEqualTo(earliest);
+    }
+
+    [Test]
+    public async Task A_later_history_with_a_commit_that_has_no_author_time_does_not_show_work_observed_by_its_other_commits()
+    {
+        // Owner decision D127 holds for the later pull request as for the first: its history was read whole,
+        // one commit was written on Monday at noon and another has no author time, so it gives no earliest time.
+        var (issue, pullRequests) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10), PullRequestCommitStates.Truncated), PullRequest(2, Local(2026, 1, 7, 11))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(2, 2, Local(2026, 1, 5, 12)), Commit(2, 3, null)]);
+
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 2, 2, null, FirstCommitReasons.MissingHistory, false, null));
+        await Assert.That(issue.WorkObservedBy).IsNull();
+        await Assert.That(pullRequests.Single(pullRequest => pullRequest.Number == 2).EarliestCommit).IsNull();
+    }
+
+    [Test]
+    public async Task An_issue_whose_first_pull_request_gives_the_first_commit_time_has_no_date_by_which_work_was_observed()
+    {
+        var (issue, _) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10)), PullRequest(2, Local(2026, 1, 7, 11))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 6, 9)), Commit(2, 2, Local(2026, 1, 5, 12))]);
+
+        // The later pull request's older commit is its own evidence: it is neither the first commit time nor a date by which work was observed.
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 2, 2, Local(2026, 1, 6, 9), null, false, -2.125d));
+        await Assert.That(issue.WorkObservedBy).IsNull();
     }
 
     [Test]

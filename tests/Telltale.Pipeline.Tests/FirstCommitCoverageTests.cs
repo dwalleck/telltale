@@ -54,12 +54,12 @@ public class FirstCommitCoverageTests
         // with no issue in it would show zeros and have no such line (owner decision D131): that is in
         // FirstCommitByDeliverySprintTests.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues | 1 | not known | not known | not known | not known |\n"
-            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
+            "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues | 1 | not known | not known | not known | not known |\n"
-            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
+            + "| All issues | 1 | not known | not known | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known | not known | not known |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
@@ -92,7 +92,7 @@ public class FirstCommitCoverageTests
             ("brief start", "partial", 1, 1, 1, 1, null, 1, -26d),
         });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known |\n");
+        await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | not known | not known | not known |\n");
         await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.");
         await Assert.That(section).Contains(NotEverythingIsInTheStore);
     }

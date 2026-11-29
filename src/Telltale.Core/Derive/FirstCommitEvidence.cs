@@ -12,7 +12,8 @@ namespace Telltale.Core.Derive;
 /// </summary>
 /// <remarks>
 /// Which pull requests are an issue's is <see cref="IssueAttribution"/>'s. Which of them is the first, what
-/// its history gives and why an issue has no first commit time are decided here. The population is every
+/// its history gives, what a tie on the earliest opening gives, what is done with a first commit time after
+/// the delivery, what a later pull request still shows and why an issue has no first commit time are decided here. The population is every
 /// delivered issue whose type the setting does not leave out, whether or not anything is attributed to it.
 /// </remarks>
 public static class FirstCommitEvidence
@@ -76,6 +77,13 @@ public static class FirstCommitEvidence
             var firstOpened = openedByDelivery.Count == 0 ? [] : openedByDelivery.Where(pullRequest => pullRequest.Opened == openedByDelivery.Min(other => other.Opened)).ToList();
             var first = firstOpened is [var only] ? only : null;
 
+            // A tie on the earliest opening is never broken, by number or by anything else. The tied pull
+            // requests give the first commit time together only when the history of every one of them
+            // gives an earliest author time and it is the same moment: then it is that moment whichever of
+            // them is looked at, and the issue has it once.
+            var tiedEarliest = firstOpened.Select(pullRequest => EarliestCommit(pullRequest, commits)).Distinct().ToList();
+            var tiedAgree = firstOpened.Count > 1 && tiedEarliest is [not null];
+
             DateTimeOffset? firstCommit = null;
             string? reason;
             if (its.Count == 0)
@@ -85,6 +93,11 @@ public static class FirstCommitEvidence
             else if (openedByDelivery.Count == 0)
             {
                 reason = FirstCommitReasons.PostDeliveryOnly;
+            }
+            else if (tiedAgree)
+            {
+                firstCommit = tiedEarliest[0];
+                reason = null;
             }
             else if (first is null)
             {
@@ -100,6 +113,20 @@ public static class FirstCommitEvidence
                 reason = firstCommit is null ? FirstCommitReasons.UnusableDate : null;
             }
 
+            // A first commit time after the delivery is kept as it is and flagged, and is evidence only: it
+            // is compared with nothing, neither moved to the delivery nor given an offset. At the very
+            // moment of the delivery is not after it.
+            var commitAfterDelivery = firstCommit > deliveredAt;
+
+            // When the first pull request's history gives no time, a pull request opened after it, and still
+            // by the delivery, can show that work existed by a known moment: the earliest author time its
+            // history gives, which is none unless it was read whole and every commit in it has one (D127),
+            // when that time is not after the delivery. It is the weaker fact and is kept apart: it is never
+            // the first commit time and gives no offset.
+            var workObservedBy = reason is FirstCommitReasons.MissingHistory or FirstCommitReasons.UnusableDate
+                ? openedByDelivery.Where(pullRequest => !ReferenceEquals(pullRequest, first)).Select(pullRequest => EarliestCommit(pullRequest, commits)).Where(earliest => earliest <= deliveredAt).Min()
+                : null;
+
             issues.Add(new FirstCommitIssue(
                 issue.IssueId,
                 firstWorkEntry,
@@ -112,7 +139,11 @@ public static class FirstCommitEvidence
                 CommitPredatesCreation: firstCommit < issue.Created,
 
                 // Only a pair is compared: neither side is ever filled in from the other.
-                OffsetDays: firstCommit is { } commit && firstWorkEntry is { } entry ? (commit - entry) / TimeSpan.FromDays(1) : null));
+                OffsetDays: firstCommit is { } commit && firstWorkEntry is { } entry && !commitAfterDelivery ? (commit - entry) / TimeSpan.FromDays(1) : null)
+            {
+                CommitAfterDelivery = commitAfterDelivery,
+                WorkObservedBy = workObservedBy,
+            });
 
             pullRequests.AddRange(its.Select(pullRequest => new FirstCommitPullRequest(
                 pullRequest.Host,
@@ -123,7 +154,7 @@ public static class FirstCommitEvidence
                 OpenedAfterDelivery: pullRequest.Opened > deliveredAt,
                 pullRequest.Commits,
                 EarliestCommit(pullRequest, commits),
-                Selected: ReferenceEquals(pullRequest, first))));
+                Selected: ReferenceEquals(pullRequest, first) || (tiedAgree && firstOpened.Contains(pullRequest)))));
         }
 
         return (issues, pullRequests);

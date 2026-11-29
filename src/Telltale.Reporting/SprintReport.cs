@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
                 cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
@@ -604,8 +604,9 @@ public static class SprintReport
     /// <summary>
     /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): a table with one
     /// row for each population the view gives for the sprint, with the number of delivered issues and how
-    /// many of them have an attributed pull request, one opened by the delivery, a first commit time, and a
-    /// first commit time before the issue was created; a second table with the same rows for the issues
+    /// many of them have an attributed pull request, one opened by the delivery, a first commit time, a first
+    /// commit time before the issue was created, one after its delivery, and no first commit time but work
+    /// observed by a known date; a second table with the same rows for the issues
     /// delivered between sprints, which are of the whole store and so are not put among the sprint's own;
     /// then the offset to the first entry into a work status, for the issues whose cycle starts with a brief
     /// visit and for no others; then what the numbers rest on and mean. It is written only when the derived
@@ -628,7 +629,16 @@ public static class SprintReport
         foreach (var (delivered, table) in new[] { ("Delivered in this sprint", sprintRows), ("Delivered between sprints, in the whole store", betweenSprints) })
         {
             report.Append('\n');
-            AppendTableHead(report, delivered, "Issues", "With an attributed pull request", "With one opened by the delivery", "With a first commit time", "First commit before the issue was created");
+            AppendTableHead(
+                report,
+                delivered,
+                "Issues",
+                "With an attributed pull request",
+                "With one opened by the delivery",
+                "With a first commit time",
+                "First commit before the issue was created",
+                "First commit after the delivery",
+                "Work observed by a known date");
             foreach (var row in table)
             {
                 AppendTableRow(
@@ -638,7 +648,9 @@ public static class SprintReport
                     Number(row.AttributedIssueCount),
                     Number(row.OpenedByDeliveryIssueCount),
                     Number(row.FirstCommitIssueCount),
-                    Number(row.CommitPredatesCreationIssueCount));
+                    Number(row.CommitPredatesCreationIssueCount),
+                    Number(row.CommitAfterDeliveryIssueCount),
+                    Number(row.WorkObservedIssueCount));
             }
         }
 
@@ -767,12 +779,22 @@ public static class SprintReport
     /// </summary>
     private static bool ReadInPartWithIssues(FirstCommitEvidenceRow row) => row.Coverage == PullRequestCoverageStates.Partial && row.IssueCount > 0;
 
-    /// <summary>The first-commit section's own notes: which pull requests are an issue's, which one gives the first commit time, what is done with a time before the issue's creation, and that no Jira figure changes.</summary>
+    /// <summary>
+    /// The first-commit section's own notes: which pull requests are an issue's, which one gives the first
+    /// commit time and what a tie gives, what is done with a time before the issue's creation and with one
+    /// after its delivery, what "work observed by a known date" says, and that no Jira figure changes.
+    /// </summary>
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
     {
         report
-            .Append("- An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.\n")
-            .Append("- A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.\n")
+            .Append("- An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. ")
+            .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
+            .Append("A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.\n")
+            .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
+            .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
+            .Append("- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), ")
+            .Append("and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. ")
+            .Append("That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");
     }
@@ -1155,6 +1177,8 @@ public static class SprintReport
         public long? OpenedByDeliveryIssueCount { get; init; }
         public long? FirstCommitIssueCount { get; init; }
         public long? CommitPredatesCreationIssueCount { get; init; }
+        public long? CommitAfterDeliveryIssueCount { get; init; }
+        public long? WorkObservedIssueCount { get; init; }
         public long? PairCount { get; init; }
         public double? MedianOffsetHours { get; init; }
         /// <summary>The pairs by the side of the first entry the first commit time lies on. Null as <see cref="PairCount"/> is, and where the row does not rest on a full read and the store holds no such pair.</summary>
