@@ -283,7 +283,7 @@ public sealed record DerivedSource(
             || label.ValueKind != System.Text.Json.JsonValueKind.String
             || !BriefVisitTreatments.TryParse(label.GetString(), out var treatment))
         {
-            throw new UserFacingException("The derived data in the store records a treatment of brief visits this version of the tool does not know. Run derive first.");
+            throw new DeriveFirstException("The derived data in the store records a treatment of brief visits this version of the tool does not know.");
         }
 
         return BriefVisitTreatments.LeavesOut(treatment);

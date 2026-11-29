@@ -225,4 +225,113 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That((await ReadWrittenConfigAsync(pipeline))["firstCommitEvidence"]!.ToJsonString()).IsEqualTo(evidence.ToJsonString());
     }
+
+    [Test]
+    [Arguments("the host is no longer configured")]
+    [Arguments("the list no longer gives the pull request")]
+    public async Task A_backfill_with_the_setting_off_leaves_no_key_and_no_commit_also_of_a_pull_request_it_does_not_read_again(string why)
+    {
+        // Owner decision D128. Filled with the setting on: the issue's key, two key rows, four commits.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
+        await Assert.That(await pipeline.ReadDatabaseBytesAsync()).Contains("FAKE-1").And.Contains(Sha(3));
+
+        // The setting is taken out, and the backfill that follows does not write the pull requests again:
+        // either nothing is asked of GitHub any more, or GitHub's list no longer gives them.
+        pipeline.Config.Remove("firstCommitEvidence");
+        if (why == "the host is no longer configured")
+        {
+            pipeline.Config.Remove("github");
+        }
+        else
+        {
+            github.NotGivenByTheList.UnionWith([FirstAttempt, Merged]);
+        }
+
+        await pipeline.RunAllAsync(["backfill"]);
+
+        // The pull requests are still stored, and nothing of the evidence is: no key, no key row, no commit,
+        // in a table or in the bytes of the file.
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request")).IsEquivalentTo(new[] { 2L });
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L, 0L, 0L) });
+        var bytes = await pipeline.ReadDatabaseBytesAsync();
+        await Assert.That(bytes).DoesNotContain("FAKE-");
+        await Assert.That(github.Shas.Where(sha => bytes.Contains(sha, StringComparison.OrdinalIgnoreCase))).IsEmpty();
+    }
+
+    [Test]
+    public async Task Until_a_backfill_or_until_its_row_is_written_again_what_was_stored_with_the_setting_on_stays_and_is_in_no_report()
+    {
+        // Owner decision D128. Beside the defining case, an issue last changed in December. The setting is
+        // taken out and a sync follows: it fetches again what changed lately and stops the list of pull
+        // requests at nothing, since both are on its one page and are written without keys or commits.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Jira.AddIssue("FAKE-2", Local(2025, 12, 1, 9));
+        await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (2L, 2L, 2L, 4L, 1L) });
+
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The old issue was not fetched again and keeps its key. Nothing shows it: the report has no section and the view no rows.
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT issue_key FROM issue WHERE issue_key IS NOT NULL")).ToArray()).IsEquivalentTo(new[] { "FAKE-2" });
+        await Assert.That(await pipeline.ReadReportAsync(41)).DoesNotContain("First commit").And.DoesNotContain("FAKE-");
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_evidence_per_sprint")).IsEquivalentTo(new[] { 0L });
+
+        // The next backfill, still without the setting, leaves no key.
+        await pipeline.RunAllAsync(["backfill"]);
+        await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (0L, 0L, 0L, 0L, 0L) });
+    }
+
+    [Test]
+    [Arguments("the store was never derived", "The store has no derived data yet. Run derive first.")]
+    [Arguments("another version derived it", "The derived data in the store was built by another version of this tool. Run derive first.")]
+    [Arguments("only the setting changed", "firstCommitEvidence in the configuration file changed since the derived data was built. Run derive first.")]
+    [Arguments("the raw data changed too", "The raw data changed since the derived data was built. Run derive first.")]
+    public async Task Every_refusal_that_names_derive_names_the_backfill_before_it_while_an_issue_has_no_key(string state, string refusal)
+    {
+        // A store filled without the setting, and the setting turned on over it: derive would stop and ask
+        // for a backfill (owner decision D123), whichever reason report and query have to send the owner to derive.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Jira.AddIssue("FAKE-2", Local(2025, 12, 1, 9));
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(state == "the store was never derived" ? [["backfill"]] : [["backfill"], ["derive"]]);
+        if (state == "another version derived it")
+        {
+            await pipeline.ExecuteAsync("UPDATE run SET objects_version = 'synthetic-other-version';");
+        }
+
+        TurnOn(pipeline);
+        if (state == "the raw data changed too")
+        {
+            // A sync with the setting on stores the key of the issue that changed lately, and not the other's.
+            await pipeline.RunAllAsync(["sync"]);
+        }
+
+        var missing = state == "the raw data changed too"
+            ? "1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until a backfill has fetched it."
+            : "2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until a backfill has fetched them.";
+        foreach (var command in new[] { new[] { "report", "--sprint", "41" }, ["query", "SELECT * FROM delivered_per_sprint"] })
+        {
+            pipeline.Error.GetStringBuilder().Clear();
+            await Assert.That(await pipeline.RunAsync(command)).IsEqualTo(1);
+            await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo($"{refusal} Before derive, run backfill: {missing}\n");
+        }
+
+        // With every key in the store the refusal is the plain one: derive is then enough.
+        await pipeline.RunAllAsync(["backfill"]);
+        if (state == "another version derived it")
+        {
+            await pipeline.RunAllAsync(["derive"]);
+            await pipeline.ExecuteAsync("UPDATE run SET objects_version = 'synthetic-other-version';");
+        }
+
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo($"{(state == "only the setting changed" ? "The raw data changed since the derived data was built. Run derive first." : state == "the raw data changed too" ? "The raw data changed since the derived data was built. Run derive first." : refusal)}\n");
+    }
 }

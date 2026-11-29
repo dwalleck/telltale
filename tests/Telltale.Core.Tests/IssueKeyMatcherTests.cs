@@ -82,4 +82,17 @@ public class IssueKeyMatcherTests
     {
         await Assert.That(Found("fix/WEB_API-7", "API")).IsEquivalentTo(new[] { "API-7" });
     }
+
+    [Test]
+    [Arguments("feature/pay-0012-refunds", "")]
+    [Arguments("PAY-012", "")]
+    [Arguments("PAY-0", "")]
+    [Arguments("PAY-12/pay-012-retry", "PAY-12")]
+    [Arguments("pay-012/PAY-12", "PAY-12")]
+    [Arguments("PAY-102-and-PAY-120", "PAY-102 PAY-120")]
+    public async Task A_number_written_with_a_leading_zero_is_no_key_and_does_not_count_beside_a_key(string text, string found)
+    {
+        // Owner decision D130: Jira never writes a key that way, so nothing is guessed. A zero inside or at the end of the number is an ordinary digit.
+        await Assert.That(string.Join(' ', Found(text))).IsEqualTo(found);
+    }
 }

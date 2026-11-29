@@ -130,6 +130,17 @@ public sealed record RawBatch(RawData Rows, Watermark Reached, string SaltFinger
     /// source no longer lists.
     /// </summary>
     public bool ReplacesEverything { get; init; }
+
+    /// <summary>
+    /// Destructive: the batch is a backfill's and was fetched with the first-commit evidence turned off, so
+    /// nothing of that evidence may be left in the store (owner decision D128). With the issues, which the
+    /// batch replaces without their keys, go the issue keys found for pull requests and the commits of every
+    /// pull request, of every host; each pull request is then one whose commits were not read, and no host
+    /// one whose branch names were looked at. The pull requests themselves stay, as after any backfill.
+    /// A pull request host's own batch cannot do this: it writes only the pull requests the host lists, and
+    /// a host that is no longer configured writes none.
+    /// </summary>
+    public bool RemovesFirstCommitEvidence { get; init; }
 }
 
 /// <summary>How many issues, sprints and changes the raw tables hold.</summary>

@@ -444,4 +444,25 @@ public class FirstCommitCollectionTests
             + "It was the third pull request in a row whose reviews could not be read, so the read was stopped.");
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 1" });
     }
+
+    [Test]
+    public async Task A_key_typed_with_a_leading_zero_is_no_key_alone_and_does_not_disturb_the_right_key_beside_it()
+    {
+        // Owner decision D130. The first pull request's branch has only the first issue's key with a zero
+        // before its number; the second's has the second issue's key and, after it, the same key with a zero.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 2);
+        github.PullRequests[0].OnBranch("feature/fake-01-work");
+        github.PullRequests[1].OnBranch("FAKE-2/fake-02-retry");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Alone it is no key: nothing is stored for the pull request, its commits are not asked for, and the
+        // first issue has no pull request. Beside the right key it is nothing: the second pull request is the second issue's.
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (2L, "FAKE-2") });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 2 });
+        await Assert.That((await pipeline.QueryAsync<(string, long)>("SELECT i.issue_key, e.attributed_pr_count FROM first_commit_issue e JOIN issue i ON i.issue_id = e.issue_id ORDER BY i.issue_key")).ToArray())
+            .IsEquivalentTo(new[] { ("FAKE-1", 0L), ("FAKE-2", 1L) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
+    }
 }

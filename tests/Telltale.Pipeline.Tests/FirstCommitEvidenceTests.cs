@@ -251,4 +251,27 @@ public class FirstCommitEvidenceTests
         await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 |\n\n- An issue's pull requests are");
         await Assert.That(section).DoesNotContain("brief visit:").And.DoesNotContain("Cycle starts with a brief visit |");
     }
+
+    [Test]
+    public async Task An_offset_that_rounds_to_zero_is_printed_without_a_sign()
+    {
+        // Owner decision D129. One issue whose cycle starts with a brief visit, on Thursday at noon; its
+        // pull request's one commit was written two minutes before that, which is -0.03 hours.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
+            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
+        FakeGitHub.For(pipeline).AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 8, 13)).OnBranch("feature/FAKE-1-work")
+            .Commit(Sha(1), authored: Local(2026, 1, 8, 11, 58));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The view keeps the offset as it is, negative; the report rounds it to one decimal and prints zero as zero.
+        await Assert.That((await pipeline.QueryAsync<double>("SELECT median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'")).Single()).IsEqualTo(-2d / 60).Within(1e-9);
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("1 has both a first commit time and a first entry into a work status, and the median offset is 0.0 hours.");
+    }
 }

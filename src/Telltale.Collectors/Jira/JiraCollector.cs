@@ -139,6 +139,9 @@ public sealed class JiraCollector
         {
             OutOfScopeIssueIds = outOfScopeIssueIds,
             ReplacesEverything = mode == CollectionMode.Backfill,
+
+            // A backfill with the first-commit evidence off leaves nothing of it in the store (owner decision D128).
+            RemovesFirstCommitEvidence = mode == CollectionMode.Backfill && !_keepsIssueKeys,
         };
         await store.WriteRawAsync(batch, cancellationToken);
     }

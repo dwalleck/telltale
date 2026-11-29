@@ -8,7 +8,9 @@ namespace Telltale.Core.Evidence;
 /// It needs a boundary on each side: before it the start of the text or a character that is neither a letter
 /// nor a digit, and after its number the end of the text or such a character. So a hyphen or an underscore
 /// after the number ends the key, and a longer number or a letter does not: <c>PAY-12</c> is not found in
-/// <c>PAY-123</c>, nor in <c>PAY-12a</c>, nor in <c>REPAY-12</c>.
+/// <c>PAY-123</c>, nor in <c>PAY-12a</c>, nor in <c>REPAY-12</c>. The number is written as Jira writes it, without a
+/// leading zero: <c>PAY-0012</c> is not a key, matches no issue, and does not count as a second key beside
+/// another one (owner decision D130).
 /// </summary>
 /// <remarks>
 /// Only configured projects count. Text of a key's shape that names no configured project
@@ -29,7 +31,7 @@ public sealed class IssueKeyMatcher
         // projects match at one place, and of two places the search takes the one further left.
         var projects = projectKeys.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).Select(Regex.Escape);
         _keys = new Regex(
-            $@"(?<![\p{{L}}\p{{Nd}}])(?:{string.Join('|', projects)})-[0-9]+(?![\p{{L}}\p{{Nd}}])",
+            $@"(?<![\p{{L}}\p{{Nd}}])(?:{string.Join('|', projects)})-[1-9][0-9]*(?![\p{{L}}\p{{Nd}}])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 

@@ -145,6 +145,24 @@ public sealed class SqliteStore : ITelltaleStore
             }
         }
 
+        // A backfill with the first-commit evidence turned off (owner decision D128): what the evidence
+        // stored of pull requests goes with the issue keys, in the batch's transaction. Every pull request,
+        // of every host, also one this backfill's read of the hosts will not write again: one the host no
+        // longer lists, or one of a host that is no longer configured. The deleted rows are overwritten
+        // (secure_delete), so no key and no SHA stays in the file.
+        if (batch.RemovesFirstCommitEvidence)
+        {
+            await connection.ExecuteAsync(Command(
+                cancellationToken,
+                """
+                DELETE FROM pull_request_issue_key;
+                DELETE FROM pull_request_commit;
+                UPDATE pull_request SET commits = 'not read' WHERE commits <> 'not read';
+                UPDATE pull_request_host SET issue_keys_read = 0 WHERE issue_keys_read <> 0;
+                """,
+                transaction: transaction));
+        }
+
         // An issue that is out of scope now may have been stored while it was in scope (owner decision D13).
         // Its rows go in the same transaction as the batch, so the store never holds half of the change.
         // One statement per table, however many issues: the IDs travel as one JSON array.
@@ -829,7 +847,7 @@ public sealed class SqliteStore : ITelltaleStore
         var version = recordsVersion ? await connection.QuerySingleOrDefaultAsync<string?>(Command(cancellationToken, "SELECT objects_version FROM run;")) : null;
         if (version != DerivedObjectsVersion)
         {
-            throw new UserFacingException("The derived data in the store was built by another version of this tool. Run derive first.");
+            throw new DeriveFirstException("The derived data in the store was built by another version of this tool.");
         }
     }
 
@@ -974,7 +992,7 @@ public sealed class SqliteStore : ITelltaleStore
     {
         if (!await connection.ExecuteScalarAsync<bool>(Command(cancellationToken, "SELECT EXISTS (SELECT 1 FROM derived_object WHERE name = 'run');")))
         {
-            throw new UserFacingException("The store has no derived data yet. Run derive first.");
+            throw new DeriveFirstException("The store has no derived data yet.");
         }
 
         await RequireDerivedByThisVersionAsync(connection, cancellationToken);
@@ -984,7 +1002,7 @@ public sealed class SqliteStore : ITelltaleStore
         var present = (await connection.QueryAsync<string>(Command(cancellationToken, "SELECT name FROM sqlite_master WHERE type = 'view';"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (views.FirstOrDefault(view => !present.Contains(view)) is { } missing)
         {
-            throw new UserFacingException($"The metric view {missing} is not in the store. Run derive first.");
+            throw new DeriveFirstException($"The metric view {missing} is not in the store.");
         }
 
         foreach (var view in views.Where(view => sql.Contains(view, StringComparison.OrdinalIgnoreCase)))
@@ -997,7 +1015,7 @@ public sealed class SqliteStore : ITelltaleStore
             {
                 // SQLITE_ERROR is a fault in the statement, here in the view: a table it reads is gone or changed.
                 // A locked or damaged file has other codes and is reported as what it is.
-                throw new UserFacingException($"The metric view {view} could not be read. Run derive first.", exception);
+                throw new DeriveFirstException($"The metric view {view} could not be read.", exception);
             }
         }
 

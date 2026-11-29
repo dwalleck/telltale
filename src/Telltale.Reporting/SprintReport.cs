@@ -677,8 +677,13 @@ public static class SprintReport
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");
     }
 
-    /// <summary>An offset in elapsed hours as the report shows it: to one decimal, rounded here and nowhere earlier.</summary>
-    private static string Hours(double hours) => hours.ToString("F1", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// An offset in elapsed hours as the report shows it: to one decimal, rounded here and nowhere earlier.
+    /// One that rounds to zero is printed as <c>0.0</c>, never <c>-0.0</c> (owner decision D129): the sign of
+    /// such an offset is not a figure, and which side the commit fell on is counted from the times themselves.
+    /// </summary>
+    private static string Hours(double hours) =>
+        hours.ToString("F1", CultureInfo.InvariantCulture) is var shown && shown == "-0.0" ? "0.0" : shown;
 
     /// <summary>A number of pull requests, zero too, or <see cref="NotKnown"/> when the view gives none.</summary>
     private static string Number(long? pullRequests) => pullRequests?.ToString(CultureInfo.InvariantCulture) ?? NotKnown;
