@@ -43,7 +43,7 @@ public class MethodNoteAndFooterTests
     }
 
     [Test]
-    public async Task The_method_note_says_what_is_done_with_person_fields_and_nothing_of_a_figure_being_withheld_also_for_a_sprint_of_one_person()
+    public async Task The_method_note_says_that_no_person_is_named_and_nothing_of_a_figure_being_withheld_also_for_a_sprint_of_one_person()
     {
         // ADR-0009. One person and one delivered issue: the smallest group there is, and every figure is shown.
         await using var pipeline = new PipelineHarness();
@@ -59,7 +59,7 @@ public class MethodNoteAndFooterTests
         await Assert.That(report).Contains("| unestimated | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n");
         await Assert.That(report).Contains(
             "; this is accumulated issue time, not effort or the sprint's elapsed duration.\n"
-            + ReportText.PeopleInTheReport
+            + ReportText.NoPersonIsNamed
             + "- An interval that is still open (an issue still in a status, a sprint not yet completed) ends at the as-of time below.\n");
         foreach (var gone in new[] { "suppress", "withheld", "minimum group", "group size", "minimumGroupSize", "privacy rules", "counts as a person", "counts toward nobody" })
         {

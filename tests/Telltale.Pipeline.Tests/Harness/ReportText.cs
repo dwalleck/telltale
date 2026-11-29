@@ -54,7 +54,7 @@ public static class ReportText
     public const string MethodHeading = "\n## Method\n";
 
     /// <summary>The method note's line on people (ADR-0009), the same in every report.</summary>
-    public const string PeopleInTheReport = "- Person fields are hashed before they are stored, and no figure in this report is grouped by person. Sprint and status names are Jira's text, printed as typed.\n";
+    public const string NoPersonIsNamed = "- No person is named in this report, and no figure in it is grouped by person. Person fields are hashed before they are stored.\n";
 
     /// <summary>
     /// What a report carries outside its method note and footer when brief visits are left out of a metric

@@ -8,8 +8,8 @@ using Telltale.Core.Storage;
 namespace Telltale.Reporting;
 
 /// <summary>
-/// The markdown report for one sprint. It reads metric views only, so it holds no issue keys, no person field
-/// and nothing grouped by person. No figure is withheld for the number of people behind it (ADR-0009).
+/// The markdown report for one sprint. It reads metric views only, so it holds no issue keys, no names and
+/// nothing grouped by person. No figure is withheld for the number of people behind it (ADR-0009).
 /// </summary>
 public static class SprintReport
 {
@@ -582,8 +582,8 @@ public static class SprintReport
     private static string Number(long? pullRequests) => pullRequests?.ToString(CultureInfo.InvariantCulture) ?? NotKnown;
 
     /// <summary>
-    /// What the figures mean, with each rule as the glossary and the owner's decisions state it. It says what
-    /// the tool does with people (<see cref="PeopleInTheReport"/>; ADR-0009). The time zone is the one derive stored. The paragraph
+    /// What the figures mean, with each rule as the glossary and the owner's decisions state it. It says that
+    /// no person is named (<see cref="NoPersonIsNamed"/>; ADR-0009). The time zone is the one derive stored. The paragraph
     /// on brief visits is its last, and is there only when a status is listed (<see cref="AppendBriefVisitsExplained"/>).
     /// </summary>
     private static void AppendMethodNote(StringBuilder report, DataQualityRow quality, BriefVisitsInTheReport briefVisits, IReadOnlyList<string> baselineSprintIds)
@@ -601,7 +601,7 @@ public static class SprintReport
             // Under exclude a repeated visit that is brief is not in the total, so the sentence says so (owner decision D84).
             .Append(leftOutOfTimeInStatus ? " and leaving out brief visits to a status listed for them (see the paragraph on brief visits below)" : "")
             .Append("; this is accumulated issue time, not effort or the sprint's elapsed duration.\n")
-            .Append(PeopleInTheReport);
+            .Append(NoPersonIsNamed);
 
         // Said only when there is a baseline: without one the report has no baseline column to explain.
         if (baselineSprintIds.Count > 0)
@@ -748,11 +748,11 @@ public static class SprintReport
     }
 
     /// <summary>
-    /// The method note's line on people (ADR-0009), the same in every report. It says what the tool does and
-    /// not that no person is named: a sprint or status name is Jira's text and is printed as it was typed
-    /// (<see cref="Markdown.Text"/>), so a name typed into one is in the report.
+    /// The method note's line on people (ADR-0009), the same in every report. A sprint or status name is
+    /// Jira's text and is printed as typed; no person's name is expected in one, and the line is not
+    /// qualified for it (owner decision D116).
     /// </summary>
-    private const string PeopleInTheReport = "- Person fields are hashed before they are stored, and no figure in this report is grouped by person. Sprint and status names are Jira's text, printed as typed.\n";
+    private const string NoPersonIsNamed = "- No person is named in this report, and no figure in it is grouped by person. Person fields are hashed before they are stored.\n";
 
     /// <summary>
     /// The data-quality footer, up to its brief visit lines (<see cref="AppendBriefVisits"/>). Its two counts

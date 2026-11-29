@@ -1,6 +1,6 @@
 # Telltale
 
-A delivery metrics tool: it measures how a software team's work flows from ticket to merge, and how AI use changes that. A person field is stored only under a pseudonym.
+A delivery metrics tool: it measures how a software team's work flows from ticket to merge, and how AI use changes that. No person is named: a person appears only under a pseudonym.
 
 ## Language
 
