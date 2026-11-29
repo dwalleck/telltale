@@ -573,4 +573,79 @@ public class FirstCommitCollectionTests
             .IsEquivalentTo(new[] { ("FAKE-1", 0L), ("FAKE-2", 1L) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
     }
+
+    [Test]
+    public async Task Turned_on_over_a_filled_store_three_old_histories_that_cannot_be_read_stop_one_read_which_stores_all_three_as_failed_and_the_next_reads_get_past_them()
+    {
+        // Owner decision D134, on GitHub. Six pull requests with their reviews, stored by a run without the evidence.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 6);
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["sync"]);
+
+        // Turned on. GitHub refuses the commits of the first three, at every read. No review is asked for,
+        // since every list entry is as stored.
+        TurnOn(pipeline);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        static string StoredWithoutCommits(int number) =>
+            $"GitHub: the commits of a pull request could not be read ({MessageOf("a refusal", number)}). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n";
+        var exit = await pipeline.RunAsync("backfill");
+
+        // The third refusal in a row stops the read, and the host is recorded as failed. All three are in the
+        // store already, so each is written as one whose commits could not be read: also the one the read
+        // stopped at. The sentence on what was read speaks of commits alone, since no review was asked for.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3)
+            + $"{MessageOf("a refusal", 3)} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped. "
+            + "The commits of 0 of 6 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3 });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: failed", "2: failed", "3: failed", "4: not read", "5: not read", "6: not read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
+
+        // At the next sync the three fail as before, which does not count: the read goes on to the others and ends.
+        pipeline.Error.GetStringBuilder().Clear();
+        exit = await pipeline.RunAsync("sync");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3));
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 1, 2, 3, 4, 5, 6 });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: failed", "2: failed", "3: failed", "4: read", "5: read", "6: read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+
+        // The one after asks again only for the three, and the sprint has the first commit times of the others.
+        exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 1, 2, 3, 4, 5, 6, 1, 2, 3 });
+        await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5, 6 });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (6, 6, 3, "complete") });
+    }
+
+    [Test]
+    public async Task A_read_that_stops_at_the_commits_of_a_new_pull_request_does_not_store_it()
+    {
+        // Owner decision D134 is of a pull request the store already holds. Three pull requests, new to the
+        // store, whose commits are refused: the third stops the read and is left out, row and all, so the
+        // next read finds it new and asks for everything of it.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithAPullRequest(pipeline, 3);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        var exit = await pipeline.RunAsync("sync");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
+            "It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped. "
+            + "The reviews of 2 of 3 pull requests and the commits of 0 of 3 were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: failed", "2: failed" });
+    }
 }

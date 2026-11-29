@@ -100,6 +100,7 @@ public static class FirstCommitScenarios
         return ado;
     }
 
+    /// <summary>
     /// The issue of the defining case without its pull requests, for a test that gives it its own: sprint 41,
     /// the evidence turned on, Development listed for brief visits (five minutes), a synthetic GitHub, and
     /// FAKE-1, created on Tuesday the 6th at 09:00, in Development on Thursday the 8th at noon for twenty

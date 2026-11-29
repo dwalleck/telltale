@@ -496,11 +496,11 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO jira_link_read (issue_id, state, issue_updated, outside_scope) VALUES (@issueId, @state, @issueUpdated, @outsideScope)
-            ON CONFLICT (issue_id) DO UPDATE SET state = excluded.state, issue_updated = excluded.issue_updated, outside_scope = excluded.outside_scope;
+            INSERT INTO jira_link_read (issue_id, state, issue_updated, outside_scope, attempt) VALUES (@issueId, @state, @issueUpdated, @outsideScope, @attempt)
+            ON CONFLICT (issue_id) DO UPDATE SET state = excluded.state, issue_updated = excluded.issue_updated, outside_scope = excluded.outside_scope, attempt = excluded.attempt;
             """,
-            ["@issueId", "@state", "@issueUpdated", "@outsideScope"],
-            batch.Issues.Select(issue => new object?[] { issue.IssueId, issue.State, StoredTime.ToStored(issue.IssueUpdated), issue.PullRequestOutsideScope ? 1L : 0L }),
+            ["@issueId", "@state", "@issueUpdated", "@outsideScope", "@attempt"],
+            batch.Issues.Select(issue => new object?[] { issue.IssueId, issue.State, StoredTime.ToStored(issue.IssueUpdated), issue.PullRequestOutsideScope ? 1L : 0L, issue.Attempt }),
             cancellationToken);
 
         // Jira can list one pull request twice for an issue, under two connected tools: it is one link.
@@ -677,7 +677,7 @@ public sealed class SqliteStore : ITelltaleStore
             PullRequestHosts = pullRequestHosts,
             PullRequestIssueKeys = [.. pullRequestIssueKeys.Select(row => new RawPullRequestIssueKey(row.Host, row.Repository, row.PrNumber, row.Route, row.IssueKey))],
             PullRequestCommits = [.. pullRequestCommits.Select(row => new RawPullRequestCommit(row.Host, row.Repository, row.PrNumber, row.Sha, StoredTime.FromStoredOrNull(row.Authored)))],
-            IssueLinkReads = [.. issueLinkReads.Select(row => new RawIssueLinkRead(row.IssueId, row.State, StoredTime.FromStoredOrNull(row.IssueUpdated), row.OutsideScope != 0))],
+            IssueLinkReads = [.. issueLinkReads.Select(row => new RawIssueLinkRead(row.IssueId, row.State, StoredTime.FromStoredOrNull(row.IssueUpdated), row.OutsideScope != 0) { Attempt = row.Attempt })],
             PullRequestLinks = [.. pullRequestLinks.Select(row => new RawPullRequestLink(row.IssueId, row.Host, row.Repository, row.PrNumber))],
             CommitLinks = [.. commitLinks.Select(row => new RawCommitLink(row.IssueId, row.Sha))],
             DevelopmentLinkSource = developmentLinkSource is null ? null : new RawDevelopmentLinkSource(developmentLinkSource.State, developmentLinkSource.Scope),
@@ -1331,6 +1331,7 @@ public sealed class SqliteStore : ITelltaleStore
         public string State { get; init; } = "";
         public string? IssueUpdated { get; init; }
         public long OutsideScope { get; init; }
+        public long Attempt { get; init; }
     }
 
     private sealed class PullRequestLinkRow

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Telltale.Core.Storage;
 
 /// <summary>
@@ -18,6 +20,17 @@ namespace Telltale.Core.Storage;
 /// </param>
 public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffset? IssueUpdated, bool PullRequestOutsideScope)
 {
+    /// <summary>
+    /// The place of this read among all reads of an issue's links, counted upward from 1 by the reads
+    /// themselves; 0 for a row written before the store kept it. The issues whose last read failed are asked
+    /// about in this order, the one asked longest ago first, so that an issue at which a read stops every
+    /// time is the last of them and cannot keep another from getting its turn. It says nothing of the issue
+    /// and no figure rests on it: it is left out of what identifies the raw data, so a read that only fails
+    /// again as before does not ask for a derive.
+    /// </summary>
+    [JsonIgnore]
+    public long Attempt { get; init; }
+
     /// <summary>Whether the store holds the issue's links as Jira listed them for the issue as it is now: read, and not changed since.</summary>
     public bool IsCurrentFor(RawIssue issue) => State == LinkReadStates.Read && IssueUpdated == issue.Updated;
 }

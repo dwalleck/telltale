@@ -117,8 +117,16 @@ public sealed class JiraDevelopmentLinkCollector
         bool FailedBefore(RawIssue issue) => known.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Failed;
         var notCurrent = stored.Issues.Where(issue => !(known.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue))).ToList();
 
-        // Those whose last read failed come after all the others: one of them may stop this read as it stopped the last.
-        List<RawIssue> toRead = [.. notCurrent.Where(issue => !FailedBefore(issue)), .. notCurrent.Where(FailedBefore)];
+        // Those whose last read failed come after all the others: one of them may stop this read as it
+        // stopped the last. Among them the one asked about longest ago comes first, by the place each read
+        // has among all reads (RawIssueLinkRead.Attempt): the issue a read stopped at was the last one asked
+        // about, so it is the last of them at the next read, and every other failed issue gets its turn
+        // before it. In the store's own order an issue that stops every read would keep those after it from
+        // ever being asked about again.
+        List<RawIssue> toRead = [.. notCurrent.Where(issue => !FailedBefore(issue)), .. notCurrent.Where(FailedBefore).OrderBy(issue => known[issue.IssueId].Attempt)];
+
+        // The place of the next read among all reads: one more than the highest the store holds, whatever scope it was read under.
+        var attempt = stored.IssueLinkReads.Select(read => read.Attempt).DefaultIfEmpty(0).Max();
 
         var reads = new List<RawIssueLinkRead>();
         var links = new List<RawPullRequestLink>();
@@ -137,7 +145,7 @@ public sealed class JiraDevelopmentLinkCollector
                     var (itsLinks, outsideScope, itsCommits) = await LinksOfAsync(jira, issue.IssueId, cancellationToken);
                     links.AddRange(itsLinks);
                     commitLinks.AddRange(itsCommits);
-                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Read, issue.Updated, outsideScope));
+                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Read, issue.Updated, outsideScope) { Attempt = ++attempt });
                     (readWhole, unreadInARow) = (readWhole + 1, 0);
                 }
                 catch (HostGaveUpException)
@@ -145,12 +153,12 @@ public sealed class JiraDevelopmentLinkCollector
                     // The client gave up: that is never one issue's failure, and the read stops here. The
                     // issue is stored as one whose links could not be read all the same, so that the next
                     // read comes to it last.
-                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false));
+                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false) { Attempt = ++attempt });
                     throw;
                 }
                 catch (UserFacingException exception)
                 {
-                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false));
+                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false) { Attempt = ++attempt });
                     if (!FailedBefore(issue) && ++unreadInARow >= MaxUnreadIssuesInARow)
                     {
                         throw new UserFacingException($"{exception.Message} It was the third issue in a row whose development links could not be read, so the read was stopped.", exception);

@@ -433,6 +433,18 @@ public sealed class GitHubCollector : IPullRequestCollector
                     // and whether GitHub answered one.
                     var (newFailure, answered) = (false, false);
                     var (reviewsRead, commitsRead) = (false, false);
+
+                    // The pull request is stored with what was read of it: the reviews when they were read, the
+                    // commits when they were, and a row that says what was not.
+                    void Store()
+                    {
+                        pullRequests[key] = pending with { Row = row };
+                        events.AddRange(itsEvents);
+                        unread.Remove(key);
+                        storedWithoutReviews.AddRange(storedWithout);
+                        (reviewsReadOf, commitsReadOf) = (reviewsReadOf + (reviewsRead ? 1 : 0), commitsReadOf + (commitsRead ? 1 : 0));
+                    }
+
                     if (pending.ReadReviews)
                     {
                         var failedBefore = known.GetValueOrDefault(key)?.History == PullRequestHistoryStates.Failed;
@@ -490,18 +502,6 @@ public sealed class GitHubCollector : IPullRequestCollector
                         {
                             var said = exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal);
 
-                            // A pull request counts once among the failures in a row, whatever of it failed.
-                            if (!failedBefore && !newFailure)
-                            {
-                                commitsAmongThem = true;
-                                if (++unreadInARow >= MaxUnreadHistoriesInARow)
-                                {
-                                    throw new UserFacingException($"{said} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped.", exception);
-                                }
-                            }
-
-                            newFailure = newFailure || !failedBefore;
-
                             // A history the store held whole goes with this write (owner decision D132): the
                             // pull request has changed, so that history may no longer be its history, and
                             // nothing is given from one that cannot be shown to be whole.
@@ -509,16 +509,32 @@ public sealed class GitHubCollector : IPullRequestCollector
                             storedWithout.Add(
                                 $"GitHub: the commits of a pull request could not be read ({said}). "
                                 + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
+
+                            // A pull request counts once among the failures in a row, whatever of it failed.
+                            if (!failedBefore && !newFailure)
+                            {
+                                commitsAmongThem = true;
+                                if (++unreadInARow >= MaxUnreadHistoriesInARow)
+                                {
+                                    // The read stops at this pull request. One the store already holds is
+                                    // written all the same, as one whose commits could not be read (owner
+                                    // decision D134): the next read then finds it failed before, which does
+                                    // not count toward the three in a row. A pull request that is new to
+                                    // the store is left out, row and all, and is found new again.
+                                    if (known.ContainsKey(key))
+                                    {
+                                        Store();
+                                    }
+
+                                    throw new UserFacingException($"{said} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped.", exception);
+                                }
+                            }
+
+                            newFailure = newFailure || !failedBefore;
                         }
                     }
 
-                    // The pull request is stored with what was read of it: the reviews when they were read, the
-                    // commits when they were, and a row that says what was not.
-                    pullRequests[key] = pending with { Row = row };
-                    events.AddRange(itsEvents);
-                    unread.Remove(key);
-                    storedWithoutReviews.AddRange(storedWithout);
-                    (reviewsReadOf, commitsReadOf) = (reviewsReadOf + (reviewsRead ? 1 : 0), commitsReadOf + (commitsRead ? 1 : 0));
+                    Store();
 
                     // The failures in a row are ended by a pull request GitHub answered for without a new
                     // failure: one read whole, and also one of which something failed as it did at the last
