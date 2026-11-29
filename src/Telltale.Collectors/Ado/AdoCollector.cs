@@ -380,6 +380,12 @@ public sealed class AdoCollector : IPullRequestCollector
     /// title are read here, in memory, and only the keys found in them leave this method (owner decision
     /// D119). A key found in both is kept once for each: whether the keys of a pull request agree is derive's
     /// to say, over every route together.
+    /// <para>
+    /// An entry that has no title or no source branch, or has one that is not text, gives no key by that
+    /// route and is read like any other. The vendor's documents do not say that every entry has both, and
+    /// the list is read without either while the evidence is off: the evidence must not fail a read that
+    /// does not fail without it.
+    /// </para>
     /// </summary>
     private IReadOnlyList<RawPullRequestIssueKey> KeysOf(RawPullRequest row, JsonElement pullRequest)
     {
@@ -389,7 +395,9 @@ public sealed class AdoCollector : IPullRequestCollector
         }
 
         IEnumerable<RawPullRequestIssueKey> FoundIn(string member, string route) =>
-            _issueKeys.FoundIn(JiraJson.Text(pullRequest, member)).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, route, key));
+            JiraJson.Optional(pullRequest, member) is { ValueKind: JsonValueKind.String } text
+                ? _issueKeys.FoundIn(text.GetString()!).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, route, key))
+                : [];
         return [.. FoundIn("sourceRefName", IssueKeyRoutes.Branch), .. FoundIn("title", IssueKeyRoutes.Title)];
     }
 

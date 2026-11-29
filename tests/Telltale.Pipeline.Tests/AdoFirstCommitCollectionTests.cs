@@ -122,6 +122,38 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
+    [Arguments("no title", "branch")]
+    [Arguments("a null title", "branch")]
+    [Arguments("no source branch", "title")]
+    public async Task A_list_entry_without_its_title_or_its_source_branch_gives_no_key_by_it_and_is_read_like_any_other(string given, string routeLeft)
+    {
+        // No saved page of the vendor says that every entry of the list has both members, and without the
+        // evidence neither is read. This entry lacks one of them; the other holds the issue's key.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 1);
+        var members = given switch
+        {
+            "no title" => """ "sourceRefName":"refs/heads/feature/FAKE-1-work" """,
+            "a null title" => """ "sourceRefName":"refs/heads/feature/FAKE-1-work","title":null """,
+            _ => """ "title":"FAKE-1: synthetic work" """,
+        };
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.ListPath, request => request.Query.GetValueOrDefault("$skip", "0") == "0", StubHttpHandler.Json(
+            $$"""{"count":1,"value":[{"pullRequestId":1,"status":"completed","creationDate":"2026-01-06T18:00:00.0000000Z","closedDate":"2026-01-07T18:00:00.0000000Z",{{members}}}]}"""));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The read ends, the pull request is stored with its threads, and the member that is there gives its key.
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read" });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_event WHERE pr_number = 1")).IsEquivalentTo(new[] { 1L });
+        await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, route, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (1L, routeLeft, "FAKE-1") });
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1 });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
     public async Task A_later_sync_asks_again_for_the_commits_of_an_open_pull_request_and_of_one_closed_since_and_never_for_those_of_one_read_after_it_closed()
     {
         // Four issues. The first pull request is completed and the second abandoned; the third and the fourth are open.
