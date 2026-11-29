@@ -335,7 +335,10 @@ public sealed class GitHubCollector : IPullRequestCollector
         // A failure that is about the pull request (GitHub refuses its events, or they cannot be understood
         // or read to their end) leaves the closing as the collections saw it, and the read goes on. A client
         // that gave up stops the read before anything is stored, so the next one finds the reopening again.
+        // What is said of such a failure is held by pull request until that pull request is among those to
+        // be stored: one a stopped read leaves out is not written, so no closing of it is kept by this read.
         var pastClosures = new List<RawPullRequestPastClosure>();
+        var closingKeptAsSeen = new Dictionary<(string Repository, long Number), string>();
         foreach (var ((repositoryKey, number), (repository, closedBefore)) in reopened)
         {
             try
@@ -344,9 +347,9 @@ public sealed class GitHubCollector : IPullRequestCollector
             }
             catch (UserFacingException exception) when (exception is not HostGaveUpException)
             {
-                storedWithoutReviews.Add(
+                closingKeptAsSeen[(repositoryKey, number)] =
                     $"GitHub: when a reopened pull request was closed and reopened could not be read ({exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)}). "
-                    + "Its closing is kept as the collections saw it: closed until this one, and a review made in that time is counted.");
+                    + "Its closing is kept as the collections saw it: closed until this one, and a review made in that time is counted.";
             }
         }
 
@@ -363,6 +366,9 @@ public sealed class GitHubCollector : IPullRequestCollector
         var toRead = unread.Count;
         var commitsAsked = pullRequests.Values.Any(pullRequest => pullRequest.ReadCommits);
         var (readWhole, unreadInARow, commitsAmongThem) = (0, 0, false);
+
+        // A reopened pull request of which nothing is left to read is stored as it is, whatever comes after.
+        storedWithoutReviews.AddRange(closingKeptAsSeen.Where(said => !unread.Contains(said.Key)).Select(said => said.Value));
 
         // What is given to be stored of the pull requests that are not left unread: each with the keys found
         // for it and its commits. The commits are those read now, and for a pull request written without its
@@ -399,6 +405,10 @@ public sealed class GitHubCollector : IPullRequestCollector
                     // then nothing is said of it: a client that gives up at a later request of the same pull
                     // request leaves it out of what is stored, and "It is stored without them" would be untrue.
                     var storedWithout = new List<string>();
+                    if (closingKeptAsSeen.TryGetValue(key, out var closingKept))
+                    {
+                        storedWithout.Add(closingKept);
+                    }
 
                     // What became of this pull request's requests: whether one failed that had not failed at the
                     // last read (which is what counts toward the failures in a row, once for a pull request),

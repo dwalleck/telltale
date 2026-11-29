@@ -20,8 +20,9 @@
 -- created, and commit_after_delivery_issue_count how many lie after the issue's delivery moment; such a time
 -- is kept as it is, and one after the delivery is compared with nothing. work_observed_issue_count is how many
 -- issues have no first commit time, because the commit history of the first pull request gives none, and have
--- another pull request opened by the delivery whose whole history holds a commit written by the delivery:
--- work on such an issue existed by a known moment, which is not its first commit time.
+-- another pull request opened by the delivery whose history gives an earliest author time (it was read whole,
+-- and every commit in it has an author time) that is not after the delivery: work on such an issue existed by
+-- a known moment, which is not its first commit time.
 --
 -- pair_count and median_offset_hours are given for 'brief start' and are null for every other population
 -- (owner decision D125). pair_count is the number of issues that have both a first commit time that is not

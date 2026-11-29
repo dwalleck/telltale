@@ -119,9 +119,10 @@ public static class FirstCommitEvidence
             var commitAfterDelivery = firstCommit > deliveredAt;
 
             // When the first pull request's history gives no time, a pull request opened after it, and still
-            // by the delivery, can show that work existed by a known moment: the earliest author time of a
-            // whole history, when that is not after the delivery. It is the weaker fact and is kept apart:
-            // it is never the first commit time and gives no offset.
+            // by the delivery, can show that work existed by a known moment: the earliest author time its
+            // history gives, which is none unless it was read whole and every commit in it has one (D127),
+            // when that time is not after the delivery. It is the weaker fact and is kept apart: it is never
+            // the first commit time and gives no offset.
             var workObservedBy = reason is FirstCommitReasons.MissingHistory or FirstCommitReasons.UnusableDate
                 ? openedByDelivery.Where(pullRequest => !ReferenceEquals(pullRequest, first)).Select(pullRequest => EarliestCommit(pullRequest, commits)).Where(earliest => earliest <= deliveredAt).Min()
                 : null;

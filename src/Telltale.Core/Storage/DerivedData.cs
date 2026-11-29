@@ -382,9 +382,11 @@ public sealed record FirstCommitIssue(
     /// <summary>
     /// The moment by which work on the issue is known to have existed, when its first pull request gives no
     /// first commit time (<see cref="Reason"/> is <see cref="FirstCommitReasons.MissingHistory"/> or
-    /// <see cref="FirstCommitReasons.UnusableDate"/>): the earliest author time, not after the delivery, in the
-    /// whole history of another of its pull requests opened by the delivery. It is weaker than a first commit
-    /// time and never stands in for one: it gives no offset. Null in every other case.
+    /// <see cref="FirstCommitReasons.UnusableDate"/>): the earliest of the earliest author times
+    /// (<see cref="FirstCommitPullRequest.EarliestCommit"/>, which a history gives only when it was read whole
+    /// and every commit in it has an author time) of its other pull requests opened by the delivery, when it is
+    /// not after the delivery. It is weaker than a first commit time and never stands in for one: it gives no
+    /// offset. Null in every other case.
     /// </summary>
     public DateTimeOffset? WorkObservedBy { get; init; }
 }

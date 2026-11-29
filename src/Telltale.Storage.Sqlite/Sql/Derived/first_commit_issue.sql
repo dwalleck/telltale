@@ -15,9 +15,10 @@
 -- commit_after_delivery is 1 when first_commit is after the issue's delivery moment (at that very moment is
 -- not after it): the time is kept as it is, as evidence, and is compared with nothing.
 -- work_observed_by is the moment by which work on the issue is known to have existed, when its first pull
--- request gives no first commit time (reason is 'missing history' or 'unusable date'): the earliest author
--- time, not after the delivery, in the whole history of another of the issue's pull requests opened by the
--- delivery. It never stands in for first_commit and gives no offset; it is null in every other case.
+-- request gives no first commit time (reason is 'missing history' or 'unusable date'): the earliest of the
+-- earliest author times (first_commit_pr.earliest_commit, which a history gives only when it was read whole and
+-- every commit in it has an author time) of the issue's other pull requests opened by the delivery, when it is
+-- not after the delivery. It never stands in for first_commit and gives no offset; it is null in every other case.
 -- offset_days is first_commit minus first_work_entry in elapsed days (the difference divided by 24 hours),
 -- negative when the commit is the earlier; null unless the issue has both, and null when first_commit is after
 -- the delivery.

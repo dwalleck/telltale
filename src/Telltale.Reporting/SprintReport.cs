@@ -693,7 +693,7 @@ public static class SprintReport
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
             .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
             .Append("- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), ")
-            .Append("and another of its pull requests opened by the delivery has a whole history whose earliest author time is not after the delivery. ")
+            .Append("and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. ")
             .Append("That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");

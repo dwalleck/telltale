@@ -223,6 +223,21 @@ public class FirstCommitEvidenceRulesTests
     }
 
     [Test]
+    public async Task A_later_history_with_a_commit_that_has_no_author_time_does_not_show_work_observed_by_its_other_commits()
+    {
+        // Owner decision D127 holds for the later pull request as for the first: its history was read whole,
+        // one commit was written on Monday at noon and another has no author time, so it gives no earliest time.
+        var (issue, pullRequests) = EvidenceOf(
+            [PullRequest(1, Local(2026, 1, 6, 10), PullRequestCommitStates.Truncated), PullRequest(2, Local(2026, 1, 7, 11))],
+            [Key(1, "FAKE-1"), Key(2, "FAKE-1")],
+            [Commit(1, 1, Local(2026, 1, 5, 12)), Commit(2, 2, Local(2026, 1, 5, 12)), Commit(2, 3, null)]);
+
+        await Assert.That(issue).IsEqualTo(new FirstCommitIssue("1", FirstWorkEntry, 2, 2, null, FirstCommitReasons.MissingHistory, false, null));
+        await Assert.That(issue.WorkObservedBy).IsNull();
+        await Assert.That(pullRequests.Single(pullRequest => pullRequest.Number == 2).EarliestCommit).IsNull();
+    }
+
+    [Test]
     public async Task An_issue_whose_first_pull_request_gives_the_first_commit_time_has_no_date_by_which_work_was_observed()
     {
         var (issue, _) = EvidenceOf(

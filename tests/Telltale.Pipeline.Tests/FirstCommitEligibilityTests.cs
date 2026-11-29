@@ -238,7 +238,7 @@ public class FirstCommitEligibilityTests
         await Assert.That(HoursGivenIn(section)).IsEmpty();
         await Assert.That(section).Contains(
             "- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), "
-            + "and another of its pull requests opened by the delivery has a whole history whose earliest author time is not after the delivery. "
+            + "and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. "
             + "That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n");
 
         // The owner's query gives the same counts, and no date of the issue.
