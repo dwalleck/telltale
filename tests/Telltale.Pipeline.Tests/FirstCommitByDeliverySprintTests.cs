@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json.Nodes;
 using Telltale.Pipeline.Tests.Harness;
 using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
@@ -167,6 +168,170 @@ public class FirstCommitByDeliverySprintTests
             + "- The pull requests of the configured repositories were not all read for this sprint: ");
         await Assert.That(section).Contains(
             "\n- The second table rests on the same reads as this sprint's rows: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n"
+            + "- An issue's pull requests are");
+    }
+
+    /// <summary>The counts of every row but sprint 42's, as <c>query</c> prints them, with what each row rests on.</summary>
+    private const string CountsWithCoverage =
+        "SELECT sprint_id, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id IS NOT '42' ORDER BY sprint_id IS NULL, population_position;";
+
+    /// <summary>GitHub refuses its list of pull requests, so the host's read fails and the store holds none of them.</summary>
+    private static void RefuseTheListOfPullRequests(PipelineHarness pipeline) =>
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
+
+    [Test]
+    public async Task Under_a_start_date_a_second_table_with_no_issue_in_it_shows_zeros_and_nothing_is_said_of_what_it_rests_on()
+    {
+        // Owner decision D131. Pull requests are collected from Thursday 1 January, before sprint 41 began,
+        // so the rows with no sprint are read in part. No issue was delivered between sprints: a count over
+        // no issues rests on no source, and is 0.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Jira.AddSprint42();
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-01";
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, CountsWithCoverage)).IsEqualTo(
+            """
+            | sprint_id | population | coverage | issue_count | attributed_issue_count | opened_by_delivery_issue_count | first_commit_issue_count | commit_predates_creation_issue_count | pair_count | median_offset_hours | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
+            | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+            | 41 | delivered | complete | 1 | 1 | 1 | 1 | 1 | NULL | NULL | NULL | NULL | NULL |
+            | 41 | brief start | complete | 1 | 1 | 1 | 1 | 1 | 1 | -72 | 1 | 0 | 0 |
+            | NULL | delivered | partial | 0 | 0 | 0 | 0 | 0 | NULL | NULL | NULL | NULL | NULL |
+            | NULL | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+
+            """.ReplaceLineEndings("\n"));
+
+        // The second table's offset line says there is none, and the notes on what an issue's pull requests
+        // are follow it directly: no number of that table can be short, so no line says one may be.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            BetweenSprintsTableHead
+            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "\n"
+            + BetweenSprintsExplained
+            + "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
+            + "- An issue's pull requests are");
+    }
+
+    [Test]
+    public async Task While_the_host_could_not_be_read_a_row_with_no_issue_shows_zeros_beside_a_row_with_issues_that_reads_not_known()
+    {
+        // Owner decisions D125 and D131. One issue is delivered in sprint 41, with an ordinary start: two days
+        // in Development. GitHub refuses its list, so whether the issue has a pull request is not known. No
+        // cycle starts with a brief visit, and no issue was delivered between sprints: those rows are of no
+        // issue, and every count in them is 0.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprints41And42();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        FakeGitHub.For(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 7, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 9, 9), Workflow.Done);
+        RefuseTheListOfPullRequests(pipeline);
+
+        // The run fails for the host, and has still derived and reported what the store holds.
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, CountsWithCoverage)).IsEqualTo(
+            """
+            | sprint_id | population | coverage | issue_count | attributed_issue_count | opened_by_delivery_issue_count | first_commit_issue_count | commit_predates_creation_issue_count | pair_count | median_offset_hours | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
+            | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+            | 41 | delivered | partial | 1 | NULL | NULL | NULL | NULL | NULL | NULL | NULL | NULL | NULL |
+            | 41 | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+            | NULL | delivered | partial | 0 | 0 | 0 | 0 | 0 | NULL | NULL | NULL | NULL | NULL |
+            | NULL | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+
+            """.ReplaceLineEndings("\n"));
+
+        // The sprint has a row with an issue, so the line on what its rows rest on is there. The second table
+        // has no issue, and nothing is said of what it rests on.
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(
+            "| All issues | 1 | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "\n"
+            + BetweenSprintsTableHead
+            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "\n"
+            + BetweenSprintsExplained
+            + "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
+            + "- The pull requests of the configured repositories were not all read for this sprint: ");
+        await Assert.That(section).DoesNotContain("- The second table rests on").And.DoesNotContain("- The second table does not rest on");
+    }
+
+    [Test]
+    public async Task While_the_host_could_not_be_read_a_sprint_with_no_issue_counted_shows_zeros_and_no_line_says_a_number_may_be_short()
+    {
+        // Owner decision D131, the case of the cross-ticket review. The one delivered issue is of a type left
+        // out, and GitHub refuses its list. No row has an issue: every count is 0, none is "not known", and
+        // no number can be short of what the host has.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        TurnOn(pipeline, FakeJira.IssueTypeStoryId);
+        RefuseTheListOfPullRequests(pipeline);
+
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, CountsWithCoverage)).IsEqualTo(
+            """
+            | sprint_id | population | coverage | issue_count | attributed_issue_count | opened_by_delivery_issue_count | first_commit_issue_count | commit_predates_creation_issue_count | pair_count | median_offset_hours | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
+            | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+            | 41 | delivered | partial | 0 | 0 | 0 | 0 | 0 | NULL | NULL | NULL | NULL | NULL |
+            | 41 | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+            | NULL | delivered | partial | 0 | 0 | 0 | 0 | 0 | NULL | NULL | NULL | NULL | NULL |
+            | NULL | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+
+            """.ReplaceLineEndings("\n"));
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(
+            "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
+            + "- An issue's pull requests are");
+        await Assert.That(section).DoesNotContain("not known");
+    }
+
+    [Test]
+    public async Task When_the_sprint_has_no_issue_and_is_read_in_part_the_line_on_the_second_table_stands_alone_and_names_no_one_reason()
+    {
+        // Owner decisions D124 and D131. Pull requests are collected from Saturday 10 January, after sprint 41
+        // began, so the sprint's rows are read in part. Nothing was delivered in the sprint: its rows show
+        // zeros, and no line says a number of theirs may be short. FAKE-1 is delivered between the sprints;
+        // its pull request, opened on the 16th, is collected.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprints41And42();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-10";
+        AddIssueDeliveredBetweenSprints(pipeline, "FAKE-1");
+        AddPullRequestWithOneCommit(github, 7311, "FAKE-1", opened: Local(2026, 1, 16, 10), authored: Local(2026, 1, 15, 12));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, CountsWithCoverage)).IsEqualTo(
+            """
+            | sprint_id | population | coverage | issue_count | attributed_issue_count | opened_by_delivery_issue_count | first_commit_issue_count | commit_predates_creation_issue_count | pair_count | median_offset_hours | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
+            | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+            | 41 | delivered | partial | 0 | 0 | 0 | 0 | 0 | NULL | NULL | NULL | NULL | NULL |
+            | 41 | brief start | partial | 0 | 0 | 0 | 0 | 0 | 0 | NULL | 0 | 0 | 0 |
+            | NULL | delivered | partial | 1 | 1 | 1 | 1 | NULL | NULL | NULL | NULL | NULL | NULL |
+            | NULL | brief start | partial | 1 | 1 | 1 | 1 | NULL | 1 | -24 | 1 | NULL | NULL |
+
+            """.ReplaceLineEndings("\n"));
+
+        // The line on the second table follows the offset lines directly. It does not point to a line on the
+        // sprint's rows, since there is none, and it does not say the sprint's rows rest on a full read.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
+            + "- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom). "
+            + "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n"
             + "- An issue's pull requests are");
     }
 

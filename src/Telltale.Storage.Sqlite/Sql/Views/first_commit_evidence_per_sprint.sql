@@ -37,7 +37,10 @@
 -- was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
 -- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
 -- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
--- null where the store holds nothing: what a source that was not read would add is not known, and is not zero.
+-- null where the row has issues and the store holds nothing for the count: what a source that was not read
+-- would add is not known, and is not zero. A row with no issue in it has 0 in every count, also under
+-- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
+-- the two a row is, once, for every count column: a column written with v.complete follows the rule.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
@@ -84,11 +87,20 @@ covered AS (
     FROM counted_in w
     LEFT JOIN first_commit_source s ON 1 = 1
     GROUP BY w.sprint_id
+),
+resting AS (
+    SELECT w.sprint_id,
+           p.population,
+           d.complete AS read_whole,
+           (d.complete = 1 OR NOT EXISTS (SELECT 1 FROM counted c WHERE c.sprint_id IS w.sprint_id AND c.population = p.population)) AS complete
+    FROM counted_in w
+    CROSS JOIN population p
+    JOIN covered d ON d.sprint_id IS w.sprint_id
 )
 SELECT w.sprint_id,
        p.population,
        p.position AS population_position,
-       CASE WHEN v.complete = 1 THEN 'complete' ELSE 'partial' END AS coverage,
+       CASE WHEN v.read_whole = 1 THEN 'complete' ELSE 'partial' END AS coverage,
        COALESCE(c.issue_count, 0) AS issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.attributed_issue_count, 0) ELSE NULLIF(COALESCE(c.attributed_issue_count, 0), 0) END AS attributed_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.opened_by_delivery_issue_count, 0) ELSE NULLIF(COALESCE(c.opened_by_delivery_issue_count, 0), 0) END AS opened_by_delivery_issue_count,
@@ -101,7 +113,7 @@ SELECT w.sprint_id,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count
 FROM counted_in w
 CROSS JOIN population p
-JOIN covered v ON v.sprint_id IS w.sprint_id
+JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population
 LEFT JOIN counted c ON c.sprint_id IS w.sprint_id AND c.population = p.population
 LEFT JOIN duration_figures f ON p.population = 'brief start' AND f.scope = 'sprint' AND f.measure = 'first commit offset' AND f.sprint_id IS w.sprint_id
 WHERE (SELECT first_commit_evidence FROM run) <> 'off';

@@ -47,16 +47,21 @@ public class FirstCommitCoverageTests
             ("delivered", "partial", 1, null, null, null, null, null, null),
             ("brief start", "partial", 1, null, null, null, null, null, null),
         });
-        // What the second table reads for no issue delivered between sprints is not pinned here: whether
-        // "not known" is right for a population of none is with the owner (cross-ticket review, finding 3).
-        var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains(
+        // No issue was delivered between sprints: the second table's counts are over no issues and are 0,
+        // and nothing is said of what that table rests on (owner decision D131).
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues | 1 | not known | not known | not known | not known |\n"
             + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
             + "\n"
-            + BetweenSprintsTableHead);
-        await Assert.That(section).Contains("- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained);
-        await Assert.That(section).Contains(NotEverythingIsInTheStore);
+            + BetweenSprintsTableHead
+            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "\n"
+            + BetweenSprintsExplained
+            + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
+            + NotEverythingIsInTheStore
+            + "- An issue's pull requests are");
     }
 
     [Test]

@@ -681,11 +681,13 @@ public static class SprintReport
     /// One line when a row of the sprint does not rest on sources that were all read whole (the view's
     /// <c>coverage</c> is "partial"): a count may then be short, a number the store cannot give reads "not
     /// known" and never 0, and the first pull request of an issue is the first one collected (owner
-    /// decisions D124 and D125). Nothing is written when every row is complete.
+    /// decisions D124 and D125). Nothing is written when every row is complete, or when no partial row has an
+    /// issue in it: every count of such a row is 0 and rests on no source (owner decision D131), so no number
+    /// can be short.
     /// </summary>
     private static void AppendFirstCommitSourcesNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
     {
-        if (rows.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
+        if (rows.Any(ReadInPartWithIssues))
         {
             report.Append("- The pull requests of the configured repositories were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. ")
                 .Append("So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. ")
@@ -694,27 +696,54 @@ public static class SprintReport
     }
 
     /// <summary>
-    /// One line when the second table, of the issues delivered between sprints, does not rest on sources that
-    /// were all read whole (the view's <c>coverage</c> of its rows is "partial"). When the sprint's own rows
-    /// are partial too, the line before this one has said why, and this one says that the same holds for the
-    /// second table. When the sprint's rows are complete, every source was read whole, and the view gives one
-    /// reason only for a row with no sprint to be partial: a host's pull requests are collected from a start
-    /// date, and no sprint began after it to say that the issue's pull requests are all in the store (owner
-    /// decision D124). Nothing is written when the second table's rows are complete.
+    /// One line when the second table, of the issues delivered between sprints, has a row with issues that
+    /// does not rest on sources that were all read whole (the view's <c>coverage</c> is "partial"). It has
+    /// three wordings, by what the sprint's own rows are:
+    /// <list type="bullet">
+    /// <item>The sprint has such a row too: the line before this one has said why, and this one says that the
+    /// same holds for the second table.</item>
+    /// <item>The sprint's rows are complete: every source was read whole, and the view gives one reason only
+    /// for a row with no sprint to be partial then, which the line names. A host's pull requests are
+    /// collected from a start date, and no sprint began after it to say that the issue's pull requests are
+    /// all in the store (owner decision D124).</item>
+    /// <item>The sprint's rows are partial and have no issue: no line was written for them (owner decision
+    /// D131), and the report cannot tell which of the reasons holds, so the line stands alone and names
+    /// both kinds.</item>
+    /// </list>
+    /// Nothing is written when the second table's rows are complete or have no issue.
     /// </summary>
     private static void AppendFirstCommitBetweenSprintsNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
     {
-        if (!betweenSprints.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
+        const string WhatThatMeans =
+            "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+
+        if (!betweenSprints.Any(ReadInPartWithIssues))
         {
             return;
         }
 
-        report.Append(sprintRows.Any(row => row.Coverage == PullRequestCoverageStates.Partial)
-            ? "- The second table rests on the same reads as this sprint's rows: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n"
-            : "- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. "
-                + "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-                + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n");
+        if (sprintRows.Any(ReadInPartWithIssues))
+        {
+            report.Append("- The second table rests on the same reads as this sprint's rows: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n");
+        }
+        else if (sprintRows.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
+        {
+            report.Append("- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom). ")
+                .Append(WhatThatMeans);
+        }
+        else
+        {
+            report.Append("- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. ")
+                .Append(WhatThatMeans);
+        }
     }
+
+    /// <summary>
+    /// Whether a row has a count that may be short: it does not rest on sources that were all read whole, and
+    /// it has an issue in it. A row with no issue has 0 in every count whatever was read (owner decision D131).
+    /// </summary>
+    private static bool ReadInPartWithIssues(FirstCommitEvidenceRow row) => row.Coverage == PullRequestCoverageStates.Partial && row.IssueCount > 0;
 
     /// <summary>The first-commit section's own notes: which pull requests are an issue's, which one gives the first commit time, what is done with a time before the issue's creation, and that no Jira figure changes.</summary>
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
