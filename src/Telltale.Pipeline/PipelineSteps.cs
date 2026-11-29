@@ -251,7 +251,7 @@ public sealed class PipelineSteps
             yield return new AdoCollector(
                 _environment.HttpHandler, ado,
                 secrets.AdoToken ?? throw new InvalidOperationException("This command was started without the Azure DevOps token a collection from Azure DevOps needs."),
-                secrets.HashingSalt, _environment.Clock, _environment.Notices);
+                secrets.HashingSalt, _environment.Clock, _environment.Notices, _settings.IssueKeys);
         }
     }
 

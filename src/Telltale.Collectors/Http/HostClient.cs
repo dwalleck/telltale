@@ -131,12 +131,21 @@ internal sealed class HostClient : IDisposable
 
     /// <summary>
     /// GET one answer of a list that says there is more in an <c>x-ms-continuationtoken</c> header (Azure
-    /// DevOps). <see cref="ContinuedPage.Continuation"/> is that token, to send back as the host's
-    /// documentation says, or null when the answer carries none: the list has ended.
+    /// DevOps). <see cref="ContinuedPage.Continuation"/> is that token, to pass back here as
+    /// <paramref name="continuation"/> for the rest, or null when the answer carries none: the list has ended.
     /// </summary>
-    public async Task<ContinuedPage> GetContinuedPageAsync(string relativeUrl, CancellationToken cancellationToken)
+    /// <param name="relativeUrl">The address of the list's first answer. It has a query already.</param>
+    /// <param name="continuation">
+    /// The token the answer before gave, sent as the <c>continuationToken</c> parameter; null for the first
+    /// answer. The token is the host's own text and its form is not documented: it may name what the list
+    /// holds (a commit, for one). It is sent as given and is in no message: a message names the request
+    /// with <c>continuationToken=&lt;not shown&gt;</c>.
+    /// </param>
+    public async Task<ContinuedPage> GetContinuedPageAsync(string relativeUrl, string? continuation, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(HttpMethod.Get, relativeUrl, body: null, cancellationToken);
+        var answer = continuation is null
+            ? await SendAsync(HttpMethod.Get, relativeUrl, body: null, cancellationToken)
+            : await SendAsync(HttpMethod.Get, $"{relativeUrl}&continuationToken={Uri.EscapeDataString(continuation)}", body: null, cancellationToken, namedAs: $"{relativeUrl}&continuationToken=<not shown>");
         return new ContinuedPage(answer.Body, answer.Continuation);
     }
 
@@ -208,9 +217,10 @@ internal sealed class HostClient : IDisposable
     /// issue or person data. It is a <see cref="HostGaveUpException"/> unless the host refused the one thing
     /// asked for (a 403 or a 404), which a caller that reads many things may pass over.
     /// </summary>
-    private async Task<Answer> SendAsync(HttpMethod method, string relativeUrl, JsonObject? body, CancellationToken cancellationToken)
+    /// <param name="namedAs">What a message names the request's address as, when that is not the address itself: one that holds text of the host's which may not be printed.</param>
+    private async Task<Answer> SendAsync(HttpMethod method, string relativeUrl, JsonObject? body, CancellationToken cancellationToken, string? namedAs = null)
     {
-        var call = $"{method} {relativeUrl}";
+        var call = $"{method} {namedAs ?? relativeUrl}";
         var retries = new Retries();
         while (true)
         {

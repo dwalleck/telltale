@@ -788,7 +788,7 @@ public static class SprintReport
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
     {
         report
-            .Append("- An issue's pull requests are those of the configured repositories for which the issue's key is found and no other key: in the source branch name, in the title, or through a link to the pull request among an issue's development links in Jira, which stands for that issue's key. ")
+            .Append("- An issue's pull requests are those of the configured repositories for which the issue's key and no other key is found: in the source branch name, in the title, or through a link to the pull request among an issue's development links in Jira, which stands for that issue's key. ")
             .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
             .Append("A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.\n")
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")

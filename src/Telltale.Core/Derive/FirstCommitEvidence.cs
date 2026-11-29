@@ -194,7 +194,7 @@ public static class FirstCommitEvidence
     /// order they are configured, and after them one for Jira's development links
     /// (<see cref="FirstCommitSources.JiraDevelopmentLinks"/>). A host's last collection decides first (never
     /// read, or failed). A host that was read is read in part while a configured repository is not among
-    /// those that read went through, or while that read did not look at branch names for issue keys
+    /// those that read went through, or while that read did not look at the pull requests for issue keys
     /// (<see cref="RawPullRequestHost.IssueKeysRead"/>). Each host's row carries the start date its pull
     /// requests were collected under, which is a matter of the sprint and is applied by the view.
     /// <para>
