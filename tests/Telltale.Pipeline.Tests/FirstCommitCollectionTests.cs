@@ -208,7 +208,7 @@ public class FirstCommitCollectionTests
         // The run still derived and reported. The numbers are of what the store holds and say so: the
         // section is marked as not resting on a full read.
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 2, 2, "partial") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | 2 | 2 | 2 | not known |\n").And.Contains("- Not every pull request of the configured repositories is in the store for this sprint");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | 2 | 2 | 2 | not known |\n").And.Contains("- The pull requests of the configured repositories were not all read for this sprint");
 
         // The limit is lifted. The next run asks for the reviews and the commits of the three that are left, and of no other.
         limited = false;
@@ -218,7 +218,7 @@ public class FirstCommitCollectionTests
         await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 3, 4, 5 });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("Not every pull request");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("were not all read");
     }
 
     [Test]

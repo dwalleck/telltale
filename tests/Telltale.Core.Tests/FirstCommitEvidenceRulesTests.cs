@@ -23,12 +23,29 @@ public class FirstCommitEvidenceRulesTests
 
     private static RawIssue Issue(string id, string key, string typeId = "800001") => new()
     {
-        IssueId = id, IssueTypeId = typeId, Created = Created, StatusId = "600008", ResolutionId = null, StoryPoints = null, AssigneeHash = null, Updated = Delivered, SprintIds = "", IssueKey = key,
+        IssueId = id,
+        IssueTypeId = typeId,
+        Created = Created,
+        StatusId = "600008",
+        ResolutionId = null,
+        StoryPoints = null,
+        AssigneeHash = null,
+        Updated = Delivered,
+        SprintIds = "",
+        IssueKey = key,
     };
 
     private static RawPullRequest PullRequest(long number, DateTimeOffset opened, string commits = PullRequestCommitStates.Read, string repository = Repository) => new()
     {
-        Host = PullRequestHosts.GitHub, Repository = repository, Number = number, Opened = opened, Merged = null, Closed = null, Updated = opened, AuthorHash = null, Commits = commits,
+        Host = PullRequestHosts.GitHub,
+        Repository = repository,
+        Number = number,
+        Opened = opened,
+        Merged = null,
+        Closed = null,
+        Updated = opened,
+        AuthorHash = null,
+        Commits = commits,
     };
 
     private static RawPullRequestIssueKey Key(long number, string key, string repository = Repository) => new(PullRequestHosts.GitHub, repository, number, IssueKeyRoutes.Branch, key);

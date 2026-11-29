@@ -23,7 +23,7 @@ public class FirstCommitCoverageTests
         """;
 
     private const string NotEverythingIsInTheStore =
-        "- Not every pull request of the configured repositories is in the store for this sprint: a host was not read in full, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. "
+        "- The pull requests of the configured repositories were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it. "
         + "So a number here may be short of what the hosts have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
         + "An issue's first pull request is the first one that was collected, which need not be the first it had.\n";
 

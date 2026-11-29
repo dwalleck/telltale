@@ -46,10 +46,10 @@ public class FirstCommitEvidenceSettingTests
     }
 
     [Test]
-    [Arguments("""{}""")]
-    [Arguments("""{"excludedIssueTypeIds":null}""")]
-    [Arguments("""{"excludedIssueTypeIds":[],"token":"synthetic-pasted"}""")]
-    public async Task A_setting_without_its_list_or_with_a_member_the_tool_does_not_know_is_refused_before_anything_is_asked(string evidence)
+    [Arguments("""{}""", "excludedIssueTypeIds")]
+    [Arguments("""{"excludedIssueTypeIds":null}""", "excludedIssueTypeIds")]
+    [Arguments("""{"excludedIssueTypeIds":[],"token":"synthetic-pasted"}""", "'token'")]
+    public async Task A_setting_without_its_list_or_with_a_member_the_tool_does_not_know_is_refused_before_anything_is_asked(string evidence, string named)
     {
         await using var pipeline = new PipelineHarness();
         AddDefiningCase(pipeline);
@@ -58,7 +58,9 @@ public class FirstCommitEvidenceSettingTests
         var exit = await pipeline.RunAsync("run", "--sprint", "41");
 
         await Assert.That(exit).IsEqualTo(1);
+        // The refusal is the reader's, of this member, and repeats no value.
         await Assert.That(pipeline.Error.ToString()).Contains("telltale.json is not valid: ").And.DoesNotContain(Pasted);
+        await Assert.That(pipeline.Error.ToString().Contains(named, StringComparison.OrdinalIgnoreCase)).IsTrue();
         await Assert.That(pipeline.Jira.Handler.Requests).IsEmpty();
     }
 

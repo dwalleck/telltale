@@ -32,18 +32,14 @@ public class IssueKeyMatcherTests
     }
 
     [Test]
-    [Arguments("PAY-123")]
-    [Arguments("PAY-12a")]
-    [Arguments("PAY-12é")]
-    public async Task A_longer_number_or_a_letter_after_the_number_does_not_end_the_key(string text)
+    [Arguments("PAY-123", "PAY-123")]
+    [Arguments("feature/PAY-123-refunds", "PAY-123")]
+    [Arguments("PAY-12a", "")]
+    [Arguments("PAY-12é", "")]
+    public async Task A_longer_number_or_a_letter_after_the_number_does_not_end_the_key_so_PAY_12_is_never_found(string text, string found)
     {
-        await Assert.That(Found(text)).DoesNotContain("PAY-12");
-    }
-
-    [Test]
-    public async Task A_longer_number_is_its_own_key_and_never_the_key_of_its_first_digits()
-    {
-        await Assert.That(Found("feature/PAY-123-refunds")).IsEquivalentTo(new[] { "PAY-123" });
+        // A longer number is its own key and never the key of its first digits.
+        await Assert.That(string.Join(' ', Found(text))).IsEqualTo(found);
     }
 
     [Test]

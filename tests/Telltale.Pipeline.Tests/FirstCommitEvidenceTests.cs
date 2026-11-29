@@ -23,6 +23,13 @@ public class FirstCommitEvidenceTests
         ORDER BY population_position
         """;
 
+    /// <summary>The view's rows for the defining case: one issue, covered, in both populations. The pair and its offset are given for the brief-start subset alone (owner decision D125).</summary>
+    private static readonly (string, long, long?, long?, long?, long?, long?, double?, string)[] CoverageOfTheDefiningCase =
+    [
+        ("delivered", 1, 1, 1, 1, 1, null, null, "complete"),
+        ("brief start", 1, 1, 1, 1, 1, 1, -72d, "complete"),
+    ];
+
     /// <summary>The section of the defining case, whole.</summary>
     private const string SectionOfTheDefiningCase =
         """
@@ -34,7 +41,7 @@ public class FirstCommitEvidenceTests
         | Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |
 
         - Offset for the issues whose cycle starts with a brief visit: 1 has both a first commit time and a first entry into a work status, and the median offset is -72.0 hours. The offset is the first commit time minus that first entry, in elapsed hours: a negative offset means the commit is the earlier of the two.
-        - An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other issue's. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.
+        - An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.
         - A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.
         - This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.
         - A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.
@@ -49,12 +56,7 @@ public class FirstCommitEvidenceTests
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // One issue, covered, in both populations. The pair and its offset are given for the brief-start subset alone (owner decision D125).
-        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (string, long, long?, long?, long?, long?, long?, double?, string)[]
-        {
-            ("delivered", 1, 1, 1, 1, 1, null, null, "complete"),
-            ("brief start", 1, 1, 1, 1, 1, 1, -72d, "complete"),
-        });
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(CoverageOfTheDefiningCase);
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
     }
 
@@ -103,15 +105,13 @@ public class FirstCommitEvidenceTests
         var github = AddDefiningCase(pipeline);
         github.PageSize = 2;
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
-        var first = (await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray();
 
         // The merged pull request changes after the first read: a review moves its last update, so it is read
         // again and written last. The abandoned one is as stored, and nothing of it is asked for again.
         github.PullRequests.Single(pullRequest => pullRequest.Number == Merged).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 20, 12));
         await pipeline.RunAllAsync(["run", "--sprint", "41"], ["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
-        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(first);
-        await Assert.That(first.Select(row => (row.Item1, row.Item2, row.Item8)).ToArray()).IsEquivalentTo(new (string, long, double?)[] { ("delivered", 1, null), ("brief start", 1, -72d) });
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(CoverageOfTheDefiningCase);
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
         await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM first_commit_pr WHERE selected = 1")).ToArray()).IsEquivalentTo(new[] { 7301L });
 
@@ -146,7 +146,11 @@ public class FirstCommitEvidenceTests
 
         // Every metric view there was before the evidence prints the same rows, and the report is the same but for the new section.
         string[] existing = [.. MetricViews.All.Where(view => view != "first_commit_evidence_per_sprint").Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
-        await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(await HarnessSteps.QueryAsync(withoutEvidence, existing));
+        var figures = await HarnessSteps.QueryAsync(withoutEvidence, existing);
+        await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(figures);
+
+        // The comparison is of figures that are there: the sprint's delivery, and its pull request rows.
+        await Assert.That(figures).Contains("| Fake Sprint 41 |").And.Contains("| merge |");
         var report = await withEvidence.ReadReportAsync(41);
         await Assert.That(SectionOf(report)).IsEqualTo(SectionOfTheDefiningCase.ReplaceLineEndings("\n"));
         await Assert.That(report.Replace("\n" + SectionOf(report), "", StringComparison.Ordinal)).IsEqualTo(await withoutEvidence.ReadReportAsync(41));
@@ -210,5 +214,41 @@ public class FirstCommitEvidenceTests
         // The ordinary start's evidence is in the store all the same, its offset with it.
         await Assert.That((await pipeline.QueryAsync<(string, double)>("SELECT first_commit, offset_days * 24 FROM first_commit_issue WHERE issue_id = @id", new { id = pipeline.Jira.IdOf("FAKE-2") })).ToArray())
             .IsEquivalentTo(new[] { ("2026-01-07T13:00:00.000Z", -2d) });
+    }
+
+    [Test]
+    public async Task A_commit_dated_in_the_future_does_not_move_the_as_of_time()
+    {
+        // Owner decision D127. An author time is what a commit claims, not a time a host vouches for. One
+        // commit of the merged pull request, which is not the first, claims to be of next year.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        github.PullRequests.Single(pullRequest => pullRequest.Number == Merged).Commit(Sha(6), authored: Local(2027, 1, 1, 12));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The as-of time is the clock's: 3 February 2026, noon in the team's zone.
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT authored FROM pull_request_commit WHERE sha = @sha", new { sha = Sha(6) })).ToArray()).IsEquivalentTo(new[] { "2027-01-01T18:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT as_of FROM data_quality")).ToArray()).IsEquivalentTo(new[] { "2026-02-03T18:00:00.000Z" });
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(CoverageOfTheDefiningCase);
+    }
+
+    [Test]
+    public async Task With_no_work_status_listed_for_brief_visits_there_is_no_brief_start_row_and_no_offset()
+    {
+        // Without a threshold no cycle is looked at for a brief visit, so there is no such subset: not a subset of none.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Config.Remove("briefVisitThresholds");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(string, long, long?, long?, long?, long?, long?, double?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (string, long, long?, long?, long?, long?, long?, double?, string)[]
+        {
+            ("delivered", 1, 1, 1, 1, 1, null, null, "complete"),
+        });
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains("| All issues | 1 | 1 | 1 | 1 | 1 |\n\n- An issue's pull requests are");
+        await Assert.That(section).DoesNotContain("brief visit:").And.DoesNotContain("Cycle starts with a brief visit |");
     }
 }
