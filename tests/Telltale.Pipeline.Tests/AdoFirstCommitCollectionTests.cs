@@ -8,7 +8,7 @@ namespace Telltale.Pipeline.Tests;
 
 /// <summary>
 /// Collecting the first-commit evidence from Azure DevOps (first-commit start, ticket 05; owner decisions
-/// D119, D120, D122, D126 and D127): where a key is looked for, which pull requests have their commits asked
+/// D119, D120, D122, D126 and D127): where a key is looked for, that every pull request has its commits asked
 /// for and when, what is kept of a commit, when a history is not whole, and what a commit history that
 /// cannot be read does to the read and to the issue. The reads follow the rules the threads have. The
 /// synthetic host is <see cref="FakeAdo"/>, and no test here has a GitHub token; sprint 41 runs from Monday
@@ -82,7 +82,7 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
-    public async Task A_key_is_looked_for_in_the_branch_name_and_in_the_title_and_only_a_pull_request_with_a_key_has_its_commits_asked_for()
+    public async Task A_key_is_looked_for_in_the_branch_name_and_in_the_title_and_every_pull_request_has_its_commits_asked_for_with_or_without_a_key()
     {
         // Two issues, each with the pull request of its number. Six more pull requests, each with a commit.
         await using var pipeline = new PipelineHarness();
@@ -111,10 +111,11 @@ public class AdoFirstCommitCollectionTests
             (7L, "branch", "FAKE-1"), (7L, "title", "FAKE-1"), (8L, "branch", "FAKE-1"), (8L, "title", "FAKE-2"),
         });
 
-        // The commits are asked for of every pull request that has a key, and of no other (owner decision D122).
-        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 5, 6, 7, 8 });
-        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: not read", "4: not read", "5: read", "6: read", "7: read", "8: read" });
-        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 2L, 5L, 6L, 7L, 8L });
+        // The commits are asked for of every pull request, also of the two that have no key (owner decision
+        // D122, as it stands from ticket 06 on): a commit Jira lists for an issue is looked for in every history.
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read", "4: read", "5: read", "6: read", "7: read", "8: read" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L });
 
         // The pull request whose branch and title disagree is neither issue's (owner decision D119); the others with a key are the first issue's.
         await Assert.That((await pipeline.QueryAsync<(string, long)>("SELECT i.issue_key, p.pr_number FROM first_commit_pr p JOIN issue i ON i.issue_id = p.issue_id ORDER BY p.pr_number")).ToArray())
@@ -436,7 +437,7 @@ public class AdoFirstCommitCollectionTests
             + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n"
             + $"Azure DevOps answered 404 (NotFound) to {CommitsCall(5)}. "
             + "It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
-            + "The threads and commits of 2 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+            + "The threads of 3 pull requests and the commits of 3 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, read", "4: read, failed" });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
 
@@ -491,7 +492,7 @@ public class AdoFirstCommitCollectionTests
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Azure DevOps is limiting how often it can be asked: it answered 429 (too many requests) to {CommitsCall(3)} and asked for a wait of more than 5 minutes, or one this tool cannot read. Run the command again later. "
-            + "The threads and commits of 2 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+            + "The threads of 2 pull requests and the commits of 2 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
 
         // The two read whole are stored with their commits. The third is not there at all.
         await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, read" });
@@ -516,23 +517,37 @@ public class AdoFirstCommitCollectionTests
     [Test]
     public async Task A_read_that_stops_before_any_commit_history_was_read_says_nothing_of_commits()
     {
-        // Three pull requests. The first two have no key, so no commit of theirs is asked for; the third has
-        // one, and Azure DevOps asks for a wait of an hour at its threads, before its commits are asked for.
+        // Two completed pull requests. At the first sync the threads of both are refused, and their commits
+        // are read: each is stored with its commits and without its threads.
         await using var pipeline = new PipelineHarness();
-        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 3);
-        ado.PullRequests[0].OnBranch("synthetic-branch-one");
-        ado.PullRequests[1].OnBranch("synthetic-branch-two");
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 2);
+        var refused = true;
+        foreach (var number in new[] { 1, 2 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.ThreadsPath(number), _ => refused, Answer("a refusal"));
+        }
+
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: failed, read", "2: failed, read" });
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2 });
+
+        // At the second sync their threads can be read; their commits are held and are not asked for. A
+        // third pull request is new, and Azure DevOps asks for a wait of an hour at its threads, before its
+        // commits are asked for.
+        refused = false;
+        ado.AddPullRequest(3, AdoIdentities.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(3), authored: Local(2026, 1, 6, 10)).Completed(Local(2026, 1, 7, 12));
         pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.ThreadsPath(3), _ => true, StubHttpHandler.RateLimited(3600));
+        pipeline.Error.GetStringBuilder().Clear();
 
         var exit = await pipeline.RunAsync("sync");
 
-        // Two pull requests were read whole, and of neither a commit: the message says what was read.
+        // Two pull requests were read whole, and of neither a commit in this read: the message says what was read.
         await Assert.That(exit).IsEqualTo(1);
-        await Assert.That(ado.CommitsAskedFor).IsEmpty();
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2 });
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Azure DevOps is limiting how often it can be asked: it answered 429 (too many requests) to {ThreadsCall(3)} and asked for a wait of more than 5 minutes, or one this tool cannot read. Run the command again later. "
             + "The threads of 2 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
-        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, not read", "2: read, not read" });
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, read" });
     }
 
     [Test]
@@ -629,14 +644,15 @@ public class AdoFirstCommitCollectionTests
         ado.PullRequests[1].Titled("Synthetic title without a key");
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // Each is stored with the keys found now. The first keeps its commits, which were not asked for
-        // again; the second has no key, so nothing of its commits is kept.
+        // Each is stored with the keys found now, and with its commits, which were not asked for again: the
+        // second has no key any more and keeps its history all the same (owner decision D122, as it stands
+        // from ticket 06 on: every collected pull request has one).
         await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, route, issue_key FROM pull_request_issue_key ORDER BY pr_number, route")).ToArray())
             .IsEquivalentTo(new[] { (1L, "branch", "FAKE-1"), (1L, "title", "FAKE-3"), (3L, "branch", "FAKE-3") });
         await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3 });
         await Assert.That(ado.ThreadsAskedFor).IsEquivalentTo(new[] { 1, 2, 3 });
-        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: not read", "3: read" });
-        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(1)), (3L, Sha(3)) });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read" });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(1)), (2L, Sha(2)), (3L, Sha(3)) });
 
         // The first pull request's branch and title disagree now, so it is no issue's; the second issue has none either.
         await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM first_commit_pr")).ToArray()).IsEquivalentTo(new[] { 3L });
@@ -774,9 +790,10 @@ public class AdoFirstCommitCollectionTests
         await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
 
         // Nothing of the first organization is left: not the key or the commit of its pull request 1, which
-        // the other's pull request 1 took the place of, nor those of its pull request 2, which went with it.
+        // the other's pull request 1 took the place of with its own commit, nor those of its pull request 2,
+        // which went with it.
         await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (3L, "FAKE-2") });
-        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit")).ToArray()).IsEquivalentTo(new[] { (3L, Sha(13)) });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(11)), (3L, Sha(13)) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
     }
 }

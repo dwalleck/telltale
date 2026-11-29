@@ -360,6 +360,9 @@ public sealed record DerivedData(
 
     /// <summary>What the store holds of each source the evidence is read from: one row per source. Empty when the evidence is off.</summary>
     public IReadOnlyList<FirstCommitSource> FirstCommitSources { get; init; } = [];
+
+    /// <summary>The pull requests that hold a commit Jira lists for one of those issues: one row per issue and pull request. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitCandidate> FirstCommitCandidates { get; init; } = [];
 }
 
 /// <summary>
@@ -411,7 +414,62 @@ public sealed record FirstCommitIssue(
     /// offset. Null in every other case.
     /// </summary>
     public DateTimeOffset? WorkObservedBy { get; init; }
+
+    /// <summary>How many commits the store holds as listed by Jira among the issue's development links.</summary>
+    public int LinkedCommits { get; init; }
+
+    /// <summary>
+    /// How many pull requests hold one of those commits in their commit history (<see cref="FirstCommitCandidate"/>):
+    /// the candidates. One of them may be a pull request of the issue's; none of them is the issue's for
+    /// holding the commit.
+    /// </summary>
+    public int CandidatePullRequests { get; init; }
+
+    /// <summary>
+    /// How many of the candidates are pull requests attributed to the issue by a key or a link
+    /// (<see cref="FirstCommitCandidate.Attributed"/>): the commit agrees with that route. Each is counted
+    /// once among the issue's pull requests, as before.
+    /// </summary>
+    public int CorroboratingPullRequests { get; init; }
+
+    /// <summary>One of <see cref="CandidateLookups"/>: what the search for the issue's commits came to. Null when the issue's links are held as it is now and list no commit.</summary>
+    public string? CandidateLookup { get; init; }
 }
+
+/// <summary>
+/// The values of <see cref="FirstCommitIssue.CandidateLookup"/>: what looking for the commits Jira lists for
+/// an issue, in the commit histories the store holds, came to.
+/// </summary>
+public static class CandidateLookups
+{
+    /// <summary>Exactly one pull request holds such a commit.</summary>
+    public const string SingleCandidate = "single candidate";
+
+    /// <summary>More than one pull request holds such a commit. None is chosen over another.</summary>
+    public const string MultipleCandidates = "multiple candidates";
+
+    /// <summary>No pull request holds such a commit, and every history that could was read whole: a search that came to its end and found nothing.</summary>
+    public const string NoCandidate = "no candidate";
+
+    /// <summary>
+    /// No pull request was found, and that does not say none holds such a commit: a pull request's history
+    /// could not be read, was not read or cannot be shown to be whole, or the issue's development links
+    /// could not be read, so that it is not known which commits Jira lists for it.
+    /// </summary>
+    public const string Incomplete = "incomplete";
+}
+
+/// <summary>
+/// A pull request that holds, in its commit history, a commit Jira lists among an issue's development links
+/// (the spec's "Shared SHA"): a candidate for the issue. One row per issue and pull request, however many
+/// such commits the pull request holds. A pull request can be a candidate for several issues.
+/// </summary>
+/// <param name="Attributed">
+/// The pull request is attributed to this issue by a key or a link (<see cref="FirstCommitPullRequest"/>):
+/// the shared commit agrees with that. Where it is false the pull request is a candidate only: it is not the
+/// issue's, and nothing of it is the issue's evidence.
+/// </param>
+public sealed record FirstCommitCandidate(string IssueId, string Host, string Repository, long Number, bool Attributed);
 
 /// <summary>
 /// The values of <see cref="FirstCommitIssue.Reason"/>: why an issue's evidence stops short of a first commit
@@ -425,7 +483,10 @@ public static class FirstCommitReasons
     /// <summary>The issue is linked to a pull request outside the configured repositories.</summary>
     public const string OutsideScope = "outside scope";
 
-    /// <summary>Only a commit Jira links to the issue points to a pull request; nothing attributes one.</summary>
+    /// <summary>
+    /// No pull request is attributed to the issue, and a pull request holds a commit Jira lists for it
+    /// (<see cref="FirstCommitCandidate"/>): a shared commit alone attributes nothing.
+    /// </summary>
     public const string CandidateOnly = "candidate only";
 
     /// <summary>The routes that name an issue for a pull request disagree, so it is attributed to no issue.</summary>

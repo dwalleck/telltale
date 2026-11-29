@@ -289,6 +289,9 @@ public sealed class FakeGitHub
             .Where(path => path.StartsWith(PullsPath + "/", StringComparison.Ordinal) && path[(PullsPath.Length + 1)..].All(char.IsAsciiDigit))
             .Select(path => int.Parse(path[(PullsPath.Length + 1)..], CultureInfo.InvariantCulture))];
 
+    /// <summary>The address of the repository on the server's web pages: what Jira gives for a repository a linked commit is in.</summary>
+    public const string RepositoryWebUrl = "https://github.example.invalid/" + Repository;
+
     /// <summary>The address of the pull request with this number on the server's web pages, as a link to it is written: the server's name without the API's path.</summary>
     public static string PullRequestWebUrl(int number, string repository = Repository) => $"https://github.example.invalid/{repository}/pull/{number}";
 

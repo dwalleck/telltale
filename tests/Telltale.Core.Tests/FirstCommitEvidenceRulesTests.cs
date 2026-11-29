@@ -56,7 +56,15 @@ public class FirstCommitEvidenceRulesTests
     private static (FirstCommitIssue Issue, IReadOnlyList<FirstCommitPullRequest> PullRequests) EvidenceOf(
         IReadOnlyList<RawPullRequest> pullRequests, IReadOnlyList<RawPullRequestIssueKey> keys, IReadOnlyList<RawPullRequestCommit> commits, DateTimeOffset? firstWorkEntry = null)
     {
-        var raw = new RawData([Issue("1", "FAKE-1"), Issue("2", "FAKE-2")], [], [], []) { PullRequests = pullRequests, PullRequestIssueKeys = keys, PullRequestCommits = commits };
+        // The development links of both issues were read and list nothing, so nothing was to be looked for by a commit.
+        RawIssue[] stored = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")];
+        var raw = new RawData(stored, [], [], [])
+        {
+            PullRequests = pullRequests,
+            PullRequestIssueKeys = keys,
+            PullRequestCommits = commits,
+            IssueLinkReads = [.. stored.Select(issue => new RawIssueLinkRead(issue.IssueId, LinkReadStates.Read, issue.Updated, PullRequestOutsideScope: false))],
+        };
         var (issues, evidence) = FirstCommitEvidence.Of(
             raw,
             new FirstCommitEvidenceSettings(new HashSet<string>()),
@@ -269,6 +277,9 @@ public class FirstCommitEvidenceRulesTests
             PullRequestIssueKeys = [Key(1, "FAKE-1")],
             PullRequestCommits = [Commit(1, 1, Local(2026, 1, 7, 12))],
         };
+
+        // The issue's development links were read and list nothing.
+        raw = raw with { IssueLinkReads = [new RawIssueLinkRead("1", LinkReadStates.Read, raw.Issues[0].Updated, PullRequestOutsideScope: false)] };
 
         var (issues, _) = FirstCommitEvidence.Of(raw, new FirstCommitEvidenceSettings(new HashSet<string>()), Repositories, [new FirstCommitEvidence.DeliveredIssue(raw.Issues[0], Delivered, FirstWorkEntry: null)]);
 

@@ -1,0 +1,94 @@
+using Telltale.Core.Storage;
+
+namespace Telltale.Core.Derive;
+
+/// <summary>
+/// What a shared commit establishes (GLOSSARY: Issue; the spec's "Shared SHA"). Jira lists commits among an
+/// issue's development links. Each is looked for, by its SHA alone, in the commit history of every pull
+/// request of a configured repository that the store holds, on every host and whatever the pull request's
+/// branch name, title and state: a commit keeps its SHA when its repository is moved to another host. A pull
+/// request that holds such a commit is a candidate for the issue, and no more: the commit says that the two
+/// share history, not that the pull request is the issue's, and one commit is often in several pull requests
+/// (a release that gathers the work of many). So a candidate is attributed to nothing, gives no first commit
+/// time, is never the issue's first pull request and takes no pull request from the issue it is attributed
+/// to by a key or a link. Where a pull request that is the issue's by such a route holds the commit too, the
+/// commit agrees with the route: that is kept, and the pull request is still one pull request of the issue.
+/// It is rebuilt at every derive from the stored links and commits and is never a raw fact.
+/// </summary>
+public sealed class SharedCommitCandidates
+{
+    private readonly ILookup<string, RawPullRequest> _candidates;
+    private readonly ILookup<string, string> _linked;
+    private readonly IReadOnlyDictionary<string, RawIssueLinkRead> _linkReads;
+    private readonly bool _everyHistoryWhole;
+
+    private SharedCommitCandidates(ILookup<string, RawPullRequest> candidates, ILookup<string, string> linked, IReadOnlyDictionary<string, RawIssueLinkRead> linkReads, bool everyHistoryWhole)
+    {
+        _candidates = candidates;
+        _linked = linked;
+        _linkReads = linkReads;
+        _everyHistoryWhole = everyHistoryWhole;
+    }
+
+    /// <summary>The pull requests that hold a commit Jira lists for the issue with this ID, each once however many such commits it holds; none when no history holds one.</summary>
+    public IEnumerable<RawPullRequest> this[string issueId] => _candidates[issueId];
+
+    /// <summary>How many commits the store holds as listed by Jira for the issue with this ID.</summary>
+    public int LinkedCommits(string issueId) => _linked[issueId].Count();
+
+    /// <summary>
+    /// What the search for the issue's commits came to, in one of <see cref="CandidateLookups"/>; null when
+    /// there was nothing to look for: the issue's development links are held as it is now and list no commit.
+    /// <list type="bullet">
+    /// <item>A pull request found is found, whatever else was not read: one is a single candidate, more than
+    /// one are multiple candidates.</item>
+    /// <item>None found says that no pull request holds the commit only when everything that could was looked
+    /// at: the issue's links are held as the issue is now (<see cref="RawIssueLinkRead.IsCurrentFor"/>), and
+    /// the history of every stored pull request of a configured repository was read whole
+    /// (<see cref="PullRequestCommitStates.Read"/>). Otherwise the lookup is incomplete: a history that could
+    /// not be read, was not read or cannot be shown to be whole may hold the commit, and links that could not
+    /// be read may list one.</item>
+    /// </list>
+    /// Whether the store holds every pull request of the hosts is not said here: that is a matter of each
+    /// host's last read and its start date, and so of the sprint, and the metric view applies it to this
+    /// outcome as it does to every count.
+    /// </summary>
+    public string? LookupOf(RawIssue issue)
+    {
+        var found = _candidates[issue.IssueId].Count();
+        var linksCurrent = _linkReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
+        return found > 1 ? CandidateLookups.MultipleCandidates
+            : found == 1 ? CandidateLookups.SingleCandidate
+            : !linksCurrent ? CandidateLookups.Incomplete
+            : !_linked.Contains(issue.IssueId) ? null
+            : _everyHistoryWhole ? CandidateLookups.NoCandidate
+            : CandidateLookups.Incomplete;
+    }
+
+    /// <summary>
+    /// The candidates among the pull requests of the repositories in <paramref name="repositoriesByHost"/>. A
+    /// pull request of a repository that is no longer configured is no candidate, as it is attributed to
+    /// nothing: only configured repositories are read and counted.
+    /// </summary>
+    public static SharedCommitCandidates Of(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost)
+    {
+        var configured = raw.PullRequests
+            .Where(pullRequest => repositoriesByHost.TryGetValue(pullRequest.Host, out var repositories) && repositories.Contains(pullRequest.Repository, StringComparer.Ordinal))
+            .ToDictionary(pullRequest => (pullRequest.Host, pullRequest.Repository, pullRequest.Number));
+
+        // Every stored commit by its SHA, with the pull requests whose history lists it. The commits of a
+        // history that is not whole are searched too: what it lists, it holds.
+        var holders = raw.PullRequestCommits
+            .Where(commit => configured.ContainsKey((commit.Host, commit.Repository, commit.Number)))
+            .ToLookup(commit => commit.Sha, commit => configured[(commit.Host, commit.Repository, commit.Number)], StringComparer.Ordinal);
+        var candidates = raw.CommitLinks
+            .SelectMany(link => holders[link.Sha].Select(pullRequest => (link.IssueId, PullRequest: pullRequest)))
+            .Distinct()
+            .ToLookup(one => one.IssueId, one => one.PullRequest, StringComparer.Ordinal);
+        return new SharedCommitCandidates(
+            candidates,
+            raw.CommitLinks.ToLookup(link => link.IssueId, link => link.Sha, StringComparer.Ordinal),
+            raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal),
+            configured.Values.All(pullRequest => pullRequest.Commits == PullRequestCommitStates.Read));
+    }
+}

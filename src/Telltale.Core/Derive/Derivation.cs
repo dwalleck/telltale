@@ -203,6 +203,7 @@ public static class Derivation
             FirstCommitIssues = firstCommitIssues,
             FirstCommitPullRequests = firstCommitPullRequests,
             FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories),
+            FirstCommitCandidates = settings.FirstCommitEvidence is { } searched ? FirstCommitEvidence.Candidates(raw, searched, settings.PullRequestRepositories, deliveredIssues) : [],
         };
     }
 

@@ -31,7 +31,8 @@ public static class LinkReadStates
     /// <summary>
     /// Asked for and not given: Jira refused or failed the request, or its answer was not understood. Of an
     /// issue: none of its links is stored, and they are asked for again at the next sync. Of the source: the
-    /// read stopped, and the issues it had read by then are stored.
+    /// read stopped part-way, or it came to its end and Jira had given the links of none of the three or
+    /// more issues it was asked about (owner decision D140); the issues it came to are stored either way.
     /// </summary>
     public const string Failed = "failed";
 }
@@ -44,8 +45,18 @@ public static class LinkReadStates
 /// </summary>
 public sealed record RawPullRequestLink(string IssueId, string Host, string Repository, long Number);
 
+/// <summary>
+/// A commit that Jira lists among an issue's development links (owner decisions D120 and D121; the spec's
+/// "Shared SHA"): the issue's ID and the commit's SHA, in lower case. This is all that is kept of it: not the
+/// repository Jira names for it, not its address, not its author time as Jira gives it, nothing of who wrote
+/// it and no message. The SHA is looked for in the commit histories the store holds
+/// (<see cref="RawPullRequestCommit"/>); a pull request that holds it is a candidate for the issue, and a
+/// shared commit alone never attributes it (GLOSSARY: Issue). The commit need not be in any stored history.
+/// </summary>
+public sealed record RawCommitLink(string IssueId, string Sha);
+
 /// <summary>What the last read of Jira's development links came to. The store has none while they were never read.</summary>
-/// <param name="State">One of <see cref="LinkReadStates"/>: whether the last read came to its end.</param>
+/// <param name="State">One of <see cref="LinkReadStates"/>: read, or failed in one of the two ways <see cref="LinkReadStates.Failed"/> names.</param>
 /// <param name="Scope">
 /// The configured pull request hosts and repositories the stored links were matched against
 /// (<c>PullRequestAddresses.Scope</c>). Under another scope a link to a repository that is configured now may
@@ -57,6 +68,7 @@ public sealed record RawDevelopmentLinkSource(string State, string Scope);
 /// One write of development links: what the read of Jira's links fetched and what it came to, in one
 /// transaction. For each issue in <see cref="Issues"/> the stored row and the stored links are replaced with
 /// the batch's; the rows of other issues stay, unless the batch replaces them all (<see cref="ReplacesScope"/>).
+/// The same holds of the commits Jira lists for an issue (<see cref="CommitLinks"/>).
 /// </summary>
 /// <param name="Issues">The issues asked about, each with what its read came to.</param>
 /// <param name="PullRequestLinks">The links of those issues to pull requests of configured repositories.</param>
@@ -68,4 +80,7 @@ public sealed record DevelopmentLinkBatch(IReadOnlyList<RawIssueLinkRead> Issues
     /// row of every issue is removed and the batch is written in their place, in the same transaction.
     /// </summary>
     public bool ReplacesScope { get; init; }
+
+    /// <summary>The commits Jira lists for the issues of <see cref="Issues"/>.</summary>
+    public IReadOnlyList<RawCommitLink> CommitLinks { get; init; } = [];
 }

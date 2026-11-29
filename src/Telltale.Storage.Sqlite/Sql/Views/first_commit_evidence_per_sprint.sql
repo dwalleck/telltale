@@ -53,6 +53,23 @@
 -- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
 -- the two a row is, once, for every count column: a column written with v.complete follows the rule.
 --
+-- The five counts after those are of the commits Jira lists among an issue's development links, each looked
+-- for by its SHA in the commit history of every stored pull request of a configured repository
+-- (first_commit_issue.candidate_lookup; GLOSSARY: Issue). A pull request that holds such a commit is a
+-- candidate for the issue and is not thereby the issue's: it is in none of the counts before these.
+-- single_candidate_issue_count is how many issues have exactly one such pull request, and
+-- multiple_candidates_issue_count how many have more than one. no_candidate_issue_count is how many have a
+-- commit Jira lists that no pull request holds, after a search of everything that could hold it: the issue's
+-- links are held as it is now, every stored history was read whole, and every pull request host was read
+-- whole for the sprint (each host's row of first_commit_source is 'read', and its start date, if it has one,
+-- is not after the sprint began; the CTE covered says so as hosts_complete). candidate_lookup_incomplete_issue_count
+-- is how many issues the search could not be finished for: no pull request was found, and a stored history
+-- was not read whole, or a host was not read whole for the sprint, or the issue's links are not held as it is
+-- now, so that it is not known which commits Jira lists for it. An issue is in at most one of the four, and
+-- in none when its links are held as it is now and list no commit. candidate_corroborates_issue_count is how
+-- many issues have a pull request attributed to them by a key or a link that holds such a commit as well:
+-- the commit agrees with that route, and the pull request is one pull request in every count above.
+--
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
 CREATE VIEW first_commit_evidence_per_sprint AS
@@ -72,12 +89,22 @@ population AS (
         WHERE b.is_work = 1
     )
 ),
+covered AS (
+    SELECT w.sprint_id,
+           COALESCE(MIN(s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from))), 0) AS complete,
+           COALESCE(MIN(s.source = 'jira development links' OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS hosts_complete
+    FROM counted_in w
+    LEFT JOIN first_commit_source s ON 1 = 1
+    GROUP BY w.sprint_id
+),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count,
+           CASE WHEN e.candidate_lookup = 'no candidate' AND COALESCE(d.hosts_complete, 0) = 0 THEN 'incomplete' ELSE e.candidate_lookup END AS candidate_lookup
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
+    LEFT JOIN covered d ON d.sprint_id IS c.delivery_sprint_id
 ),
 counted AS (
     SELECT m.population,
@@ -91,16 +118,14 @@ counted AS (
            SUM(m.work_observed_by IS NOT NULL)    AS work_observed_issue_count,
            SUM(m.offset_days < 0)                 AS commit_before_entry_count,
            SUM(m.offset_days = 0)                 AS commit_at_entry_count,
-           SUM(m.offset_days > 0)                 AS commit_after_entry_count
+           SUM(m.offset_days > 0)                 AS commit_after_entry_count,
+           SUM(COALESCE(m.candidate_lookup = 'single candidate', 0))    AS single_candidate_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'multiple candidates', 0)) AS multiple_candidates_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'no candidate', 0))        AS no_candidate_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'incomplete', 0))          AS candidate_lookup_incomplete_issue_count,
+           SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count
     FROM member m
     GROUP BY m.population, m.sprint_id
-),
-covered AS (
-    SELECT w.sprint_id,
-           COALESCE(MIN(s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from))), 0) AS complete
-    FROM counted_in w
-    LEFT JOIN first_commit_source s ON 1 = 1
-    GROUP BY w.sprint_id
 ),
 resting AS (
     SELECT w.sprint_id,
@@ -126,7 +151,12 @@ SELECT w.sprint_id,
        f.median_days * 24 AS median_offset_hours,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_before_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_before_entry_count, 0), 0) END AS commit_before_entry_count,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_at_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_at_entry_count, 0), 0) END AS commit_at_entry_count,
-       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count
+       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.single_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.single_candidate_issue_count, 0), 0) END AS single_candidate_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.multiple_candidates_issue_count, 0) ELSE NULLIF(COALESCE(c.multiple_candidates_issue_count, 0), 0) END AS multiple_candidates_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.no_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.no_candidate_issue_count, 0), 0) END AS no_candidate_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.candidate_lookup_incomplete_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_lookup_incomplete_issue_count, 0), 0) END AS candidate_lookup_incomplete_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count
 FROM counted_in w
 CROSS JOIN population p
 JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population

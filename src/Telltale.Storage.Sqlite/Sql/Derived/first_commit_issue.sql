@@ -9,8 +9,10 @@
 -- first_commit is the first commit time: the earliest author time of the pull request opened first among
 -- those, or the one earliest author time of several opened at that same moment when all their histories give
 -- the same. It is null when the evidence gives none, and reason then says why, in one of the words of
--- FirstCommitReasons ('no match in readable scope', 'post-delivery PR only', 'first PR ambiguous', 'missing
--- history', 'unusable date', and the words of the routes that are not built yet); reason is null otherwise.
+-- FirstCommitReasons ('no match in readable scope', 'outside scope', 'candidate only', 'conflicting
+-- attribution', 'post-delivery PR only', 'first PR ambiguous', 'missing history', 'unusable date'); reason is
+-- null otherwise. 'candidate only' is an issue with no attributed pull request for which a pull request holds
+-- a commit Jira lists (first_commit_candidate): a shared commit alone attributes nothing.
 -- commit_predates_creation is 1 when first_commit is before the issue was created: the time is kept as it is.
 -- commit_after_delivery is 1 when first_commit is after the issue's delivery moment (at that very moment is
 -- not after it): the time is kept as it is, as evidence, and is compared with nothing.
@@ -26,6 +28,21 @@
 -- offset_days is first_commit minus first_work_entry in elapsed days (the difference divided by 24 hours),
 -- negative when the commit is the earlier; null unless the issue has both, and null when first_commit is after
 -- the delivery.
+-- linked_commit_count is the number of commits the store holds as listed by Jira among the issue's
+-- development links (jira_commit_link). candidate_pr_count is how many pull requests hold one of them in
+-- their commit history (first_commit_candidate), and corroborating_pr_count how many of those are attributed
+-- to the issue by a key or a link as well: neither changes attributed_pr_count, first_commit or selected.
+-- candidate_lookup says what the search for those commits came to, in one of the words of CandidateLookups:
+--   'single candidate'    exactly one pull request holds such a commit;
+--   'multiple candidates' more than one does, and none is chosen over another;
+--   'no candidate'        none does, the issue's links are held as the issue is now, and the history of every
+--                         stored pull request of a configured repository was read whole;
+--   'incomplete'          none was found, and that does not say none holds one: a stored history could not be
+--                         read, was not read or cannot be shown to be whole, or the issue's links are not
+--                         held as it is now, so that it is not known which commits Jira lists for it.
+-- It is null when the issue's links are held as it is now and list no commit. Whether the store holds every
+-- pull request of the hosts is a matter of each host's read and start date and so of the sprint: the metric
+-- view counts a 'no candidate' as a search that is not complete where it does not.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -36,5 +53,9 @@ CREATE TABLE first_commit_issue (
     commit_predates_creation    INTEGER NOT NULL,
     commit_after_delivery       INTEGER NOT NULL,
     work_observed_by            TEXT NULL,
-    offset_days                 REAL NULL
+    offset_days                 REAL NULL,
+    linked_commit_count         INTEGER NOT NULL,
+    candidate_pr_count          INTEGER NOT NULL,
+    corroborating_pr_count      INTEGER NOT NULL,
+    candidate_lookup            TEXT NULL
 ) STRICT;

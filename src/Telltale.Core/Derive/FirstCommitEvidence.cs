@@ -64,12 +64,18 @@ public static class FirstCommitEvidence
         IReadOnlyList<DeliveredIssue> delivered)
     {
         var attributed = IssueAttribution.Of(raw, repositoriesByHost);
+        var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
         var issues = new List<FirstCommitIssue>();
         var pullRequests = new List<FirstCommitPullRequest>();
         foreach (var (issue, deliveredAt, firstWorkEntry) in delivered.Where(one => !settings.ExcludedIssueTypeIds.Contains(one.Issue.IssueTypeId)))
         {
             var its = attributed[issue.IssueId].ToList();
+
+            // The pull requests that hold a commit Jira lists for the issue are candidates and nothing more
+            // (GLOSSARY: Issue): none is added to the issue's pull requests, so none is counted, selected or
+            // asked for a time below. They only say why an issue without a pull request has none.
+            var candidates = sharedCommits[issue.IssueId].ToList();
 
             // Opened by the delivery: at that very moment counts. The first pull request is chosen by when
             // it was opened and by nothing else: not by its commits, its state or its number.
@@ -102,7 +108,12 @@ public static class FirstCommitEvidence
             }
             else if (its.Count == 0)
             {
-                reason = attributed.ReasonWithout(issue.IssueId);
+                // A pull request that names the issue and another as well says more of the issue than a
+                // shared commit does; a candidate the store holds says more than a pull request Jira lists
+                // where the tool does not read.
+                reason = attributed.ReasonWithout(issue.IssueId) is var without && candidates.Count > 0 && without != FirstCommitReasons.ConflictingAttribution
+                    ? FirstCommitReasons.CandidateOnly
+                    : without;
             }
             else if (openedByDelivery.Count == 0)
             {
@@ -157,6 +168,10 @@ public static class FirstCommitEvidence
             {
                 CommitAfterDelivery = commitAfterDelivery,
                 WorkObservedBy = workObservedBy,
+                LinkedCommits = sharedCommits.LinkedCommits(issue.IssueId),
+                CandidatePullRequests = candidates.Count,
+                CorroboratingPullRequests = candidates.Intersect(its).Count(),
+                CandidateLookup = sharedCommits.LookupOf(issue),
             });
 
             pullRequests.AddRange(its.Select(pullRequest => new FirstCommitPullRequest(
@@ -173,6 +188,30 @@ public static class FirstCommitEvidence
         }
 
         return (issues, pullRequests);
+    }
+
+    /// <summary>
+    /// The candidates of every issue in <paramref name="delivered"/> that is not of a type
+    /// <paramref name="settings"/> leaves out (<see cref="SharedCommitCandidates"/>): each pull request that
+    /// holds a commit Jira lists for the issue, with whether it is attributed to that issue by a key or a
+    /// link as well. They are what the counts on <see cref="FirstCommitIssue"/> are counts of.
+    /// </summary>
+    public static IReadOnlyList<FirstCommitCandidate> Candidates(
+        RawData raw,
+        FirstCommitEvidenceSettings settings,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
+        IReadOnlyList<DeliveredIssue> delivered)
+    {
+        var attributed = IssueAttribution.Of(raw, repositoriesByHost);
+        var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
+        return
+        [
+            .. from one in delivered
+               where !settings.ExcludedIssueTypeIds.Contains(one.Issue.IssueTypeId)
+               let its = attributed[one.Issue.IssueId].ToList()
+               from candidate in sharedCommits[one.Issue.IssueId]
+               select new FirstCommitCandidate(one.Issue.IssueId, candidate.Host, candidate.Repository, candidate.Number, Attributed: its.Contains(candidate)),
+        ];
     }
 
     /// <summary>

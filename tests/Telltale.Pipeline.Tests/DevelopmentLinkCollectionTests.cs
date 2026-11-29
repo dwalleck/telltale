@@ -97,7 +97,9 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: failed, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: failed, outside 0" });
         await Assert.That((await pipeline.QueryAsync<(long, long, string)>("SELECT (SELECT COUNT(*) FROM issue), (SELECT COUNT(*) FROM pull_request), (SELECT state FROM pull_request_host)")).ToArray())
             .IsEquivalentTo(new[] { (5L, 5L, "read") });
-        await Assert.That(github.CommitsAskedFor).IsEmpty();
+
+        // Every pull request has its commits read, though no link names an issue for it (owner decision D122, as it stands from ticket 06 on).
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
 
         // No link was read, so no pull request is any issue's; that is not known to be none, and the report says what it rests on.
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: failed read" });
@@ -120,7 +122,7 @@ public class DevelopmentLinkCollectionTests
                 StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, sync == 2 ? "FAKE-3" : "FAKE-5")}.")
                 + "Jira gave the development links of none of the 5 issues it was asked about, so the read of them failed. "
                 + "Each is stored without its links and is asked about again at the next sync. "
-                + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+                + "Until Jira gives the development links of an issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
             await Assert.That(pipeline.Error.ToString()).DoesNotContain("so the read was stopped");
             await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
             await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + (5 * (sync - 1)));
@@ -241,10 +243,11 @@ public class DevelopmentLinkCollectionTests
             + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
 
         // The two read before it are stored with their links, and the one the read stopped at as one whose
-        // links could not be read. GitHub was still read: the pull requests of the two have their commits.
+        // links could not be read. GitHub was still read: every pull request has its commits, and those of
+        // the two are their issues'.
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0", "FAKE-2: read, outside 0", "FAKE-3: failed, outside 0" });
         await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402 });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 2, 2, "partial") });
 
         // Jira takes the request again. The next run asks about the three that are left, and about no other.
@@ -348,14 +351,16 @@ public class DevelopmentLinkCollectionTests
     }
 
     [Test]
-    public async Task A_stored_pull_request_that_Jira_links_to_later_has_its_commits_read_at_that_sync_and_keeps_them_when_it_is_written_again()
+    public async Task A_stored_pull_request_that_Jira_links_to_later_is_the_issues_with_the_commits_the_store_holds_and_keeps_them_when_it_is_written_again()
     {
-        // One issue and one pull request without any key. At the first run Jira lists nothing for the issue.
+        // One issue and one pull request without any key. At the first run Jira lists nothing for the issue:
+        // the pull request is no issue's, and its commits are read all the same (owner decision D122, as it
+        // stands from ticket 06 on).
         await using var pipeline = new PipelineHarness();
         var github = AddIssuesEachWithALinkedPullRequest(pipeline, 1);
         pipeline.Jira.Unlink("FAKE-1");
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
-        await Assert.That(github.CommitsAskedFor).IsEmpty();
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 0, 0, "complete") });
 
         // Jira now lists the pull request, and the issue changed. The pull request itself did not: its list
@@ -364,7 +369,7 @@ public class DevelopmentLinkCollectionTests
         pipeline.Jira.Issues.Single().Reestimated(Local(2026, 1, 20, 9), 5);
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // The link was read before GitHub was asked, so the same run reads the commits and nothing else of the pull request.
+        // The pull request is the issue's from this run on, with the commits the store holds: nothing of it is asked for again.
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
         await Assert.That(github.ReviewsAskedFor).IsEquivalentTo(new[] { 7401 });
         await Assert.That((await pipeline.QueryAsync<string>("SELECT commits FROM pull_request")).ToArray()).IsEquivalentTo(new[] { "read" });
@@ -401,7 +406,7 @@ public class DevelopmentLinkCollectionTests
         await using var pipeline = new PipelineHarness();
         AddIssuesEachWithALinkedPullRequest(pipeline, 1);
         pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => true, StubHttpHandler.Json(
-            $$"""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"{{FakeJira.OtherInstanceType}}":{"count":0,"name":"Fake other"},"{{FakeJira.GitHubInstanceType}}":{"count":1,"name":"Fake GitHub"} } } } }"""));
+            $$"""{"errors":[],"configErrors":[],"summary":{"pullrequest":{"overall":{"count":1},"byInstanceType":{"{{FakeJira.OtherInstanceType}}":{"count":0,"name":"Fake other"},"{{FakeJira.GitHubInstanceType}}":{"count":1,"name":"Fake GitHub"} } },"repository":{"overall":{"count":0},"byInstanceType":{} } } }"""));
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 

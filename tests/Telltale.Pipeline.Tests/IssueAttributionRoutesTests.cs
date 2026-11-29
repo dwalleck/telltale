@@ -148,9 +148,11 @@ public class IssueAttributionRoutesTests
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // A mention is not an assignment: no key is kept for the first pull request, its commits are not asked for, and the first issue has no pull request.
+        // A mention is not an assignment: no key is kept for the first pull request, and the first issue has
+        // no pull request. Its commits are asked for as every pull request's are (owner decision D122, as it
+        // stands from ticket 06 on), and nothing is read in them but each SHA and author time.
         await Assert.That((await pipeline.QueryAsync<string>(Keys)).ToArray()).IsEquivalentTo(new[] { "7402: title FAKE-2" });
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7402 });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402 });
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope", "FAKE-2: 1 " });
     }
 
@@ -236,11 +238,13 @@ public class IssueAttributionRoutesTests
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // The issue's links were read and hold no pull request: nothing but the summary was asked for, no link is kept, and no commit is read.
+        // The issue's links were read and hold no pull request: no link to one is kept. The branch is not
+        // asked for. The repository is, for the commit in it that names the issue (ticket 06): that commit
+        // is in no pull request's history, so it makes no candidate either, and the issue has no match.
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0" });
-        await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEmpty();
+        await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor).IsEquivalentTo(new[] { $"{pipeline.Jira.IdOf("FAKE-1")} {FakeJira.GitHubInstanceType} repository" });
         await Assert.That(await pipeline.QueryAsync<string>(Links)).IsEmpty();
-        await Assert.That(github.CommitsAskedFor).IsEmpty();
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401 });
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 no match in readable scope" });
     }
 
@@ -266,11 +270,12 @@ public class IssueAttributionRoutesTests
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 outside scope", "FAKE-2: 0 no match in readable scope" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 0, 0, "complete") });
 
-        // Nothing was asked of GitHub but the configured repository's list, its team and the reviews of its
-        // pull request, whose commits were not asked for; and nothing of the address is in the store.
+        // Nothing was asked of GitHub but the configured repository's list, its team and the commits and
+        // the reviews of its own pull request; and nothing of the address is in the store.
         await Assert.That(github.Requests.Select(request => request.Path).Distinct().Order(StringComparer.Ordinal).ToArray()).IsEquivalentTo(new[]
         {
-            "/api/v3/orgs/fake-org/teams/fake-ops/members", $"/api/v3/repos/{FakeGitHub.Repository}/pulls", $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7401/reviews",
+            "/api/v3/orgs/fake-org/teams/fake-ops/members", $"/api/v3/repos/{FakeGitHub.Repository}/pulls", $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7401/commits",
+            $"/api/v3/repos/{FakeGitHub.Repository}/pulls/7401/reviews",
         });
         await Assert.That(pipeline.Jira.Handler.Requests.Select(request => request.Address).Distinct().Order(StringComparer.Ordinal).ToArray()).IsEquivalentTo(new[] { "https://example.invalid", "https://github.example.invalid" });
         var bytes = await pipeline.ReadDatabaseBytesAsync();

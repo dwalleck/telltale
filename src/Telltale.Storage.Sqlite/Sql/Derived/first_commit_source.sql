@@ -10,7 +10,8 @@
 --   'partial'     the host's last collection ended, and either a repository configured now was not one it
 --                 went through, or it ran without the setting, so no pull request was looked at for keys.
 -- For Jira's development links it is 'read' (their last read ended, and the store holds every stored issue's
--- links as the issue is now), 'failed read' (their last read stopped), 'not read' (they were never read) or
+-- links as the issue is now), 'failed read' (their last read stopped part-way, or came to its end with the
+-- links of none of the three or more issues it asked about), 'not read' (they were never read) or
 -- 'partial' (their last read ended, and some issue's links are not held as the issue is now: they could not
 -- be read for it, or the issue was fetched or changed since).
 -- Under anything but 'read' an issue without an attributed pull request is not an issue the source was

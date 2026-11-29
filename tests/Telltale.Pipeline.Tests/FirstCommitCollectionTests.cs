@@ -68,7 +68,7 @@ public class FirstCommitCollectionTests
     };
 
     [Test]
-    public async Task Only_a_pull_request_whose_branch_holds_a_key_of_a_configured_project_has_a_key_stored_and_its_commits_asked_for()
+    public async Task Only_a_pull_request_whose_branch_holds_a_key_of_a_configured_project_has_a_key_stored_and_every_pull_request_has_its_commits_asked_for()
     {
         await using var pipeline = new PipelineHarness();
         var github = AddIssuesEachWithAPullRequest(pipeline, 1);
@@ -84,14 +84,17 @@ public class FirstCommitCollectionTests
         // The key is kept as Jira spells it, with where it was found, and nothing else of a branch name is.
         await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, route, issue_key FROM pull_request_issue_key ORDER BY pr_number")).ToArray())
             .IsEquivalentTo(new[] { (1L, "branch", "FAKE-1"), (4L, "branch", "FAKE-1") });
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 4 });
-        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: not read", "3: not read", "4: read" });
-        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 4L });
+
+        // The commits are asked for of every pull request, also of the two without a key (owner decision
+        // D122, as it stands from ticket 06 on); only the two with the key are the issue's.
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4 });
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read", "4: read" });
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT DISTINCT pr_number FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 1L, 2L, 3L, 4L });
         await Assert.That((await pipeline.QueryAsync<(long, long)>("SELECT attributed_pr_count, opened_by_delivery_pr_count FROM first_commit_issue")).ToArray()).IsEquivalentTo(new[] { (2L, 2L) });
 
         // The next sync finds every pull request as stored, and asks for no commit.
         await pipeline.RunAllAsync(["sync"]);
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 4 });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4 });
     }
 
     [Test]
@@ -160,7 +163,7 @@ public class FirstCommitCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
             "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls/5/commits?per_page=100. "
             + "It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped. "
-            + "The reviews and commits of 2 of 6 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+            + "The reviews of 3 of 6 pull requests and the commits of 3 of 6 were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history || ', ' || commits FROM pull_request ORDER BY pr_number")).ToArray())
             .IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, read", "4: read, failed" });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
@@ -198,7 +201,7 @@ public class FirstCommitCollectionTests
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             "GitHub's rate limit is used up: it answered 403 (Forbidden) to GET repos/fake-org/fake-sample/pulls/3/commits?per_page=100 and takes requests again at 2026-02-03 19:00:00 UTC. Run the command again after that. "
-            + "The reviews and commits of 2 of 5 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+            + "The reviews of 2 of 5 pull requests and the commits of 2 of 5 were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
 
         // The two read whole are stored with their commits. The third is not there at all, though its
         // reviews had been read: a pull request counts as read only with everything asked of it.
@@ -314,9 +317,10 @@ public class FirstCommitCollectionTests
         await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
 
         // Nothing of the first server is left: not the key or the commit of its pull request 1, which the
-        // other server's pull request 1 took the place of, nor those of its pull request 2, which went with it.
+        // other server's pull request 1 took the place of with its own commit, nor those of its pull request
+        // 2, which went with it.
         await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (3L, "FAKE-2") });
-        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit")).ToArray()).IsEquivalentTo(new[] { (3L, Sha(13)) });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, sha FROM pull_request_commit ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { (1L, Sha(11)), (3L, Sha(13)) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
     }
 
@@ -341,7 +345,9 @@ public class FirstCommitCollectionTests
 
         await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2", "1", "2" });
         await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (1L, "FAKE-1") });
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1 });
+
+        // Every stored pull request has its commits asked for at that sync, with or without a key (owner decision D122).
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3 });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
 
         // Once a read with the setting on has ended, a sync stops at the first page with nothing new again.
@@ -447,7 +453,7 @@ public class FirstCommitCollectionTests
             "GitHub: the reviews of a pull request could not be read (GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls/2/reviews?per_page=100.). "
             + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.\n"
             + "GitHub's rate limit is used up: it answered 403 (Forbidden) to GET repos/fake-org/fake-sample/pulls/3/commits?per_page=100 and takes requests again at 2026-02-03 19:00:00 UTC. Run the command again after that. "
-            + "The reviews and commits of 1 of 5 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
+            + "The reviews of 1 of 5 pull requests and the commits of 2 of 5 were read before that and are stored, and the next sync reads the rest. Until a read of GitHub finishes, a report says that GitHub's figures rest on a read that failed.\n");
     }
 
     [Test]
@@ -558,10 +564,11 @@ public class FirstCommitCollectionTests
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // Alone it is no key: nothing is stored for the pull request, its commits are not asked for, and the
-        // first issue has no pull request. Beside the right key it is nothing: the second pull request is the second issue's.
+        // Alone it is no key: no key is stored for the pull request, and the first issue has no pull
+        // request. Beside the right key it is nothing: the second pull request is the second issue's. The
+        // commits of both are asked for, as of every pull request (owner decision D122).
         await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (2L, "FAKE-2") });
-        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 2 });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2 });
         await Assert.That((await pipeline.QueryAsync<(string, long)>("SELECT i.issue_key, e.attributed_pr_count FROM first_commit_issue e JOIN issue i ON i.issue_id = e.issue_id ORDER BY i.issue_key")).ToArray())
             .IsEquivalentTo(new[] { ("FAKE-1", 0L), ("FAKE-2", 1L) });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });

@@ -147,6 +147,9 @@ public class IssueAttributionRulesTests
             Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")],
             PullRequestLinks = [Link("1", 40), Link("1", 1)],
             PullRequestCommits = [new(PullRequestHosts.GitHub, Repository, 1, "5ad0", Local(2026, 1, 5, 12))],
+
+            // The read that gave the two links: it listed no commit for the issue.
+            IssueLinkReads = [Read("1")],
         };
 
         var (issues, pullRequests) = FirstCommitEvidence.Of(
