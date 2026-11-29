@@ -33,11 +33,15 @@ public sealed record FakeReview(long Id, FakeAccount? By, string State, DateTime
 /// One commit of a synthetic pull request, as the list of a pull request's commits gives it. Git keeps two
 /// times for a commit: <see cref="Authored"/>, when the change was written, and <see cref="Committed"/>, when
 /// the commit object was made (a rebase or an amend moves it). <see cref="Authored"/> is null for a commit the
-/// host gives without an author date, which GitHub's schema allows. The names, the addresses and the message
-/// are text that may never be stored.
+/// host gives without an author date, which GitHub's schema allows in two ways: an author that has no date, or,
+/// with <see cref="WithoutAuthor"/>, no author at all (<c>"author": null</c>). The names, the addresses and the
+/// message are text that may never be stored.
 /// </summary>
 public sealed record FakeCommit(string Sha, DateTimeOffset? Authored, DateTimeOffset Committed, string Message)
 {
+    /// <summary>The host gives the commit's Git author as null, not as an author without a date.</summary>
+    public bool WithoutAuthor { get; init; }
+
     public const string AuthorName = "Fake Commit Author";
     public const string AuthorEmail = "fake.commit.author@example.invalid";
     public const string CommitterName = "Fake Committer";
@@ -111,6 +115,13 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
     {
         Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
         Touched = pushed ?? Touched;
+        return this;
+    }
+
+    /// <summary>A commit of the pull request that the host gives with no Git author at all (<c>"author": null</c>), committed at <paramref name="committed"/>.</summary>
+    public FakePullRequest CommitWithoutAuthor(string sha, DateTimeOffset committed)
+    {
+        Commits.Add(new FakeCommit(sha, null, committed, $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored") { WithoutAuthor = true });
         return this;
     }
 
@@ -388,7 +399,7 @@ public sealed class FakeGitHub
     /// <summary>
     /// A commit as GitHub's "List commits on a pull request" gives it: the Git author and committer, each
     /// with a name, an address and a date, the message, and beside them the GitHub accounts of both. A commit
-    /// without an author date is given with an author that has none.
+    /// without an author date is given with an author that has none, or with no author (null), as the fixture says.
     /// </summary>
     private static JsonObject CommitJson(FakeCommit commit, FakeAccount? account)
     {
@@ -404,7 +415,7 @@ public sealed class FakeGitHub
             ["node_id"] = $"C_fake{commit.Sha[..8]}",
             ["commit"] = new JsonObject
             {
-                ["author"] = author,
+                ["author"] = commit.WithoutAuthor ? null : author,
                 ["committer"] = new JsonObject { ["name"] = FakeCommit.CommitterName, ["email"] = FakeCommit.CommitterEmail, ["date"] = Time(commit.Committed) },
                 ["message"] = commit.Message,
                 ["comment_count"] = 0,

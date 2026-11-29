@@ -355,6 +355,8 @@ public sealed class GitHubCollector : IPullRequestCollector
         // GitHub refuses or gives in a shape the tool does not know is stored without them
         // (PullRequestCommitStates.Failed), keeps the reviews that were read, and has its commits asked for
         // again at every sync; and such a failure counts toward the failures in a row that stop the read.
+        // Neither read waits for the other: a pull request whose reviews cannot be read still has its
+        // commits asked for, and one whose commits cannot be read keeps its reviews.
         var events = new List<RawPullRequestEvent>();
         var commits = new List<RawPullRequestCommit>();
         var unread = pullRequests.Where(pullRequest => pullRequest.Value.ReadReviews || pullRequest.Value.ReadCommits).Select(pullRequest => pullRequest.Key).ToHashSet();
@@ -392,6 +394,11 @@ public sealed class GitHubCollector : IPullRequestCollector
                     var (row, isAuthor) = (pending.Row, pending.IsAuthor);
                     var key = (row.Repository, row.Number);
                     var itsEvents = new List<RawPullRequestEvent>();
+
+                    // What became of this pull request's requests: whether one failed that had not failed at the
+                    // last read (which is what counts toward the failures in a row, once for a pull request),
+                    // whether any failed at all, and whether GitHub answered one.
+                    var (newFailure, failed, answered) = (false, false, false);
                     if (pending.ReadReviews)
                     {
                         var failedBefore = known.GetValueOrDefault(key)?.History == PullRequestHistoryStates.Failed;
@@ -411,6 +418,7 @@ public sealed class GitHubCollector : IPullRequestCollector
                                     return true;
                                 },
                                 cancellationToken);
+                            answered = true;
                         }
                         catch (UserFacingException exception) when (exception is not HostGaveUpException)
                         {
@@ -421,16 +429,19 @@ public sealed class GitHubCollector : IPullRequestCollector
                                 throw new UserFacingException($"{said} It was the third pull request in a row whose {(commitsAmongThem ? "reviews or commits" : "reviews")} could not be read, so the read was stopped.", exception);
                             }
 
-                            // Its commits are not asked for after that, and the row says so: they are asked for at the next sync.
-                            pullRequests[key] = pending with { Row = row with { History = PullRequestHistoryStates.Failed, Commits = pending.ReadCommits ? PullRequestCommitStates.NotRead : row.Commits } };
-                            unread.Remove(key);
+                            // Reviews read in part are not this pull request's reviews: none of this read is stored.
+                            (newFailure, failed) = (!failedBefore, true);
+                            itsEvents.Clear();
+                            row = row with { History = PullRequestHistoryStates.Failed };
                             storedWithoutReviews.Add(
                                 $"GitHub: the reviews of a pull request could not be read ({said}). "
                                 + "It is stored without them and counted as a pull request whose history was not read; its reviews are asked for again at the next sync.");
-                            continue;
                         }
                     }
 
+                    // The commits do not wait for the reviews: a pull request whose reviews GitHub refuses at
+                    // every sync would otherwise never have its commits asked for, and its issue never a
+                    // first commit time. A client that gave up above has left the loop and asks for nothing more.
                     if (pending.ReadCommits)
                     {
                         var failedBefore = known.GetValueOrDefault(key)?.Commits == PullRequestCommitStates.Failed;
@@ -438,32 +449,47 @@ public sealed class GitHubCollector : IPullRequestCollector
                         {
                             var (itsCommits, state) = await CommitsAsync(github, repository, row, cancellationToken);
                             commits.AddRange(itsCommits);
-                            pullRequests[key] = pending with { Row = row with { Commits = state } };
+                            row = row with { Commits = state };
+                            answered = true;
                         }
                         catch (UserFacingException exception) when (exception is not HostGaveUpException)
                         {
                             var said = exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal);
-                            commitsAmongThem = true;
-                            if (!failedBefore && ++unreadInARow >= MaxUnreadHistoriesInARow)
+
+                            // A pull request counts once among the failures in a row, whatever of it failed.
+                            if (!failedBefore && !newFailure)
                             {
-                                throw new UserFacingException($"{said} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped.", exception);
+                                commitsAmongThem = true;
+                                if (++unreadInARow >= MaxUnreadHistoriesInARow)
+                                {
+                                    throw new UserFacingException($"{said} It was the third pull request in a row whose reviews or commits could not be read, so the read was stopped.", exception);
+                                }
                             }
 
-                            // The reviews read just before are this pull request's and are kept: only its commits are missing.
-                            events.AddRange(itsEvents);
-                            pullRequests[key] = pending with { Row = row with { Commits = PullRequestCommitStates.Failed } };
-                            unread.Remove(key);
+                            (newFailure, failed) = (newFailure || !failedBefore, true);
+                            row = row with { Commits = PullRequestCommitStates.Failed };
                             storedWithoutReviews.Add(
                                 $"GitHub: the commits of a pull request could not be read ({said}). "
                                 + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
-                            continue;
                         }
                     }
 
-                    (unreadInARow, commitsAmongThem) = (0, false);
-                    readWhole++;
+                    // The pull request is stored with what was read of it: the reviews when they were read, the
+                    // commits when they were, and a row that says what was not.
+                    pullRequests[key] = pending with { Row = row };
                     events.AddRange(itsEvents);
                     unread.Remove(key);
+
+                    // The failures in a row are ended by a pull request GitHub answered for without a new
+                    // failure: one read whole, and also one of which something failed as it did at the last
+                    // read while something else was read. One that only failed as before, with no answer,
+                    // says nothing new about the host either way: it neither counts nor ends them.
+                    if (!newFailure && answered)
+                    {
+                        (unreadInARow, commitsAmongThem) = (0, false);
+                    }
+
+                    readWhole += failed ? 0 : 1;
                 }
             }
         }

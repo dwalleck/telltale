@@ -111,10 +111,17 @@ public class FirstCommitEvidenceSettingTests
         pipeline.Config.Remove("firstCommitEvidence");
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
-        // Turned on. A sync fetches again only what changed lately, which is the defining case's issue: the
-        // older one still has no key, and derive says what repairs that (owner decision D123). The report is
-        // not written from the old derived data.
+        // Turned on. The derived data is of the setting left out, and deriving again would not be enough:
+        // derive stops until a backfill has fetched the keys (owner decision D123). A report says both.
         TurnOn(pipeline);
+        await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "firstCommitEvidence in the configuration file changed since the derived data was built. Run derive first. "
+            + "Before derive, run backfill: 2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until a backfill has fetched them.\n");
+        pipeline.Error.GetStringBuilder().Clear();
+
+        // A sync fetches again only what changed lately, which is the defining case's issue: the older one
+        // still has no key, and derive says what repairs that. The report is not written from the old derived data.
         var exit = await pipeline.RunAsync("run", "--sprint", "41");
 
         await Assert.That(exit).IsEqualTo(1);
@@ -123,7 +130,8 @@ public class FirstCommitEvidenceSettingTests
         pipeline.Error.GetStringBuilder().Clear();
         await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            "The raw data changed since the derived data was built. Run derive first.\n");
+            "The raw data changed since the derived data was built. Run derive first. "
+            + "Before derive, run backfill: 1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until a backfill has fetched it.\n");
 
         // The sync of that run did read the pull requests anew: the last read had not looked at branch names,
         // so it went through the whole list, though nothing in it had changed, and asked for the commits of

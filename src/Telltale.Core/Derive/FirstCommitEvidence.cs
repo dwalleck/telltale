@@ -27,14 +27,30 @@ public static class FirstCommitEvidence
     /// </summary>
     public static void RequireIssueKeys(IReadOnlyList<RawIssue> issues)
     {
-        var withoutKey = issues.Count(issue => issue.IssueKey is null);
+        var withoutKey = IssuesWithoutKey(issues);
         if (withoutKey > 0)
         {
             throw new UserFacingException(withoutKey == 1
-                ? $"1 issue in the store was fetched before {FirstCommitEvidenceSettings.Name} was turned on, so its key is not stored and no pull request can be matched to it. Run backfill to fetch it again. No figures were derived."
-                : $"{withoutKey} issues in the store were fetched before {FirstCommitEvidenceSettings.Name} was turned on, so their keys are not stored and no pull request can be matched to them. Run backfill to fetch them again. No figures were derived.");
+                ? $"{FetchedWithoutKey(withoutKey)} and no pull request can be matched to it. Run backfill to fetch it again. No figures were derived."
+                : $"{FetchedWithoutKey(withoutKey)} and no pull request can be matched to them. Run backfill to fetch them again. No figures were derived.");
         }
     }
+
+    /// <summary>How many of <paramref name="issues"/> have no key: with the evidence on, derive stops while there is one (<see cref="RequireIssueKeys"/>).</summary>
+    public static int IssuesWithoutKey(IReadOnlyList<RawIssue> issues) => issues.Count(issue => issue.IssueKey is null);
+
+    /// <summary>
+    /// What a command that tells the owner to run derive adds while <paramref name="withoutKey"/> issues have
+    /// no key and the evidence is on: derive would stop, so the backfill comes first. It follows a refusal
+    /// that ends by naming derive, and makes that advice true on this path.
+    /// </summary>
+    public static string BackfillBeforeDerive(int withoutKey) =>
+        $"Before derive, run backfill: {FetchedWithoutKey(withoutKey)}, and derive stops until a backfill has fetched {(withoutKey == 1 ? "it" : "them")}.";
+
+    /// <summary>The start of both messages: how many issues have no key and why.</summary>
+    private static string FetchedWithoutKey(int withoutKey) => withoutKey == 1
+        ? $"1 issue in the store was fetched before {FirstCommitEvidenceSettings.Name} was turned on, so its key is not stored"
+        : $"{withoutKey} issues in the store were fetched before {FirstCommitEvidenceSettings.Name} was turned on, so their keys are not stored";
 
     /// <summary>
     /// The evidence of every issue in <paramref name="delivered"/> that is not of a type

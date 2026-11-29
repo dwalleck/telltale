@@ -385,7 +385,35 @@ public sealed class PipelineSteps
     /// Returns the moment from which the store holds every issue (see <see cref="RequireFilledUnderTheConfigurationAsync"/>),
     /// and the record of what the derived data was built from, which then equals what a rebuild would record now.
     /// </summary>
+    /// <remarks>
+    /// A refusal that ends by naming derive is not enough on one path: the first-commit evidence is on and an
+    /// issue in the store has no key (the setting was turned on over a store filled without it), so derive
+    /// would stop and ask for a backfill (owner decision D123). The refusal then says so as well. The raw
+    /// rows are read only to explain a refusal, never for a command that goes through.
+    /// </remarks>
     private async Task<(DateTimeOffset? CompleteFrom, DerivedSource DerivedFrom)> RequireCurrentDerivedDataAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RequireDerivedDataAsItIsAsync(cancellationToken);
+        }
+        catch (UserFacingException refusal) when (_settings.FirstCommitEvidence is not null && refusal.Message.EndsWith(DeriveFirst, StringComparison.Ordinal))
+        {
+            var withoutKey = FirstCommitEvidence.IssuesWithoutKey((await _store.ReadRawAsync(cancellationToken)).Issues);
+            if (withoutKey == 0)
+            {
+                throw;
+            }
+
+            throw new UserFacingException($"{refusal.Message} {FirstCommitEvidence.BackfillBeforeDerive(withoutKey)}", refusal);
+        }
+    }
+
+    /// <summary>How a refusal ends when deriving again is the remedy, here and in the store's own refusals of derived data another version built.</summary>
+    private const string DeriveFirst = "Run derive first.";
+
+    /// <summary>The checks of <see cref="RequireCurrentDerivedDataAsync"/>, each with the refusal it gives when the derived data is all that is out of date.</summary>
+    private async Task<(DateTimeOffset? CompleteFrom, DerivedSource DerivedFrom)> RequireDerivedDataAsItIsAsync(CancellationToken cancellationToken)
     {
         var completeFrom = await RequireFilledUnderTheConfigurationAsync(cancellationToken);
         await RequireStoredSaltAsync(cancellationToken);
@@ -444,7 +472,8 @@ public sealed class PipelineSteps
 
         // The first-commit evidence was built, or left out, under the setting the last derive recorded, with
         // the issue types it left out. Deriving again is the remedy for the figures; with the setting turned
-        // on over a store filled without it, derive itself says that a backfill is needed first.
+        // on over a store filled without it, the refusal goes on to say that a backfill is needed before
+        // that (RequireCurrentDerivedDataAsync).
         if (derivedFrom.FirstCommitEvidence != current.FirstCommitEvidence)
         {
             throw new UserFacingException($"{FirstCommitEvidenceSettings.Name} in the configuration file changed since the derived data was built. Run derive first.");
