@@ -669,6 +669,60 @@ public class AdoFirstCommitCollectionTests
     }
 
     [Test]
+    public async Task Turned_on_over_a_filled_store_three_old_histories_that_cannot_be_read_stop_one_read_and_the_next_read_gets_past_them()
+    {
+        // Owner decision D134. Six completed pull requests, each with a key in its branch, stored by a run without the evidence.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 6);
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["sync"]);
+
+        // Turned on. Azure DevOps refuses the commits of the first three, at every read. No thread is asked
+        // for, since all six are closed as stored: nothing is read whole before the third refusal.
+        TurnOn(pipeline);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        static string StoredWithoutCommits(int number) =>
+            $"Azure DevOps: the commits of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {CommitsCall(number)}.). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n";
+        var exit = await pipeline.RunAsync("backfill");
+
+        // The third refusal in a row stops the read, and the host is recorded as failed. The three are in the
+        // store already, so each is written as one whose commits could not be read; the read says so.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3)
+            + $"Azure DevOps answered 404 (NotFound) to {CommitsCall(3)}. It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
+            + "No pull request was read whole before that. 3 pull requests that the store already held and whose commits could not be read are stored without them, so that the next sync does not stop at them again; nothing else of this read is stored. "
+            + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray())
+            .IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, failed", "4: read, not read", "5: read, not read", "6: read, not read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
+
+        // At the next sync the three fail as before, which does not count: the read goes on to the others and ends.
+        pipeline.Error.GetStringBuilder().Clear();
+        exit = await pipeline.RunAsync("sync");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3));
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 1, 2, 3, 4, 5, 6 });
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray())
+            .IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, failed", "4: read, read", "5: read, read", "6: read, read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+
+        // The one after asks again only for the three, and the sprint has the first commit times of the others.
+        exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 1, 2, 3, 4, 5, 6, 1, 2, 3 });
+        await Assert.That(ado.ThreadsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5, 6 });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (6, 6, 3, "complete") });
+    }
+
+    [Test]
     public async Task Turned_off_again_the_next_read_writes_each_pull_request_without_keys_and_commits_and_asks_for_nothing_of_the_evidence()
     {
         // Filled with the setting on: a completed pull request and an open one.

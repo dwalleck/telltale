@@ -125,22 +125,42 @@ public sealed class AdoCollector : IPullRequestCollector
         // With the first-commit evidence on, the same holds of the commits that are asked for with the
         // threads: a pull request counts as read whole only with everything that was asked of it.
         var readWhole = 0;
-        async Task<PullRequestReadStoppedException> StoppedAsync(UserFacingException failure)
+
+        // The pull requests the store already holds whose commits were refused in this read for the first
+        // time, each as it is written. When the read stops after three failures in a row before any pull
+        // request was read whole, these are stored all the same, and nothing else of the read is (owner
+        // decision D134): the next read then finds them failed before, which does not count toward the
+        // three in a row, so repeated syncs get past pull requests whose commits cannot be read. Over a
+        // filled store they would otherwise stop every read at the same place, since the oldest pull
+        // requests come first and a closed one that is as stored makes no request that could be answered.
+        var heldWithCommitsRefused = new List<(RawPullRequest Row, IReadOnlyList<RawPullRequestEvent> Events, IReadOnlyList<RawPullRequestIssueKey> Keys, IReadOnlyList<string> Said)>();
+
+        // What a read that stops hands over. Without onlyHeld it is everything written so far, which takes a
+        // pull request read whole; with it, the pull requests of heldWithCommitsRefused alone.
+        async Task<PullRequestReadStoppedException> StoppedAsync(UserFacingException failure, bool onlyHeld = false)
         {
-            // The pull requests stored without their threads are stored by a read that stops, too.
-            await SayAsync(storedWithoutThreads);
+            // The pull requests stored without their threads, or their commits, are stored by a read that
+            // stops, too: of those that are stored, and of no other, that is said.
+            await SayAsync(onlyHeld ? heldWithCommitsRefused.SelectMany(held => held.Said) : storedWithoutThreads);
+            var held = heldWithCommitsRefused.Count;
+            var kept = onlyHeld
+                ? "No pull request was read whole before that. "
+                    + (held == 1
+                        ? "1 pull request that the store already held and whose commits could not be read is stored without them, so that the next sync does not stop at it again; "
+                        : $"{held.ToString(CultureInfo.InvariantCulture)} pull requests that the store already held and whose commits could not be read are stored without them, so that the next sync does not stop at them again; ")
+                    + "nothing else of this read is stored. "
+                : $"The {(commitsRead ? "threads and commits" : "threads")} of {readWhole.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. ";
 
             // The failure's own words may end by saying nothing was stored, which is not true of this read.
             // What the store recorded of the host stays as it was, as after any failed read: the start date
             // its pull requests were collected under and the repositories the last read that ended went
             // through. The source is recorded by what writes the batch (PullRequestCollection).
             return new PullRequestReadStoppedException(
-                $"{failure.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)} "
-                + $"The {(commitsRead ? "threads and commits" : "threads")} of {readWhole.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. "
+                $"{failure.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)} {kept}"
                 + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.",
                 new PullRequestBatch(
-                    rows,
-                    events,
+                    onlyHeld ? [.. heldWithCommitsRefused.Select(held => held.Row)] : rows,
+                    onlyHeld ? [.. heldWithCommitsRefused.SelectMany(held => held.Events)] : events,
                     new RawPullRequestHost(Host, PullRequestHostStates.Failed, PullRequestRosterStates.NotRead)
                     {
                         CollectFrom = PullRequestCollection.CollectedFrom(stored, Host),
@@ -152,9 +172,21 @@ public sealed class AdoCollector : IPullRequestCollector
                     },
                     IdentityHash.SaltFingerprint(_salt),
                     _clock.GetUtcNow())
-                { IssueKeys = keys, Commits = commits },
+                {
+                    // A pull request whose commits were refused is written with none.
+                    IssueKeys = onlyHeld ? [.. heldWithCommitsRefused.SelectMany(held => held.Keys)] : keys,
+                    Commits = onlyHeld ? [] : commits,
+                },
                 failure);
         }
+
+        // The read stops after three failures in a row. What was read whole before that is kept, as when a
+        // client gives up; when nothing was, the pull requests the store already held whose commits were
+        // refused are still written (D134); and with neither, the read fails as it is and stores nothing.
+        async Task<UserFacingException> ThirdInARowAsync(UserFacingException failure) =>
+            readWhole > 0 ? await StoppedAsync(failure)
+            : heldWithCommitsRefused.Count > 0 ? await StoppedAsync(failure, onlyHeld: true)
+            : failure;
 
         foreach (var repository in _settings.Repositories)
         {
@@ -281,7 +313,7 @@ public sealed class AdoCollector : IPullRequestCollector
                             if (!failedBefore && ++unreadInARow >= MaxUnreadHistoriesInARow)
                             {
                                 // The third pull request in a row, which the failure's own words do not say.
-                                throw new UserFacingException($"{exception.Message} It was the third pull request in a row whose {(commitsAmongThem ? "threads or commits" : "threads")} could not be read, so the read was stopped.", exception);
+                                throw await ThirdInARowAsync(new UserFacingException($"{exception.Message} It was the third pull request in a row whose {(commitsAmongThem ? "threads or commits" : "threads")} could not be read, so the read was stopped.", exception));
                             }
 
                             // Threads read in part are not this pull request's threads: none of this read is stored.
@@ -314,40 +346,61 @@ public sealed class AdoCollector : IPullRequestCollector
                         }
                         catch (UserFacingException exception) when (exception is not HostGaveUpException)
                         {
+                            // The commits the store held of it are not kept either (owner decision D132): after
+                            // a change nothing says the stored history is still the pull request's.
+                            row = row with { Commits = PullRequestCommitStates.Failed };
+                            storedWithout.Add(
+                                $"Azure DevOps: the commits of a pull request could not be read ({exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)}). "
+                                + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
+
+                            // One the store already holds, refused for the first time, is written as failed
+                            // also by a read that stops after three failures in a row (D134).
+                            var held = before is not null && !failedBefore;
+                            if (held)
+                            {
+                                heldWithCommitsRefused.Add((row, [.. itsEvents], itsKeys, [.. storedWithout]));
+                            }
+
                             // A pull request counts once among the failures in a row, whatever of it failed.
                             if (!failedBefore && !newFailure)
                             {
                                 commitsAmongThem = true;
                                 if (++unreadInARow >= MaxUnreadHistoriesInARow)
                                 {
-                                    throw new UserFacingException($"{exception.Message} It was the third pull request in a row whose threads or commits could not be read, so the read was stopped.", exception);
+                                    // The read stops at this pull request. One the store holds is among
+                                    // what such a read writes, so it is stored, as failed, before the stop.
+                                    if (held)
+                                    {
+                                        Store();
+                                    }
+
+                                    throw await ThirdInARowAsync(new UserFacingException($"{exception.Message} It was the third pull request in a row whose threads or commits could not be read, so the read was stopped.", exception));
                                 }
                             }
 
-                            // The commits the store held of it are not kept either (owner decision D132): after
-                            // a change nothing says the stored history is still the pull request's.
                             (newFailure, failed) = (newFailure || !failedBefore, true);
-                            row = row with { Commits = PullRequestCommitStates.Failed };
-                            storedWithout.Add(
-                                $"Azure DevOps: the commits of a pull request could not be read ({exception.Message.Replace(" Nothing was stored.", "", StringComparison.Ordinal)}). "
-                                + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.");
                         }
                     }
                 }
-                catch (UserFacingException failure) when (readWhole > 0)
+                catch (HostGaveUpException failure) when (readWhole > 0)
                 {
-                    // The read stops here: the client gave up, or this is the third pull request in a row of
-                    // which something could not be read. What was read whole before it is kept.
+                    // The read stops here: the client gave up. What was read whole before it is kept. (The
+                    // third failure in a row has said what it keeps where it was thrown.)
                     throw await StoppedAsync(failure);
                 }
 
                 // The pull request is stored with what was read of it: the threads when they were read, the
                 // commits when they were, and a row that says what was not.
-                rows.Add(row);
-                events.AddRange(itsEvents);
-                keys.AddRange(itsKeys);
-                commits.AddRange(itsCommits);
-                storedWithoutThreads.AddRange(storedWithout);
+                void Store()
+                {
+                    rows.Add(row);
+                    events.AddRange(itsEvents);
+                    keys.AddRange(itsKeys);
+                    commits.AddRange(itsCommits);
+                    storedWithoutThreads.AddRange(storedWithout);
+                }
+
+                Store();
 
                 // The failures in a row are ended by a pull request Azure DevOps answered for without a new
                 // failure: one read whole, and also one of which something failed as it did at the last
