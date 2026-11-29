@@ -62,6 +62,21 @@ public class WhatWasReadTests
             + SourcesExplained);
     }
 
+    [Test]
+    public async Task Without_the_setting_the_view_has_no_row_and_the_report_no_table_of_what_was_read()
+    {
+        // Owner decisions D117 and D125. A pull request host is configured and read; the evidence is not turned on.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Config.Remove("firstCommitEvidence");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT COUNT(*) AS source_rows FROM first_commit_source_per_sprint;")).IsEqualTo("| source_rows |\n| --- |\n| 0 |\n");
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM first_commit_issue_route")).IsEquivalentTo(new[] { 0L });
+        await Assert.That(await pipeline.ReadReportAsync(41)).DoesNotContain("What was read").And.DoesNotContain(Heading);
+    }
+
     /// <summary>What every row of all issues rests on, by sprint: the hosts and the pull request links, and the commits.</summary>
     private const string Coverages =
         "SELECT sprint_id, coverage, commit_link_coverage FROM first_commit_evidence_per_sprint WHERE population = 'delivered' ORDER BY sprint_id IS NULL, sprint_id;";

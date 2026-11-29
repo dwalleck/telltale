@@ -1,6 +1,7 @@
 -- What each source of the first-commit evidence was for each sprint's rows of first_commit_evidence_per_sprint
 -- (GLOSSARY: First attributed PR commit; the spec's "Report": mark sources not read or failed). The view has
--- rows only when the rebuild was made with the firstCommitEvidence setting: one row per source and sprint
+-- rows only when the rebuild was made with the firstCommitEvidence setting, since first_commit_source has
+-- none without it: one row per source and sprint
 -- that counts, and one more per source with no sprint (sprint_id is null) for the rows of the issues
 -- delivered between sprint windows. source is a pull request host ('github', 'ado'), 'jira development
 -- links' (the pull requests Jira lists for an issue) or 'jira commit links' (the commits it lists), and
@@ -67,5 +68,4 @@ SELECT w.sprint_id,
        END AS state
 FROM counted_in w
 CROSS JOIN first_commit_source s
-LEFT JOIN not_held n ON n.sprint_id IS w.sprint_id
-WHERE (SELECT first_commit_evidence FROM run) <> 'off';
+LEFT JOIN not_held n ON n.sprint_id IS w.sprint_id;
