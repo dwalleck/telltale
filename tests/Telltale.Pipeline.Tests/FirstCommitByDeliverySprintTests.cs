@@ -236,17 +236,18 @@ public class FirstCommitByDeliverySprintTests
     public async Task A_commit_minutes_from_the_first_entry_is_counted_on_its_side_though_the_median_prints_as_zero()
     {
         // Owner decision D129. Two issues whose cycle starts with a brief visit on Thursday at noon. One's
-        // commit was written two minutes before that and the other's four minutes after: the median, one
-        // minute after, rounds to 0.0 hours, and neither commit is at the very moment of the entry.
+        // commit was written one minute before that and the other's two minutes after. Each offset rounds to
+        // 0.0 hours, and so does the median, half a minute after; neither commit is at the very moment of
+        // the entry, and each is counted on the side it lies on.
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
         TurnOn(pipeline);
         var github = FakeGitHub.For(pipeline);
         AddIssueWithABriefStart(pipeline, "FAKE-1", firstWorkEntry: Local(2026, 1, 8, 12), delivered: Local(2026, 1, 9, 15));
-        AddPullRequestWithOneCommit(github, 7311, "FAKE-1", opened: Local(2026, 1, 8, 13), authored: Local(2026, 1, 8, 11, 58));
+        AddPullRequestWithOneCommit(github, 7311, "FAKE-1", opened: Local(2026, 1, 8, 13), authored: Local(2026, 1, 8, 11, 59));
         AddIssueWithABriefStart(pipeline, "FAKE-2", firstWorkEntry: Local(2026, 1, 8, 12), delivered: Local(2026, 1, 9, 15));
-        AddPullRequestWithOneCommit(github, 7312, "FAKE-2", opened: Local(2026, 1, 8, 13), authored: Local(2026, 1, 8, 12, 4));
+        AddPullRequestWithOneCommit(github, 7312, "FAKE-2", opened: Local(2026, 1, 8, 13), authored: Local(2026, 1, 8, 12, 2));
 
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
@@ -254,7 +255,7 @@ public class FirstCommitByDeliverySprintTests
             """
             | pair_count | median_offset_minutes | commit_before_entry_count | commit_at_entry_count | commit_after_entry_count |
             | --- | --- | --- | --- | --- |
-            | 2 | 1 | 1 | 0 | 1 |
+            | 2 | 0.5 | 1 | 0 | 1 |
 
             """.ReplaceLineEndings("\n"));
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
