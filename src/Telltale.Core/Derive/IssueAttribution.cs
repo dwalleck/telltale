@@ -48,7 +48,8 @@ public sealed class IssueAttribution
     /// hold: one last active before the host's start date, or one a read has not come to. The issue then has
     /// a pull request of which neither the opening nor the commit history is known, and it may be the one
     /// opened first. Through a key in a branch name or a title the store cannot know of such a pull request;
-    /// through a link it does, since it holds the row that names it.
+    /// through a link it does, since it holds the row that names it. Such an issue has no first commit time
+    /// (owner decision D136).
     /// </summary>
     public bool LinkedToAPullRequestNotHeld(string issueId) => _linkedToOneNotHeld.Contains(issueId);
 

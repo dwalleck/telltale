@@ -33,6 +33,11 @@ public class DevelopmentLinkCollectionTests
 
     private const string SourcesNotAllRead = "- The sources of this evidence were not all read for this sprint";
 
+    /// <summary>What the section says of how current Jira's links are (owner decision D137), where it is known that they were read.</summary>
+    private const string LinksAsOfTheLastChange =
+        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
+        + "A pull request linked to an issue without moving that time is seen at the next backfill.\n";
+
     /// <summary>The whole line on a sprint's rows that do not rest on sources that were all read: every sentence of it has to be true when Jira's links are the one source not read.</summary>
     private const string SourcesNotAllReadWhole =
         "- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. "
@@ -99,6 +104,9 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, null, null, "partial") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| All issues | 5 | not known | not known | not known | not known | not known | not known |\n").And.Contains(SourcesNotAllRead);
 
+        // No row rests on links that were read, so the section does not say how current the links are.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("as of each issue's last change");
+
         // The endpoint stays gone for three more syncs. An issue the store holds as failed is not counted
         // toward the three in a row, since its failing again says nothing new of the endpoint: so no read
         // stops any more. Every one of them is still a failed read of the source: issues were asked about,
@@ -136,6 +144,9 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 7401, 7402, 7403, 7404, 7405 });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 5, "complete") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("were not all read");
+
+        // The links were read now, and the section says as of when they are: after the note on which pull requests are an issue's.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("since none of them is chosen over another.\n" + LinksAsOfTheLastChange + "- A first commit time before the issue was created");
     }
 
     /// <summary>An answer of Jira's to one request for an issue's development links that the tool cannot take for the issue's links, with the request it answers and what the tool says of it.</summary>

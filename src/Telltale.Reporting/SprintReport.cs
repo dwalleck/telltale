@@ -667,7 +667,7 @@ public static class SprintReport
         AppendFirstCommitOffset(report, sprintRows, betweenSprints);
         AppendFirstCommitSourcesNotRead(report, sprintRows);
         AppendFirstCommitBetweenSprintsNotRead(report, sprintRows, betweenSprints);
-        AppendFirstCommitEvidenceExplained(report);
+        AppendFirstCommitEvidenceExplained(report, rows);
     }
 
     /// <summary>
@@ -785,12 +785,22 @@ public static class SprintReport
     /// commit time and what a tie gives, what is done with a time before the issue's creation and with one
     /// after its delivery, what "work observed by a known date" says, and that no Jira figure changes.
     /// </summary>
-    private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
+    /// <remarks>
+    /// One note is there only where it is known that Jira's development links were read: how current they
+    /// are (owner decision D137). The view says of a row only whether every source it rests on was read
+    /// whole, so that is known when some row is complete; while every row is read in part the section says
+    /// what was not read, and does not say of links that may not have been read as of when they are.
+    /// </remarks>
+    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
     {
+        var linksWereRead = rows.Any(row => row.Coverage != PullRequestCoverageStates.Partial);
         report
             .Append("- An issue's pull requests are those of the configured repositories for which the issue's key and no other key is found: in the source branch name, in the title, or through a link to the pull request among an issue's development links in Jira, which stands for that issue's key. ")
             .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
             .Append("A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.\n")
+            .Append(linksWereRead
+                ? "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. A pull request linked to an issue without moving that time is seen at the next backfill.\n"
+                : "")
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
             .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
             .Append("- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), ")

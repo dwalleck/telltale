@@ -444,7 +444,7 @@ public static class FirstCommitReasons
     /// <summary>
     /// The commit history of the first pull request was not read, could not be read, or cannot be shown to be
     /// whole. Also when Jira lists for the issue a pull request that the store does not hold: it may be the
-    /// first, and nothing of it is known.
+    /// first, and nothing of it is known (owner decision D136).
     /// </summary>
     public const string MissingHistory = "missing history";
 
