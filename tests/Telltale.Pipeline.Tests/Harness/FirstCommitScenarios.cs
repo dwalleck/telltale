@@ -30,9 +30,11 @@ public static class FirstCommitScenarios
     public const string BetweenSprintsExplained =
         "- The second table is of the issues delivered between sprint windows, in the whole store: they are in no sprint's rows, and the table is the same in every sprint's report.\n";
 
-    /// <summary>The line on the second table when the sprint's own rows are read in part too, and the line on those has said why.</summary>
-    public const string BetweenSprintsRestOnTheSameReads =
-        "- The second table rests on the same reads as this sprint's rows, and on a host's start date (collectFrom) wherever one is set, whenever the issue was delivered: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n";
+    /// <summary>The line on the second table while a row of it has an issue and does not rest on sources that were all read: the table of what was read says which, for that table's own column.</summary>
+    public const string BetweenSprintsSourcesNotAllRead =
+        "- The sources of this evidence were not all read for the issues delivered between sprints: the table under \"What was read\" says which, and why. "
+        + "So a number in the second table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+        + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
 
     /// <summary>What the sprint's offset line ends with: what the offset is, and that a missing time is never filled in.</summary>
     public const string OffsetExplained =

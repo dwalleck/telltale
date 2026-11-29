@@ -873,20 +873,29 @@ public sealed class SqliteStore : ITelltaleStore
             transaction,
             """
             INSERT INTO first_commit_issue (issue_id, first_work_entry, attributed_pr_count, opened_by_delivery_pr_count, first_commit, reason, commit_predates_creation, commit_after_delivery, work_observed_by, offset_days,
-                                            linked_commit_count, candidate_pr_count, corroborating_pr_count, candidate_lookup, candidate_search_whole)
+                                            linked_commit_count, candidate_pr_count, corroborating_pr_count, candidate_lookup, candidate_search_whole, links_not_held, commits_not_held)
             VALUES (@issueId, @firstWorkEntry, @attributed, @openedByDelivery, @firstCommit, @reason, @commitPredatesCreation, @commitAfterDelivery, @workObservedBy, @offsetDays,
-                    @linkedCommits, @candidates, @corroborating, @candidateLookup, @candidateSearchWhole);
+                    @linkedCommits, @candidates, @corroborating, @candidateLookup, @candidateSearchWhole, @linksNotHeld, @commitsNotHeld);
             """,
             [
                 "@issueId", "@firstWorkEntry", "@attributed", "@openedByDelivery", "@firstCommit", "@reason", "@commitPredatesCreation", "@commitAfterDelivery", "@workObservedBy", "@offsetDays",
-                "@linkedCommits", "@candidates", "@corroborating", "@candidateLookup", "@candidateSearchWhole",
+                "@linkedCommits", "@candidates", "@corroborating", "@candidateLookup", "@candidateSearchWhole", "@linksNotHeld", "@commitsNotHeld",
             ],
             derived.FirstCommitIssues.Select(issue => new object?[]
             {
                 issue.IssueId, StoredTime.ToStored(issue.FirstWorkEntry), (long)issue.AttributedPullRequests, (long)issue.OpenedByDelivery, StoredTime.ToStored(issue.FirstCommit),
                 issue.Reason, issue.CommitPredatesCreation ? 1L : 0L, issue.CommitAfterDelivery ? 1L : 0L, StoredTime.ToStored(issue.WorkObservedBy), issue.OffsetDays,
                 (long)issue.LinkedCommits, (long)issue.CandidatePullRequests, (long)issue.CorroboratingPullRequests, issue.CandidateLookup, issue.CandidateSearchWhole ? 1L : 0L,
+                issue.LinksNotHeld ? 1L : 0L, issue.CommitsNotHeld ? 1L : 0L,
             }),
+            cancellationToken);
+
+        await ExecuteForEachRowAsync(
+            connection,
+            transaction,
+            "INSERT INTO first_commit_issue_route (issue_id, route) VALUES (@issueId, @route);",
+            ["@issueId", "@route"],
+            derived.FirstCommitIssueRoutes.Select(route => new object?[] { route.IssueId, route.Route }),
             cancellationToken);
 
         await ExecuteForEachRowAsync(

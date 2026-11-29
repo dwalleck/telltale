@@ -18,19 +18,22 @@ public sealed class IssueAttribution
     private readonly IReadOnlySet<string> _linkedOutsideScope;
     private readonly IReadOnlySet<string> _linkedToOneNotHeld;
     private readonly ILookup<(string Host, string Repository, long Number), string> _routes;
+    private readonly ILookup<string, string> _routesNaming;
 
     private IssueAttribution(
         ILookup<string, RawPullRequest> attributed,
         IReadOnlySet<string> namedInAConflict,
         IReadOnlySet<string> linkedOutsideScope,
         IReadOnlySet<string> linkedToOneNotHeld,
-        ILookup<(string Host, string Repository, long Number), string> routes)
+        ILookup<(string Host, string Repository, long Number), string> routes,
+        ILookup<string, string> routesNaming)
     {
         _linkedToOneNotHeld = linkedToOneNotHeld;
         _attributed = attributed;
         _namedInAConflict = namedInAConflict;
         _linkedOutsideScope = linkedOutsideScope;
         _routes = routes;
+        _routesNaming = routesNaming;
     }
 
     /// <summary>The pull requests attributed to the issue with this ID; none when nothing is.</summary>
@@ -41,6 +44,21 @@ public sealed class IssueAttribution
     {
         var routes = _routes[(pullRequest.Host, pullRequest.Repository, pullRequest.Number)].ToHashSet(StringComparer.Ordinal);
         return new PullRequestRoutes(routes.Contains(IssueKeyRoutes.Branch), routes.Contains(IssueKeyRoutes.Title), routes.Contains(IssueKeyRoutes.JiraLink));
+    }
+
+    /// <summary>
+    /// The routes by which a pull request of a configured repository names the issue with this ID, each
+    /// once, in the order of <see cref="IssueKeyRoutes"/>: its key in a stored pull request's source branch
+    /// name, its key in a stored pull request's title, and a pull request Jira lists among its development
+    /// links, held by the store or not. Naming is not attributing: a pull request that holds another issue's
+    /// key as well names both issues and is neither's, and one the store does not hold is the issue's
+    /// missing history. So the issues named by some route are those with an attributed pull request and,
+    /// beside them, the ones a conflict or a pull request that is not held leaves without one.
+    /// </summary>
+    public IReadOnlyList<string> RoutesNaming(string issueId)
+    {
+        var naming = _routesNaming[issueId].ToHashSet(StringComparer.Ordinal);
+        return [.. new[] { IssueKeyRoutes.Branch, IssueKeyRoutes.Title, IssueKeyRoutes.JiraLink }.Where(naming.Contains)];
     }
 
     /// <summary>
@@ -110,6 +128,23 @@ public sealed class IssueAttribution
             .Where(link => Configured(link.Host, link.Repository) && !held.Contains((link.Host, link.Repository, link.Number)))
             .Select(link => link.IssueId)
             .ToHashSet(StringComparer.Ordinal);
-        return new IssueAttribution(attributed, namedInAConflict, linkedOutsideScope, linkedToOneNotHeld, found.SelectMany(routes => routes.Select(one => (routes.Key, one.Route))).ToLookup(one => one.Key, one => one.Route));
+
+        // Which routes name which issue, attributed or not. A key names an issue when it is one stored
+        // issue's key: by every route that found it for a stored pull request of a configured repository.
+        // A link names its issue also when the store does not hold the pull request, since the row that
+        // names it is there.
+        var routesNaming = named
+            .SelectMany(one => found[(one.PullRequest.Host, one.PullRequest.Repository, one.PullRequest.Number)])
+            .Where(one => issuesByKey[one.IssueKey].Count() == 1)
+            .Select(one => (IssueId: issuesByKey[one.IssueKey].Single(), one.Route))
+            .Concat(raw.PullRequestLinks.Where(link => Configured(link.Host, link.Repository) && keyOfIssue.ContainsKey(link.IssueId)).Select(link => (link.IssueId, Route: IssueKeyRoutes.JiraLink)))
+            .ToLookup(one => one.IssueId, one => one.Route, StringComparer.Ordinal);
+        return new IssueAttribution(
+            attributed,
+            namedInAConflict,
+            linkedOutsideScope,
+            linkedToOneNotHeld,
+            found.SelectMany(routes => routes.Select(one => (routes.Key, one.Route))).ToLookup(one => one.Key, one => one.Route),
+            routesNaming);
     }
 }

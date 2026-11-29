@@ -60,7 +60,11 @@ public static class FirstCommitEvidence
     /// well. The candidate rows are what the counts on <see cref="FirstCommitIssue"/> are counts of, and
     /// both are made here, from one attribution and one search.
     /// </summary>
-    public sealed record Evidence(IReadOnlyList<FirstCommitIssue> Issues, IReadOnlyList<FirstCommitPullRequest> PullRequests, IReadOnlyList<FirstCommitCandidate> Candidates);
+    public sealed record Evidence(IReadOnlyList<FirstCommitIssue> Issues, IReadOnlyList<FirstCommitPullRequest> PullRequests, IReadOnlyList<FirstCommitCandidate> Candidates)
+    {
+        /// <summary>The routes by which a pull request names each of the issues, attributed or not (<see cref="IssueAttribution.RoutesNaming"/>).</summary>
+        public IReadOnlyList<FirstCommitIssueRoute> IssueRoutes { get; init; } = [];
+    }
 
     /// <summary>
     /// The evidence of every issue in <paramref name="delivered"/> that is not of a type
@@ -90,9 +94,11 @@ public static class FirstCommitEvidence
         var attributed = IssueAttribution.Of(raw, repositoriesByHost);
         var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
+        var linkReads = raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
         var issues = new List<FirstCommitIssue>();
         var pullRequests = new List<FirstCommitPullRequest>();
         var candidateRows = new List<FirstCommitCandidate>();
+        var issueRoutes = new List<FirstCommitIssueRoute>();
         foreach (var (issue, deliveredAt, firstWorkEntry) in delivered.Where(one => !settings.ExcludedIssueTypeIds.Contains(one.Issue.IssueTypeId)))
         {
             var its = attributed[issue.IssueId].ToList();
@@ -203,7 +209,13 @@ public static class FirstCommitEvidence
                 CorroboratingPullRequests = corroborating.Count,
                 CandidateLookup = sharedCommits.LookupOf(issue),
                 CandidateSearchWhole = sharedCommits.SearchWasOfEverythingFor(issue),
+
+                // What Jira lists for the issue is held for it or not, each kind for itself (owner
+                // decisions D138 and D142): the view makes of it what the issue's own sprint rests on.
+                LinksNotHeld = !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsCurrentFor(issue)),
+                CommitsNotHeld = !sharedCommits.CommitsCurrentFor(issue),
             });
+            issueRoutes.AddRange(attributed.RoutesNaming(issue.IssueId).Select(route => new FirstCommitIssueRoute(issue.IssueId, route)));
 
             pullRequests.AddRange(its.Select(pullRequest => new FirstCommitPullRequest(
                 pullRequest.Host,
@@ -218,7 +230,7 @@ public static class FirstCommitEvidence
             { Routes = attributed.RoutesOf(pullRequest) }));
         }
 
-        return new Evidence(issues, pullRequests, candidateRows);
+        return new Evidence(issues, pullRequests, candidateRows) { IssueRoutes = issueRoutes };
     }
 
     /// <summary>

@@ -475,7 +475,7 @@ public class SharedCommitCandidateTests
             StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
             + $"{Said} It was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
             + "The linked commits of 0 of 4 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.\n");
+            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[]
         {
             "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests read, commits failed", "FAKE-3: pull requests read, commits failed", "FAKE-4: pull requests read, commits never asked",
@@ -510,7 +510,7 @@ public class SharedCommitCandidateTests
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
                 + "Jira gave the linked commits of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
-                + "Until Jira gives the commits of every issue it is asked about, a report says that the commits Jira lists are not held for every issue as the issue is now.\n");
+                + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");
         }
@@ -550,7 +550,7 @@ public class SharedCommitCandidateTests
             StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
             + $"{Said} It was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
             + "The linked pull requests of 0 of 4 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n");
+            + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[]
         {
             "FAKE-1: pull requests failed, commits read", "FAKE-2: pull requests failed, commits read", "FAKE-3: pull requests failed, commits read", "FAKE-4: pull requests never asked, commits read",
@@ -578,7 +578,7 @@ public class SharedCommitCandidateTests
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
                 + "Jira gave the linked pull requests of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
-                + "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
+                + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");
         }
@@ -605,8 +605,8 @@ public class SharedCommitCandidateTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to GET rest/dev-status/latest/issue/detail?issueId={first}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository. "
             + "The linked pull requests of 1 of 2 issues and the linked commits of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read. "
-            + "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.\n");
+            + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed. "
+            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests never asked, commits never asked" });
         await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { 7401L });

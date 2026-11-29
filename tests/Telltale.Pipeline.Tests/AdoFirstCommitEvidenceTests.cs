@@ -73,9 +73,11 @@ public class AdoFirstCommitEvidenceTests
         await onGitHub.RunAllAsync(["run", "--sprint", "41"]);
         await onAzureDevOps.RunAllAsync(["run", "--sprint", "41"]);
 
-        // The same section, word for word: one covered issue, a first commit before the issue was created, 72 hours before the first work-status entry.
+        // The same section, word for word, but for the host's name in the table of what was read: one
+        // covered issue, a first commit before the issue was created, 72 hours before the first work-status entry.
         var section = SectionOf(await onAzureDevOps.ReadReportAsync(41));
-        await Assert.That(section).IsEqualTo(SectionOf(await onGitHub.ReadReportAsync(41)));
+        await Assert.That(section).Contains("| Azure DevOps | read | read |\n");
+        await Assert.That(section.Replace("| Azure DevOps | read | read |\n", "| GitHub | read | read |\n", StringComparison.Ordinal)).IsEqualTo(SectionOf(await onGitHub.ReadReportAsync(41)));
         await Assert.That(section).Contains("| Cycle starts with a brief visit | 1 | 1 | 1 | 1 | 1 |").And.Contains("1 has one, and the median offset is -72.0 hours.");
 
         // Every commit of both pull requests, each with its author time and never its committer time: the
@@ -208,7 +210,7 @@ public class AdoFirstCommitEvidenceTests
         await withEvidence.RunAllAsync(["run", "--sprint", "41"]);
 
         // Every metric view there was before the evidence prints the same rows, and the report is the same but for the new section.
-        string[] existing = [.. MetricViews.All.Where(view => view != "first_commit_evidence_per_sprint").Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
+        string[] existing = [.. MetricViews.All.Except(MetricViews.OfTheFirstCommitEvidence).Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
         var figures = await HarnessSteps.QueryAsync(withoutEvidence, existing);
         await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(figures);
 
@@ -282,6 +284,11 @@ public class AdoFirstCommitEvidenceTests
             .IsEquivalentTo(new (string, long, long?, long?, double?, string)[] { ("delivered", 1, 1, null, null, "partial"), ("brief start", 1, 1, 1, -26d, "partial") });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains("1 has one, and the median offset is -26.0 hours.");
-        await Assert.That(section).Contains("its pull requests are collected from a start date (collectFrom) and this sprint began before it, ").And.Contains("An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
+        await Assert.That(section).Contains("- The sources of this evidence were not all read for this sprint: ").And.Contains("An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
+
+        // The table of what was read names the host and the start date, in Azure DevOps's own terms: its date bounds the closing.
+        await Assert.That(section).Contains("| Azure DevOps | read from a start date | read from a start date |\n").And.Contains(
+            "- Azure DevOps is read from a start date: its pull requests are collected from a start date (collectFrom), and one closed before it is not collected. "
+            + "That counts against a sprint that began before the date, and against the issues delivered between sprints in every sprint's report: no sprint that began after the date says of them that their pull requests are all in the store.\n");
     }
 }

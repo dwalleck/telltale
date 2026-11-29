@@ -112,10 +112,17 @@ public static class SprintReport
         // and the report is what it was.
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
-            AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+            var sources = await store.QueryViewsAsync<FirstCommitSourceRow>(
+                "SELECT sprint_id IS NULL AS in_no_sprint, source, state FROM first_commit_source_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY source_position, sprint_id IS NULL;",
                 new { sprintId },
-                cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
+                cancellationToken);
+            AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count, "
+                + "no_first_commit_issue_count, no_match_issue_count, no_match_search_incomplete_issue_count, outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count, post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count, unusable_date_issue_count, "
+                + "key_in_branch_issue_count, key_in_title_issue_count, jira_link_issue_count, any_route_issue_count "
+                + "FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+                new { sprintId },
+                cancellationToken), sources, derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
 
         var quality = await ReadDataQualityAsync(store, cancellationToken);
@@ -601,6 +608,10 @@ public static class SprintReport
         _ => population,
     };
 
+    /// <summary>How the first column of a first-commit table is headed: whose rows the table has. The issues delivered between sprints are of the whole store (owner decision D133).</summary>
+    private const string DeliveredInThisSprint = "Delivered in this sprint";
+    private const string DeliveredBetweenSprints = "Delivered between sprints, in the whole store";
+
     /// <summary>
     /// The first-commit section (GLOSSARY: First attributed PR commit; owner decision D125): a table with one
     /// row for each population the view gives for the sprint, with the number of delivered issues and how
@@ -623,13 +634,13 @@ public static class SprintReport
     /// first row's name, a line under the tables and the line on the second table say so. With 0 none of
     /// them speaks of types.
     /// </param>
-    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows, int issueTypesLeftOut)
+    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut)
     {
         const string View = "first_commit_evidence_per_sprint";
         var sprintRows = rows.Where(row => row.InNoSprint == 0).ToList();
         var betweenSprints = rows.Where(row => row.InNoSprint != 0).ToList();
         report.Append("\n## First commit evidence\n");
-        foreach (var (delivered, table) in new[] { ("Delivered in this sprint", sprintRows), ("Delivered between sprints, in the whole store", betweenSprints) })
+        foreach (var (delivered, table) in new[] { (DeliveredInThisSprint, sprintRows), (DeliveredBetweenSprints, betweenSprints) })
         {
             report.Append('\n');
             AppendTableHead(
@@ -661,17 +672,228 @@ public static class SprintReport
         if (issueTypesLeftOut > 0)
         {
             report.Append("- Issues of the ").Append(issueTypesLeftOut.ToString(CultureInfo.InvariantCulture)).Append(issueTypesLeftOut == 1 ? " issue type" : " issue types")
-                .Append(" listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. ")
-                .Append("Jira's own figures count them: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+                .Append(" listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. ")
+                .Append("Jira's own figures count them, but for an epic or a sub-task, which the tool does not collect: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
         }
 
         report.Append("- The second table is of the issues delivered between sprint windows, in the whole store").Append(issueTypesLeftOut > 0 ? ", but for the types left out" : "")
             .Append(": they are in no sprint's rows, and the table is the same in every sprint's report.\n");
         AppendFirstCommitOffset(report, sprintRows, betweenSprints);
         AppendFirstCommitSourcesNotRead(report, sprintRows);
-        AppendFirstCommitBetweenSprintsNotRead(report, sprintRows, betweenSprints);
-        AppendFirstCommitEvidenceExplained(report, rows);
-        AppendFirstCommitCandidates(report, sprintRows, betweenSprints, issueTypesLeftOut);
+        AppendFirstCommitBetweenSprintsNotRead(report, betweenSprints);
+        AppendFirstCommitEvidenceExplained(report, sources);
+        AppendFirstCommitCandidates(report, sprintRows, betweenSprints, sources, issueTypesLeftOut);
+        AppendFirstCommitReasons(report, sprintRows, betweenSprints, issueTypesLeftOut);
+        AppendFirstCommitRoutes(report, sprintRows, betweenSprints, issueTypesLeftOut);
+        AppendFirstCommitSources(report, sources);
+    }
+
+    /// <summary>How the table of sources names the two sources that are not a pull request host.</summary>
+    private static readonly IReadOnlyDictionary<string, string> FirstCommitSourceLabels = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [FirstCommitSources.JiraDevelopmentLinks] = "Pull requests Jira lists",
+        [FirstCommitSources.JiraCommitLinks] = "Commits Jira lists",
+    };
+
+    /// <summary>Whether a source of <c>first_commit_source_per_sprint</c> is one of the two of Jira's, and not a pull request host.</summary>
+    private static bool IsOfJira(string source) => FirstCommitSourceLabels.ContainsKey(source);
+
+    /// <summary>
+    /// A cell of the table of sources: the view's <c>state</c> in words. The report decides nothing about a
+    /// source itself. A host is read; what Jira lists is held for each issue or not, so its words differ.
+    /// </summary>
+    private static string FirstCommitSourceState(FirstCommitSourceRow row) => (IsOfJira(row.Source), row.State) switch
+    {
+        (false, PullRequestCoverageStates.Read) => "read",
+        (false, FirstCommitSourceStates.FromAStartDate) => "read from a start date",
+        (false, PullRequestCoverageStates.Partial) => "read in part",
+        (true, PullRequestCoverageStates.Read) => "held for every issue",
+        (true, PullRequestCoverageStates.Partial) => "not held for every issue",
+        (_, PullRequestCoverageStates.FailedRead) => "last read failed",
+        (_, PullRequestCoverageStates.NotRead) => "not read yet",
+        _ => row.State,
+    };
+
+    /// <summary>
+    /// What the section's numbers were read from, source by source (the spec's "Report": mark sources not read
+    /// or failed; ticket 08): the section's last table, with one row for each pull request host, one for the
+    /// pull requests Jira lists for an issue and one for the commits it lists, and what each was for the
+    /// sprint's rows and for the rows of the issues delivered between sprints. It is written in every
+    /// report, also when everything was read: that a source was read is what makes a 0 above a count of
+    /// none found. Two notes say what the table is and what its words for a source that was read mean. After
+    /// them comes one note for each source that is in another state in either column, by that state: what
+    /// it means and, where a command repairs it, which. Each such note is written only for a source in that
+    /// state, so each is true where it stands; none says that a number may be short, which is said under
+    /// the tables it is true of and only for rows that have an issue (owner decision D131).
+    /// </summary>
+    private static void AppendFirstCommitSources(StringBuilder report, IReadOnlyList<FirstCommitSourceRow> sources)
+    {
+        report.Append("\n### What was read\n\n");
+
+        // The cells are words, so the columns are not set to the right as those of numbers are.
+        AppendTableRow(report, "Source", "This sprint's rows", "Rows of the issues delivered between sprints");
+        report.Append("| --- | --- | --- |\n");
+        var bySource = sources.GroupBy(row => row.Source).ToList();
+        foreach (var source in bySource)
+        {
+            AppendTableRow(
+                report,
+                FirstCommitSourceLabels.GetValueOrDefault(source.Key) ?? PullRequestHostLabel(source.Key),
+                string.Join(", ", source.Where(row => row.InNoSprint == 0).Select(FirstCommitSourceState)),
+                string.Join(", ", source.Where(row => row.InNoSprint != 0).Select(FirstCommitSourceState)));
+        }
+
+        report
+            .Append("\n- The table says what each source of this section's numbers was when they were built. The first two tables, and the seventh and the eighth, rest on the pull request hosts and on the pull requests Jira lists among an issue's development links. ")
+            .Append("The third and the fourth rest on the commits Jira lists there as well, and so do the fifth and the sixth.\n")
+            .Append("- \"Read\" is said of a host whose last read ended, went through every repository configured for it and ran with this evidence turned on, when no start date counts against the column's rows. ")
+            .Append("\"Held for every issue\" is said of the pull requests Jira lists, and of the commits it lists, when their last read ended and the store holds them for every issue in the column's rows as the issue is now.\n");
+
+        foreach (var source in bySource)
+        {
+            var states = source.Select(row => row.State).ToHashSet(StringComparer.Ordinal);
+            if (IsOfJira(source.Key))
+            {
+                var what = source.Key == FirstCommitSources.JiraDevelopmentLinks ? "The pull requests Jira lists" : "The commits Jira lists";
+                report
+                    .Append(!states.Contains(PullRequestCoverageStates.Partial) ? "" :
+                        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
+                        + "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n")
+                    .Append(!states.Contains(PullRequestCoverageStates.FailedRead) ? "" :
+                        $"- {what}: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and every sprint's rows are read in part for it. What the store holds of them was read then or earlier.\n")
+                    .Append(!states.Contains(PullRequestCoverageStates.NotRead) ? "" :
+                        $"- {what} are not read yet: no read of them has ended or failed.\n");
+                continue;
+            }
+
+            var name = PullRequestHostLabel(source.Key);
+            report
+                .Append(!states.Contains(FirstCommitSourceStates.FromAStartDate) ? "" :
+                    $"- {name} is read from a start date: its pull requests are collected from a start date (collectFrom), and one {(source.Key == PullRequestHosts.Ado ? "closed" : "last updated")} before it is not collected. "
+                    + "That counts against a sprint that began before the date, and against the issues delivered between sprints in every sprint's report: no sprint that began after the date says of them that their pull requests are all in the store.\n")
+                .Append(!states.Contains(PullRequestCoverageStates.Partial) ? "" :
+                    $"- {name} is read in part: its last read ran without this evidence turned on, or did not go through a repository that is configured now. Run sync to read what is missing.\n")
+                .Append(!states.Contains(PullRequestCoverageStates.FailedRead) ? "" :
+                    $"- {name}'s last read failed: {name} could not be read when pull requests were last collected. The store holds what earlier reads brought in, and what that read had read whole before it stopped.\n")
+                .Append(!states.Contains(PullRequestCoverageStates.NotRead) ? "" :
+                    $"- {name} is not read yet: it is configured, and no read of it has ended or failed.\n");
+        }
+    }
+
+    /// <summary>
+    /// By which route a pull request names an issue (the spec's "Report"; ticket 08): a seventh and an eighth
+    /// table, for the issues delivered in the sprint and for those delivered between sprints, each with the
+    /// rows of the first two. A row gives how many issues a pull request of the configured repositories names
+    /// by a key in its source branch name, by a key in its title and through a link in Jira, and how many by
+    /// any of the three. The routes overlap, so the last column is counted for itself and is never the sum
+    /// of the others. A route names an issue whether or not the pull request is attributed to it: the second
+    /// note says where the difference to the first two tables lies.
+    /// </summary>
+    private static void AppendFirstCommitRoutes(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, int issueTypesLeftOut)
+    {
+        report.Append("\n### By which route a pull request names an issue\n");
+        foreach (var (delivered, table) in new[] { (DeliveredInThisSprint, sprintRows), (DeliveredBetweenSprints, betweenSprints) })
+        {
+            report.Append('\n');
+            AppendTableHead(report, delivered, "Key in the source branch", "Key in the title", "Link in Jira", "By any route");
+            foreach (var row in table)
+            {
+                AppendTableRow(
+                    report,
+                    FirstCommitPopulationLabel(row.Population, issueTypesLeftOut),
+                    Number(row.KeyInBranchIssueCount),
+                    Number(row.KeyInTitleIssueCount),
+                    Number(row.JiraLinkIssueCount),
+                    Number(row.AnyRouteIssueCount));
+            }
+        }
+
+        report
+            .Append("\n- The seventh and the eighth table count the issues that a pull request of the configured repositories names, by the route that names them: ")
+            .Append("the issue's key is in the pull request's source branch name, or in its title, or Jira lists the pull request among the issue's development links. ")
+            .Append("The routes overlap: an issue named by two of them is in both columns, and once under \"By any route\", so the three need not add up to it.\n")
+            .Append("- An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: ")
+            .Append("such an issue is under \"Conflicting attribution\" or \"History missing\" in the fifth and the sixth table.\n");
+
+        // These counts rest on the hosts and on the pull request links, as the first two tables do, and
+        // not on the commits Jira lists. Nothing is said of rows with no issue (owner decision D131).
+        if (sprintRows.Concat(betweenSprints).Any(ReadInPartWithIssues))
+        {
+            report.Append("- Where a source was not read in full (the table under \"What was read\"), a number in these two tables may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero.\n");
+        }
+    }
+
+    /// <summary>
+    /// Why an issue has no first commit time (the spec's "Report"; ticket 08): a fifth and a sixth table, for
+    /// the issues delivered in the sprint and for those delivered between sprints, each with the rows of the
+    /// first two. A row gives how many issues have no first commit time and, of those, how many for each of
+    /// the spec's eight reasons. An issue is in exactly one column. "No match" is the one column that says
+    /// something was looked for everywhere and not found, so it is kept apart from an issue nothing was found
+    /// for by a search that was not of everything: that one is under "No match, search not complete", and is
+    /// never taken for an issue without a pull request. The notes say what each column counts, in words that
+    /// hold whatever was read: only "No match" claims a full read, and the view gives it only then.
+    /// </summary>
+    private static void AppendFirstCommitReasons(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, int issueTypesLeftOut)
+    {
+        report.Append("\n### Why an issue has no first commit time\n");
+        foreach (var (delivered, table) in new[] { (DeliveredInThisSprint, sprintRows), (DeliveredBetweenSprints, betweenSprints) })
+        {
+            report.Append('\n');
+            AppendTableHead(
+                report,
+                delivered,
+                "Without a first commit time",
+                "No match",
+                "No match, search not complete",
+                "Outside scope",
+                "Candidate only",
+                "Conflicting attribution",
+                "Opened after the delivery only",
+                "First pull request ambiguous",
+                "History missing",
+                "No usable date");
+            foreach (var row in table)
+            {
+                AppendTableRow(
+                    report,
+                    FirstCommitPopulationLabel(row.Population, issueTypesLeftOut),
+                    Number(row.NoFirstCommitIssueCount),
+                    Number(row.NoMatchIssueCount),
+                    Number(row.NoMatchSearchIncompleteIssueCount),
+                    Number(row.OutsideScopeIssueCount),
+                    Number(row.CandidateOnlyIssueCount),
+                    Number(row.ConflictingAttributionIssueCount),
+                    Number(row.PostDeliveryOnlyIssueCount),
+                    Number(row.AmbiguousFirstPrIssueCount),
+                    Number(row.MissingHistoryIssueCount),
+                    Number(row.UnusableDateIssueCount));
+            }
+        }
+
+        report
+            .Append("\n- The fifth and the sixth table say why an issue has no first commit time. \"Without a first commit time\" is the number of such issues, and each of them is counted once, in one of the columns after it.\n")
+            .Append("- No match: no pull request of the configured repositories names the issue by its key or through a link in Jira, Jira lists none for it outside those repositories, and no commit Jira lists for it is in a commit history the store holds; ")
+            .Append("and none of that rests on something that was not read in full (the table under \"What was read\", and for a commit Jira lists the third and the fourth table). ")
+            .Append("Such an issue may be one that needed no code: nothing here says that a delivered issue had a pull request.\n")
+            .Append("- No match, search not complete: nothing was found for the issue either, and that is not a finding that there is nothing: a source of its row was not read in full, or the commits Jira lists for it are not held as the issue is now, or one of them was looked for and the search was not complete.\n")
+            .Append("- Outside scope: Jira lists for the issue a pull request outside the configured repositories, which the tool does not read, and nothing else was found for it.\n")
+            .Append("- Candidate only: a commit Jira lists for the issue is in the commit history of a pull request, and no pull request of the configured repositories was found that names the issue by its key or through a link. A shared commit attributes nothing.\n")
+            .Append("- Conflicting attribution: every pull request of the configured repositories that names the issue has another issue's key found for it as well, so none is attributed to it.\n")
+            .Append("- Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.\n")
+            .Append("- First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.\n")
+            .Append("- History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. ")
+            .Append("An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.\n")
+            .Append("- No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.\n");
+
+        // Every column but "No match" says what was found, so it holds whatever was read; what a read in
+        // part changes is that more could be found. That is said only where a row with issues rests on
+        // something that was not read: the hosts and the pull request links, or the commits Jira lists, on
+        // which "No match" and "Candidate only" rest as well (owner decisions D131 and D142).
+        if (sprintRows.Concat(betweenSprints).Any(row => row.IssueCount > 0 && (row.Coverage == PullRequestCoverageStates.Partial || row.CommitLinkCoverage == PullRequestCoverageStates.Partial)))
+        {
+            report.Append("- Where a source was not read in full (the table under \"What was read\"), these are the reasons by what the store holds: with everything read an issue could be under another reason, or have a first commit time. ")
+                .Append("\"Not known\" stands where the store holds nothing for a number that rests on what was not read: that is not a count of zero.\n");
+        }
     }
 
     /// <summary>
@@ -686,8 +908,9 @@ public static class SprintReport
     /// and nothing of any one issue. Both tables are written also when no issue has such a commit, as the
     /// second table is written when it has no issue.
     /// </summary>
-    private static void AppendFirstCommitCandidates(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, int issueTypesLeftOut)
+    private static void AppendFirstCommitCandidates(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut)
     {
+        report.Append("\n### Commits Jira lists for an issue\n");
         foreach (var (delivered, table) in new[]
         {
             ("Commits Jira lists for the issues delivered in this sprint", sprintRows),
@@ -742,10 +965,12 @@ public static class SprintReport
             .Append("and it takes no pull request from an issue that has one by its key or by a link. ")
             .Append("The last column counts the issues of which a pull request that is the issue's own, by a key or a link, holds such a commit: there the commit agrees with the key or the link, and the pull request is still counted once.\n")
 
-            // How current the commits are is said only where it is known that they were read (owner decision
-            // D137, which speaks of what Jira links to an issue): while they are not held for every issue,
-            // the line above says that instead.
-            .Append(sprintRows.Concat(betweenSprints).Any(row => row.CommitLinkCoverage != PullRequestCoverageStates.Partial)
+            // How current the commits are is said only where they are held, as the issue is now, for every
+            // issue in the report's rows (owner decision D137, which speaks of what Jira links to an issue):
+            // while they are not, the line above and the table of sources say that instead. The sentence
+            // says the same of the links to pull requests, so they have to be held as well: the two are read
+            // apart (owner decision D142), and one can have failed while the other was read.
+            .Append(HeldForEveryIssue(sources, FirstCommitSources.JiraCommitLinks) && HeldForEveryIssue(sources, FirstCommitSources.JiraDevelopmentLinks)
                 ? "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
                     + "A commit that names an issue without moving that time is seen at the next backfill.\n"
                 : "");
@@ -794,65 +1019,40 @@ public static class SprintReport
     /// One line when a row of the sprint does not rest on sources that were all read whole (the view's
     /// <c>coverage</c> is "partial"): a count may then be short, a number the store cannot give reads "not
     /// known" and never 0, and the first pull request of an issue is the first one collected (owner
-    /// decisions D124 and D125). Nothing is written when every row is complete, or when no partial row has an
-    /// issue in it: every count of such a row is 0 and rests on no source (owner decision D131), so no number
-    /// can be short.
+    /// decisions D124 and D125). Which source it is, and why, is in the table of sources at the end of the
+    /// section (<see cref="AppendFirstCommitSources"/>): the line points there and names no reason itself,
+    /// so it is true whichever it is. Nothing is written when every row is complete, or when no partial row
+    /// has an issue in it: every count of such a row is 0 and rests on no source (owner decision D131), so
+    /// no number can be short.
     /// </summary>
     private static void AppendFirstCommitSourcesNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
     {
         if (rows.Any(ReadInPartWithIssues))
         {
-            report.Append("- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. ")
+            report.Append("- The sources of this evidence were not all read for this sprint: the table under \"What was read\" says which, and why. ")
                 .Append("So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. ")
                 .Append("An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
         }
     }
 
     /// <summary>
-    /// One line when the second table, of the issues delivered between sprints, has a row with issues that
-    /// does not rest on sources that were all read whole (the view's <c>coverage</c> is "partial"). It has
-    /// three wordings, by what the sprint's own rows are:
-    /// <list type="bullet">
-    /// <item>The sprint has such a row too: the line before this one has said why, and this one says that the
-    /// same holds for the second table. It adds that a start date bounds the second table too wherever a
-    /// host has one, since the sprint's rows can be partial for another reason alone (a failed read of a host
-    /// whose start date lies before the sprint began).</item>
-    /// <item>The sprint's rows are complete: every source was read whole, and the view gives one reason only
-    /// for a row with no sprint to be partial then, which the line names. A host's pull requests are
-    /// collected from a start date, and no sprint began after it to say that the issue's pull requests are
-    /// all in the store (owner decision D124).</item>
-    /// <item>The sprint's rows are partial and have no issue: no line was written for them (owner decision
-    /// D131), and the report cannot tell which of the reasons holds, so the line stands alone and names
-    /// every kind: a host that was not read in full, a start date, and Jira's development links not read for
-    /// every issue.</item>
-    /// </list>
-    /// Nothing is written when the second table's rows are complete or have no issue.
+    /// The same line for the second table, of the issues delivered between sprints, when it has a row with
+    /// issues that does not rest on sources that were all read whole. It is written whatever the sprint's
+    /// own rows are, in one wording: what the second table rests on differs from what the sprint's rows rest
+    /// on in a host's start date, which always counts against it (owner decision D124), and in the issues
+    /// whose links from Jira have to be held (owner decision D138), and the table of sources has a column
+    /// for each. Nothing is written when the second table's rows are complete or have no issue.
     /// </summary>
-    private static void AppendFirstCommitBetweenSprintsNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
+    private static void AppendFirstCommitBetweenSprintsNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
     {
-        const string WhatThatMeans =
-            "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
-
         if (!betweenSprints.Any(ReadInPartWithIssues))
         {
             return;
         }
 
-        if (sprintRows.Any(ReadInPartWithIssues))
-        {
-            report.Append("- The second table rests on the same reads as this sprint's rows, and on a host's start date (collectFrom) wherever one is set, whenever the issue was delivered: a number in it may be short in the same way, and \"not known\" in it is not a count of zero either.\n");
-        }
-        else if (sprintRows.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
-        {
-            report.Append("- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom), or Jira's development links were not read for every issue. ")
-                .Append(WhatThatMeans);
-        }
-        else
-        {
-            report.Append("- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. ")
-                .Append(WhatThatMeans);
-        }
+        report.Append("- The sources of this evidence were not all read for the issues delivered between sprints: the table under \"What was read\" says which, and why. ")
+            .Append("So a number in the second table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. ")
+            .Append("In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
     }
 
     /// <summary>
@@ -867,14 +1067,15 @@ public static class SprintReport
     /// after its delivery, what "work observed by a known date" says, and that no Jira figure changes.
     /// </summary>
     /// <remarks>
-    /// One note is there only where it is known that Jira's development links were read: how current they
-    /// are (owner decision D137). The view says of a row only whether every source it rests on was read
-    /// whole, so that is known when some row is complete; while every row is read in part the section says
-    /// what was not read, and does not say of links that may not have been read as of when they are.
+    /// One note is there exactly when the pull requests Jira lists are held, as the issue is now, for every
+    /// issue in the report's rows (<see cref="HeldForEveryIssue"/>): how current they are (owner decision
+    /// D137). That is the links' own state and no host's, so a host with a start date does not keep the note
+    /// away. While they are not held for every issue the table of sources says so, and the section does not
+    /// say of links that are not held, or that an issue has outgrown, as of when they are.
     /// </remarks>
-    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows)
+    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitSourceRow> sources)
     {
-        var linksWereRead = rows.Any(row => row.Coverage != PullRequestCoverageStates.Partial);
+        var linksWereRead = HeldForEveryIssue(sources, FirstCommitSources.JiraDevelopmentLinks);
         report
             .Append("- An issue's pull requests are those of the configured repositories for which the issue's key and no other key is found: in the source branch name, in the title, or through a link to the pull request among an issue's development links in Jira, which stands for that issue's key. ")
             .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
@@ -884,12 +1085,22 @@ public static class SprintReport
                 : "")
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
             .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
-            .Append("- Work observed by a known date: the issue has no first commit time because the commit history of its first pull request gives none (it was not read whole, or it lists no commit or one without an author time), ")
-            .Append("and the history of another of its pull requests opened by the delivery gives an earliest author time that is not after the delivery. ")
+            .Append("- Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns \"History missing\" and \"No usable date\" of the fifth and the sixth table), ")
+            .Append("and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: ")
+            .Append("another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. ")
             .Append("That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");
     }
+
+    /// <summary>
+    /// Whether what Jira lists of one kind (the pull requests, or the commits) is held, as the issue is now,
+    /// for every issue in the report's rows: the view gives it as read both for the sprint's rows and for
+    /// those of the issues delivered between sprints. Only then is it true of every issue the section counts
+    /// that what the store holds of it is as of the issue's last change.
+    /// </summary>
+    private static bool HeldForEveryIssue(IReadOnlyList<FirstCommitSourceRow> sources, string source) =>
+        sources.Any(row => row.Source == source) && sources.Where(row => row.Source == source).All(row => row.State == PullRequestCoverageStates.Read);
 
     /// <summary>
     /// An offset in elapsed hours as the report shows it: to one decimal, rounded here and nowhere earlier.
@@ -1287,6 +1498,32 @@ public static class SprintReport
         public long? CandidateCorroboratesIssueCount { get; init; }
         /// <summary>How many issues with a commit found in one or several pull requests were found by a search that was not of everything, so that more pull requests may hold it.</summary>
         public long? MoreCandidatesPossibleIssueCount { get; init; }
+        /// <summary>How many issues have no first commit time, and how many of them for each reason. Each such issue is in exactly one of the counts after the first. Null as the other counts are; <see cref="NoMatchSearchIncompleteIssueCount"/> is always a number.</summary>
+        public long? NoFirstCommitIssueCount { get; init; }
+        public long? NoMatchIssueCount { get; init; }
+        public long? NoMatchSearchIncompleteIssueCount { get; init; }
+        public long? OutsideScopeIssueCount { get; init; }
+        public long? CandidateOnlyIssueCount { get; init; }
+        public long? ConflictingAttributionIssueCount { get; init; }
+        public long? PostDeliveryOnlyIssueCount { get; init; }
+        public long? AmbiguousFirstPrIssueCount { get; init; }
+        public long? MissingHistoryIssueCount { get; init; }
+        public long? UnusableDateIssueCount { get; init; }
+        /// <summary>How many issues a pull request names by each route, and by any of them. The routes overlap, so the last is not the sum of the others. Null as the other counts are.</summary>
+        public long? KeyInBranchIssueCount { get; init; }
+        public long? KeyInTitleIssueCount { get; init; }
+        public long? JiraLinkIssueCount { get; init; }
+        public long? AnyRouteIssueCount { get; init; }
+    }
+
+    private sealed class FirstCommitSourceRow
+    {
+        /// <summary>1 for the view's row of the issues delivered between sprints; 0 for the reported sprint's row.</summary>
+        public long InNoSprint { get; init; }
+        /// <summary>A pull request host (<c>PullRequestHosts</c>) or one of <c>FirstCommitSources</c>.</summary>
+        public string Source { get; init; } = "";
+        /// <summary>One of <c>PullRequestCoverageStates</c>' four for a source, or <c>FirstCommitSourceStates.FromAStartDate</c>.</summary>
+        public string State { get; init; } = "";
     }
 
     private sealed class DataQualityRow

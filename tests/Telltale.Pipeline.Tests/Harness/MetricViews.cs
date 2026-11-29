@@ -23,8 +23,15 @@ public static class MetricViews
         "data_quality",
         "delivered_per_sprint",
         "first_commit_evidence_per_sprint",
+        "first_commit_source_per_sprint",
         "pr_timing_per_sprint",
         "pr_without_review_per_sprint",
         "time_in_status_per_sprint",
     ];
+
+    /// <summary>
+    /// The metric views of the first-commit evidence: they have rows only with the <c>firstCommitEvidence</c>
+    /// setting, so a test that compares a store with the setting against one without leaves them out.
+    /// </summary>
+    public static readonly IReadOnlyList<string> OfTheFirstCommitEvidence = ["first_commit_evidence_per_sprint", "first_commit_source_per_sprint"];
 }

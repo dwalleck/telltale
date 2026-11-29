@@ -104,17 +104,24 @@ population AS (
 ),
 covered AS (
     SELECT w.sprint_id,
-           COALESCE(MIN(s.source = 'jira commit links' OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS complete,
+           COALESCE(MIN(s.source = 'jira commit links' OR s.state = 'read'), 0) AS complete,
            COALESCE(MIN(s.source <> 'jira commit links' OR s.state = 'read'), 0) AS commits_complete
     FROM counted_in w
-    LEFT JOIN first_commit_source s ON 1 = 1
+    LEFT JOIN first_commit_source_per_sprint s ON s.sprint_id IS w.sprint_id
     GROUP BY w.sprint_id
 ),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole,
+           e.reason,
+           (d.complete = 1 AND (e.candidate_lookup IS NULL OR e.candidate_lookup = 'no candidate')) AS searched_whole,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'branch')    AS key_in_branch,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'title')     AS key_in_title,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id AND r.route = 'jira link') AS jira_link,
+           EXISTS (SELECT 1 FROM first_commit_issue_route r WHERE r.issue_id = e.issue_id)                           AS any_route
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
+    JOIN covered d ON d.sprint_id IS c.delivery_sprint_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
 ),
 counted AS (
@@ -135,7 +142,21 @@ counted AS (
            SUM(COALESCE(m.candidate_lookup = 'no candidate', 0))        AS no_candidate_issue_count,
            SUM(COALESCE(m.candidate_lookup = 'incomplete', 0))          AS candidate_lookup_incomplete_issue_count,
            SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count,
-           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count
+           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count,
+           SUM(m.first_commit IS NULL)                                                            AS no_first_commit_issue_count,
+           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.searched_whole = 1, 0))     AS no_match_issue_count,
+           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.searched_whole = 0, 0))     AS no_match_search_incomplete_issue_count,
+           SUM(COALESCE(m.reason = 'outside scope', 0))                                           AS outside_scope_issue_count,
+           SUM(COALESCE(m.reason = 'candidate only', 0))                                          AS candidate_only_issue_count,
+           SUM(COALESCE(m.reason = 'conflicting attribution', 0))                                 AS conflicting_attribution_issue_count,
+           SUM(COALESCE(m.reason = 'post-delivery PR only', 0))                                   AS post_delivery_only_issue_count,
+           SUM(COALESCE(m.reason = 'first PR ambiguous', 0))                                      AS ambiguous_first_pr_issue_count,
+           SUM(COALESCE(m.reason = 'missing history', 0))                                         AS missing_history_issue_count,
+           SUM(COALESCE(m.reason = 'unusable date', 0))                                           AS unusable_date_issue_count,
+           SUM(m.key_in_branch)                                                                   AS key_in_branch_issue_count,
+           SUM(m.key_in_title)                                                                    AS key_in_title_issue_count,
+           SUM(m.jira_link)                                                                       AS jira_link_issue_count,
+           SUM(m.any_route)                                                                       AS any_route_issue_count
     FROM member m
     GROUP BY m.population, m.sprint_id
 ),
@@ -172,7 +193,21 @@ SELECT w.sprint_id,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.no_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.no_candidate_issue_count, 0), 0) END AS no_candidate_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_lookup_incomplete_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_lookup_incomplete_issue_count, 0), 0) END AS candidate_lookup_incomplete_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count,
-       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.no_first_commit_issue_count, 0) ELSE NULLIF(COALESCE(c.no_first_commit_issue_count, 0), 0) END AS no_first_commit_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.no_match_issue_count, 0) ELSE NULLIF(COALESCE(c.no_match_issue_count, 0), 0) END AS no_match_issue_count,
+       COALESCE(c.no_match_search_incomplete_issue_count, 0) AS no_match_search_incomplete_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.outside_scope_issue_count, 0) ELSE NULLIF(COALESCE(c.outside_scope_issue_count, 0), 0) END AS outside_scope_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_only_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_only_issue_count, 0), 0) END AS candidate_only_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.conflicting_attribution_issue_count, 0) ELSE NULLIF(COALESCE(c.conflicting_attribution_issue_count, 0), 0) END AS conflicting_attribution_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.post_delivery_only_issue_count, 0) ELSE NULLIF(COALESCE(c.post_delivery_only_issue_count, 0), 0) END AS post_delivery_only_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.ambiguous_first_pr_issue_count, 0) ELSE NULLIF(COALESCE(c.ambiguous_first_pr_issue_count, 0), 0) END AS ambiguous_first_pr_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.missing_history_issue_count, 0) ELSE NULLIF(COALESCE(c.missing_history_issue_count, 0), 0) END AS missing_history_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.unusable_date_issue_count, 0) ELSE NULLIF(COALESCE(c.unusable_date_issue_count, 0), 0) END AS unusable_date_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_branch_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_branch_issue_count, 0), 0) END AS key_in_branch_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_title_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_title_issue_count, 0), 0) END AS key_in_title_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.jira_link_issue_count, 0) ELSE NULLIF(COALESCE(c.jira_link_issue_count, 0), 0) END AS jira_link_issue_count,
+       CASE WHEN v.complete = 1 THEN COALESCE(c.any_route_issue_count, 0) ELSE NULLIF(COALESCE(c.any_route_issue_count, 0), 0) END AS any_route_issue_count
 FROM counted_in w
 CROSS JOIN population p
 JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population

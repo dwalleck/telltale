@@ -124,14 +124,18 @@ public class FirstCommitByDeliverySprintTests
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. " + OffsetExplained
             + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
-            + "- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. "
-            + "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
+            + BetweenSprintsSourcesNotAllRead
             + "- An issue's pull requests are");
+
+        // The table of what was read says which source and why, for that table's column alone: the sprint
+        // began after the date, so the host is read for the sprint's own rows.
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("| GitHub | read | read from a start date |\n").And.EndsWith(
+            "- GitHub is read from a start date: its pull requests are collected from a start date (collectFrom), and one last updated before it is not collected. "
+            + "That counts against a sprint that began before the date, and against the issues delivered between sprints in every sprint's report: no sprint that began after the date says of them that their pull requests are all in the store.\n");
     }
 
     [Test]
-    public async Task When_the_sprints_rows_are_read_in_part_too_the_report_says_the_second_table_rests_on_the_same_reads()
+    public async Task When_the_sprints_rows_are_read_in_part_too_the_report_says_so_of_each_table_and_names_the_source_once()
     {
         // Owner decision D124. Pull requests are collected from Saturday 10 January, after sprint 41 began.
         // Of the defining case's two, the abandoned first attempt was last updated on Wednesday the 7th and is
@@ -160,15 +164,16 @@ public class FirstCommitByDeliverySprintTests
 
             """.ReplaceLineEndings("\n"));
 
-        // The line on the sprint's rows comes first and says why; the line on the second table follows it
-        // and gives no reason of its own.
+        // The line on the sprint's rows comes first and the line on the second table follows it. Neither
+        // gives a reason: the table of what was read does, with a column for each.
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains(
             "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
-            + "- The sources of this evidence were not all read for this sprint: ");
+            + "- The sources of this evidence were not all read for this sprint: the table under \"What was read\" says which, and why. ");
         await Assert.That(section).Contains(
-            "\n" + BetweenSprintsRestOnTheSameReads
+            "which need not be the first it had.\n" + BetweenSprintsSourcesNotAllRead
             + "- An issue's pull requests are");
+        await Assert.That(section).Contains("| GitHub | read from a start date | read from a start date |\n");
     }
 
     /// <summary>The counts of every row but sprint 42's, as <c>query</c> prints them, with what each row rests on.</summary>
@@ -262,7 +267,7 @@ public class FirstCommitByDeliverySprintTests
             + "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. " + OffsetExplained
             + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
             + "- The sources of this evidence were not all read for this sprint: ");
-        await Assert.That(section).DoesNotContain("- The second table rests on").And.DoesNotContain("- The second table does not rest on");
+        await Assert.That(section).DoesNotContain("were not all read for the issues delivered between sprints").And.DoesNotContain("So a number in the second table may be short");
     }
 
     [Test]
@@ -297,7 +302,7 @@ public class FirstCommitByDeliverySprintTests
     }
 
     [Test]
-    public async Task When_the_sprint_has_no_issue_and_is_read_in_part_the_line_on_the_second_table_stands_alone_and_names_no_one_reason()
+    public async Task When_the_sprint_has_no_issue_and_is_read_in_part_the_line_on_the_second_table_stands_alone_and_the_table_of_what_was_read_says_why()
     {
         // Owner decisions D124 and D131. Pull requests are collected from Saturday 10 January, after sprint 41
         // began, so the sprint's rows are read in part. Nothing was delivered in the sprint: its rows show
@@ -326,13 +331,14 @@ public class FirstCommitByDeliverySprintTests
             """.ReplaceLineEndings("\n"));
 
         // The line on the second table follows the offset lines directly. It does not point to a line on the
-        // sprint's rows, since there is none, and it does not say the sprint's rows rest on a full read.
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+        // sprint's rows, since there is none, and it says nothing of what the sprint's rows rest on. The
+        // one reason is in the table of what was read, for both columns.
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(
             "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
-            + "- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom), or Jira's development links were not read for every issue. "
-            + "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
+            + BetweenSprintsSourcesNotAllRead
             + "- An issue's pull requests are");
+        await Assert.That(section).DoesNotContain("were not all read for this sprint").And.Contains("| GitHub | read from a start date | read from a start date |\n");
     }
 
     [Test]
@@ -375,8 +381,8 @@ public class FirstCommitByDeliverySprintTests
             + BetweenSprintsTableHead
             + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
-            + "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. "
-            + "Jira's own figures count them: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
+            + "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
+            + "Jira's own figures count them, but for an epic or a sub-task, which the tool does not collect: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
             + "- The second table is of the issues delivered between sprint windows, in the whole store, but for the types left out: they are in no sprint's rows, and the table is the same in every sprint's report.\n"
             + "- Offset for the issues whose cycle starts with a brief visit: ");
 
@@ -432,7 +438,7 @@ public class FirstCommitByDeliverySprintTests
 
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
-            "\n- Issues of the 2 issue types listed under excludedIssueTypeIds of firstCommitEvidence are in neither table and in no number of this section. ");
+            "\n- Issues of the 2 issue types listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. ");
     }
 
     [Test]
@@ -531,7 +537,7 @@ public class FirstCommitByDeliverySprintTests
 
         // Every metric view there was before the evidence prints the same rows, the Spike among them, and
         // the report is the same but for the new section.
-        string[] existing = [.. MetricViews.All.Where(view => view != "first_commit_evidence_per_sprint").Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
+        string[] existing = [.. MetricViews.All.Except(MetricViews.OfTheFirstCommitEvidence).Order(StringComparer.Ordinal).Select(view => $"SELECT * FROM {view};")];
         var figures = await HarnessSteps.QueryAsync(withoutEvidence, existing);
         await Assert.That(await HarnessSteps.QueryAsync(withEvidence, existing)).IsEqualTo(figures);
         var report = await withEvidence.ReadReportAsync(41);
