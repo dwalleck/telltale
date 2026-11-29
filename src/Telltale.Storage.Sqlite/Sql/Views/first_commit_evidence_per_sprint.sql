@@ -28,10 +28,13 @@
 -- is duration_figures', picked as every median is.
 --
 -- commit_before_entry_count, commit_at_entry_count and commit_after_entry_count split the pairs by the side
--- of the entry the first commit time lies on: before it, at the very same moment, after it. They add up to
--- pair_count. They are taken from the offset as derive computed it from the two times, before any rounding
--- (owner decision D129): an offset of two minutes before the entry is a commit before it, though a report
--- prints the offset as 0.0.
+-- of the entry the first commit time lies on: before it, at the very same moment, after it. Every pair is in
+-- exactly one of them, so where all three are numbers they add up to pair_count: under 'complete', and in a
+-- row with no issue. Under 'partial' a side with no pair in the store is null, as every count of nothing is
+-- there, while pair_count is the number of pairs the store holds: a row with one pair before the entry has
+-- pair_count 1 and the counts 1, null and null. They are taken from the offset as derive computed it from the
+-- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
+-- commit before it, though a report prints the offset as 0.0.
 --
 -- coverage says what the counts rest on: 'complete' when every source of the evidence (first_commit_source)
 -- was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date

@@ -30,9 +30,12 @@ public class FirstCommitCoverageTests
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
     {
-        // GitHub refuses its list of pull requests, so the store holds none. The issue is delivered all the same.
+        // GitHub refuses its list of pull requests, so the store holds none. The issue is delivered all the
+        // same, and so is a second one, in the half hour between sprint 41 and sprint 42.
         await using var pipeline = new PipelineHarness();
         AddDefiningCase(pipeline);
+        pipeline.Jira.AddSprint42();
+        AddIssueDeliveredBetweenSprints(pipeline, "FAKE-2");
         pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.Forbidden));
 
         var exit = await pipeline.RunAsync("run", "--sprint", "41");
@@ -47,20 +50,22 @@ public class FirstCommitCoverageTests
             ("delivered", "partial", 1, null, null, null, null, null, null),
             ("brief start", "partial", 1, null, null, null, null, null, null),
         });
-        // No issue was delivered between sprints: the second table's counts are over no issues and are 0,
-        // and nothing is said of what that table rests on (owner decision D131).
+        // Both tables, both offset lines and both lines on what the tables rest on, in their order. A row
+        // with no issue in it would show zeros and have no such line (owner decision D131): that is in
+        // FirstCommitByDeliverySprintTests.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues | 1 | not known | not known | not known | not known |\n"
             + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
             + "\n"
             + BetweenSprintsTableHead
-            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
-            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| All issues | 1 | not known | not known | not known | not known |\n"
+            + "| Cycle starts with a brief visit | 1 | not known | not known | not known | not known |\n"
             + "\n"
             + BetweenSprintsExplained
             + "- Offset for the issues whose cycle starts with a brief visit: it is not known how many have one, so no median is given. " + OffsetExplained
-            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
+            + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: it is not known how many have one, so no median is given.\n"
             + NotEverythingIsInTheStore
+            + BetweenSprintsRestOnTheSameReads
             + "- An issue's pull requests are");
     }
 

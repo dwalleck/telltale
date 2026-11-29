@@ -174,7 +174,7 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That(await pipeline.QueryAsync<(long, long)>("SELECT d.delivered_count, b.issue_count FROM delivered_per_sprint d JOIN cycle_starts_with_brief_visit_per_sprint b ON b.sprint_id = d.sprint_id WHERE d.sprint_id = '41'"))
             .IsEquivalentTo(new[] { (1L, 1L) });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
-            "| All issues | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n\n" + BetweenSprintsTableHead).And.Contains(
+            "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n\n" + BetweenSprintsTableHead).And.Contains(
             "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. The offset is");
     }
 
