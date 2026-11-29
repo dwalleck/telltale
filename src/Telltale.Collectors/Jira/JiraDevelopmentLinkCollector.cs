@@ -10,15 +10,16 @@ using Telltale.Core.Storage;
 namespace Telltale.Collectors.Jira;
 
 /// <summary>
-/// A read of Jira's development links that stopped part-way, with what it had read by then: the issues it
-/// came to, each with its links, so that the next read asks only about the others. The read still failed:
-/// <see cref="Read"/> records the source as <see cref="LinkReadStates.Failed"/>, and the message says what
-/// was kept.
+/// A read of Jira's development links that failed, with what it had read by then: the issues it came to,
+/// each with its links or as one whose links could not be read, so that the next read asks about the others
+/// first. It stopped part-way, or it came to its end and Jira had given the links of none of the issues it
+/// was asked about. <see cref="Read"/> records the source as <see cref="LinkReadStates.Failed"/>, and the
+/// message says what was kept.
 /// </summary>
 public sealed class DevelopmentLinksReadStoppedException : UserFacingException
 {
-    public DevelopmentLinksReadStoppedException(string message, DevelopmentLinkBatch read, Exception innerException)
-        : base(message, innerException)
+    public DevelopmentLinksReadStoppedException(string message, DevelopmentLinkBatch read, Exception? innerException = null)
+        : base(message, innerException!)
     {
         if (read.Source.State != LinkReadStates.Failed)
         {
@@ -90,16 +91,27 @@ public sealed class JiraDevelopmentLinkCollector
     /// without them (<see cref="LinkReadStates.Failed"/>), is asked about again at every read, and does not
     /// stop the others from being read. The third such issue in a row stops the read; one the store already
     /// holds as failed is not counted among them, since its failing again says nothing new. A client that
-    /// gave up (<see cref="HostGaveUpException"/>) is never about one issue and stops the read at once. A
-    /// read that stops fails with a <see cref="DevelopmentLinksReadStoppedException"/>, which carries what
-    /// was read to be stored.
+    /// gave up (<see cref="HostGaveUpException"/>) is never about one issue and stops the read at once. The
+    /// issue a read stops at is stored as failed too, and the issues whose last read failed are asked about
+    /// after all the others: an issue that stops every read cannot keep the issues after it unread.
+    /// <para>
+    /// A read that does not stop is still a failed read of the source when a few issues or more were asked
+    /// about and Jira gave the links of none: an endpoint that refuses every issue is not a read that came
+    /// to its end, however often it is asked (owner decision D121). One or two issues that cannot be read
+    /// are those issues' failure, not the source's. A read that failed in either way throws a
+    /// <see cref="DevelopmentLinksReadStoppedException"/>, which carries what was read to be stored.
+    /// </para>
     /// </remarks>
     public async Task<DevelopmentLinkBatch> FetchAsync(RawData stored, CancellationToken cancellationToken)
     {
         var scope = _addresses.Scope;
         var replaces = stored.DevelopmentLinkSource is { } source && source.Scope != scope;
         var known = replaces ? [] : stored.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
-        var toRead = stored.Issues.Where(issue => !(known.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue))).ToList();
+        bool FailedBefore(RawIssue issue) => known.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Failed;
+        var notCurrent = stored.Issues.Where(issue => !(known.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue))).ToList();
+
+        // Those whose last read failed come after all the others: one of them may stop this read as it stopped the last.
+        List<RawIssue> toRead = [.. notCurrent.Where(issue => !FailedBefore(issue)), .. notCurrent.Where(FailedBefore)];
 
         var reads = new List<RawIssueLinkRead>();
         var links = new List<RawPullRequestLink>();
@@ -119,15 +131,22 @@ public sealed class JiraDevelopmentLinkCollector
                     reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Read, issue.Updated, outsideScope));
                     (readWhole, unreadInARow) = (readWhole + 1, 0);
                 }
-                catch (UserFacingException exception) when (exception is not HostGaveUpException)
+                catch (HostGaveUpException)
                 {
-                    var failedBefore = known.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Failed;
-                    if (!failedBefore && ++unreadInARow >= MaxUnreadIssuesInARow)
+                    // The client gave up: that is never one issue's failure, and the read stops here. The
+                    // issue is stored as one whose links could not be read all the same, so that the next
+                    // read comes to it last.
+                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false));
+                    throw;
+                }
+                catch (UserFacingException exception)
+                {
+                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false));
+                    if (!FailedBefore(issue) && ++unreadInARow >= MaxUnreadIssuesInARow)
                     {
                         throw new UserFacingException($"{exception.Message} It was the third issue in a row whose development links could not be read, so the read was stopped.", exception);
                     }
 
-                    reads.Add(new RawIssueLinkRead(issue.IssueId, LinkReadStates.Failed, issue.Updated, PullRequestOutsideScope: false));
                     storedWithoutLinks.Add(
                         $"Jira: the development links of an issue could not be read ({exception.Message}). "
                         + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.");
@@ -141,14 +160,30 @@ public sealed class JiraDevelopmentLinkCollector
             throw new DevelopmentLinksReadStoppedException(
                 $"{failure.Message} "
                 + $"The development links of {readWhole.ToString(CultureInfo.InvariantCulture)} of {toRead.Count.ToString(CultureInfo.InvariantCulture)} issues were read before that and are stored, and the next sync reads the rest. "
-                + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.",
+                + UntilAReadFinishes,
                 Batch(LinkReadStates.Failed),
                 failure);
         }
 
         await SayAsync(storedWithoutLinks);
+
+        // The read came to its end, and Jira gave the links of none of the issues it was asked about. That
+        // is the endpoint failing, not those issues: without this, once every issue is stored as failed none
+        // counts toward the three in a row, and an endpoint that refuses everything would read as read.
+        if (toRead.Count >= MaxUnreadIssuesInARow && readWhole == 0)
+        {
+            throw new DevelopmentLinksReadStoppedException(
+                $"Jira gave the development links of none of the {toRead.Count.ToString(CultureInfo.InvariantCulture)} issues it was asked about, so the read of them failed. "
+                + "Each is stored without its links and is asked about again at the next sync. "
+                + UntilAReadFinishes,
+                Batch(LinkReadStates.Failed));
+        }
+
         return Batch(LinkReadStates.Read);
     }
+
+    // What every failed read's message ends with: what a report says until a read comes to its end.
+    private const string UntilAReadFinishes = "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.";
 
     private async Task SayAsync(IEnumerable<string> notices)
     {

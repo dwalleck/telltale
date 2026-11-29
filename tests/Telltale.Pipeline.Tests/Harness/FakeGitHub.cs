@@ -106,13 +106,25 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
     public bool ForkDeleted { get; private set; }
 
     /// <summary>
-    /// The pull request came from a fork that was deleted since, and its source branch with it. The list
-    /// still gives the pull request with the branch's name (<c>head.ref</c>), and gives the branch's
-    /// repository as null, which GitHub's schema allows.
+    /// The pull request came from a fork that was deleted since, and its source branch with it. The pull
+    /// request's record keeps the branch's name (<c>head.ref</c>) and gives the branch's repository as null.
+    /// GitHub's schema for a single pull request allows a null there; its schema for a list entry does not
+    /// say so, and no real answer was looked at.
     /// </summary>
     public FakePullRequest FromADeletedFork()
     {
         ForkDeleted = true;
+        return this;
+    }
+
+    /// <summary>
+    /// The pull request's source branch was deleted after it was merged or closed, as GitHub offers to do.
+    /// The pull request's record is as it was: GitHub's documentation gives a pull request no field that
+    /// says its branch is gone. Only a request for the branch itself would say so, and it is answered 404.
+    /// </summary>
+    public FakePullRequest SourceBranchDeleted()
+    {
+        github.ServeNoBranch(Branch);
         return this;
     }
 
@@ -365,6 +377,13 @@ public sealed class FakeGitHub
 
     internal long NextReviewId() => ++_reviewId;
 
+    /// <summary>The path a request for a branch of the repository has: what a tool would ask to learn whether the branch is still there.</summary>
+    public static string BranchPath(string branch) => $"{Prefix}/repos/{Repository}/branches/{branch}";
+
+    /// <summary>The branch is gone: a request for it is answered 404, as GitHub answers for a branch it does not have.</summary>
+    internal void ServeNoBranch(string branch) =>
+        _handler.On(HttpMethod.Get, BranchPath(branch), StubHttpHandler.Json("""{"message":"Branch not found","documentation_url":"https://docs.github.example.invalid/rest/branches/branches#get-a-branch","status":"404"}""", HttpStatusCode.NotFound));
+
     private static JsonObject IssueEventJson(string happened, DateTimeOffset at, long id, FakeAccount? actor) => new()
     {
         ["id"] = id,
@@ -416,9 +435,16 @@ public sealed class FakeGitHub
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,
         ["title"] = pullRequest.Title,
         ["body"] = pullRequest.Description,
-        ["head"] = pullRequest.ForkDeleted
-            ? new JsonObject { ["label"] = $"fake-org:{pullRequest.Branch}", ["ref"] = pullRequest.Branch, ["user"] = null, ["repo"] = null }
-            : new JsonObject { ["ref"] = pullRequest.Branch },
+        // The source branch as the list's schema gives it: its label, its name, its last commit, whose it is
+        // and the repository it is in. A branch that was deleted since leaves all of it as it was.
+        ["head"] = new JsonObject
+        {
+            ["label"] = $"fake-org:{pullRequest.Branch}",
+            ["ref"] = pullRequest.Branch,
+            ["sha"] = pullRequest.Commits.LastOrDefault()?.Sha ?? "5ad0" + new string('0', 36),
+            ["user"] = pullRequest.ForkDeleted || pullRequest.Author is null ? null : AccountJson(pullRequest.Author),
+            ["repo"] = pullRequest.ForkDeleted ? null : new JsonObject { ["id"] = 660001, ["name"] = Repository.Split('/')[1], ["full_name"] = Repository, ["private"] = true, ["fork"] = false },
+        },
         ["state"] = pullRequest.ClosedAt is null ? "open" : "closed",
         ["draft"] = pullRequest.IsDraft,
         ["created_at"] = Time(pullRequest.Opened),

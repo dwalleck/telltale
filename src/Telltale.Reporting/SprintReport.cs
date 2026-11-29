@@ -723,7 +723,7 @@ public static class SprintReport
         {
             report.Append("- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. ")
                 .Append("So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. ")
-                .Append("An issue's first pull request is the first one that was collected, which need not be the first it had.\n");
+                .Append("An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n");
         }
     }
 
@@ -750,8 +750,8 @@ public static class SprintReport
     private static void AppendFirstCommitBetweenSprintsNotRead(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints)
     {
         const string WhatThatMeans =
-            "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+            "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
 
         if (!betweenSprints.Any(ReadInPartWithIssues))
         {

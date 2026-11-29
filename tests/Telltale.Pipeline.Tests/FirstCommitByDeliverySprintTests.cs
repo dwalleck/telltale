@@ -125,8 +125,8 @@ public class FirstCommitByDeliverySprintTests
             + "- Offset for the issues whose cycle starts with a brief visit: 1 has one, and the median offset is -72.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0. " + OffsetExplained
             + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
             + "- The second table does not rest on a full read, though this sprint's rows do: pull requests are collected from a start date (collectFrom), and one last active before that date is not in the store, whenever its issue was delivered. "
-            + "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n"
+            + "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
             + "- An issue's pull requests are");
     }
 
@@ -330,8 +330,8 @@ public class FirstCommitByDeliverySprintTests
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: 1 has one, and the median offset is -24.0 hours. First commit time before the first entry into a work status: 1; at the same moment: not known; after it: not known.\n"
             + "- The second table does not rest on a full read: the pull requests of the configured repositories were not all read, or they are collected from a start date (collectFrom), or Jira's development links were not read for every issue. "
-            + "So a number in that table may be short of what the hosts have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
-            + "In that table an issue's first pull request is the first one that was collected, which need not be the first it had.\n"
+            + "So a number in that table may be short of what the sources have, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
+            + "In that table an issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n"
             + "- An issue's pull requests are");
     }
 

@@ -25,7 +25,7 @@ public class FirstCommitCoverageTests
     private const string NotEverythingIsInTheStore =
         "- The sources of this evidence were not all read for this sprint: a host was not read in full, or was last read without this evidence turned on, or its pull requests are collected from a start date (collectFrom) and this sprint began before it, or Jira's development links were not read for every issue. "
         + "So a number here may be short of what the sources have, and \"not known\" stands where the store holds nothing: that is not a count of zero. "
-        + "An issue's first pull request is the first one that was collected, which need not be the first it had.\n";
+        + "An issue's first pull request is the first one that was collected and matched to it, which need not be the first it had.\n";
 
     [Test]
     public async Task While_the_host_could_not_be_read_a_number_the_store_cannot_give_is_not_known_and_never_zero()
