@@ -50,7 +50,8 @@ public sealed class IssueAttribution
     /// The routes by which a pull request of a configured repository names the issue with this ID, each
     /// once, in the order of <see cref="IssueKeyRoutes"/>: its key in a stored pull request's source branch
     /// name, its key in a stored pull request's title, and a pull request Jira lists among its development
-    /// links, held by the store or not. Naming is not attributing: a pull request that holds another issue's
+    /// links, held by the store or not. A route counts an issue it names whether or not the pull request is
+    /// attributed to it (owner decision D146). Naming is not attributing: a pull request that holds another issue's
     /// key as well names both issues and is neither's, and one the store does not hold is the issue's
     /// missing history. So the issues named by some route are those with an attributed pull request and,
     /// beside them, the ones a conflict or a pull request that is not held leaves without one.

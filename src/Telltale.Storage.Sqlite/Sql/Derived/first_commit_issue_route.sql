@@ -5,7 +5,8 @@
 --   'title'     the issue's key is in the title of a stored pull request;
 --   'jira link' Jira lists a pull request of a configured repository among the issue's development links,
 --               whether or not the store holds that pull request.
--- A route that names an issue does not attribute by itself. The pull request may hold another issue's key as
+-- A route that names an issue does not attribute by itself, and counts the issue all the same (owner decision
+-- D146). The pull request may hold another issue's key as
 -- well, and is then attributed to neither (first_commit_issue.reason is 'conflicting attribution' when the
 -- issue has no other); or it is one Jira lists that the store does not hold (reason 'missing history', owner
 -- decision D136). So an issue with a row here can have attributed_pr_count 0, and an issue with an attributed

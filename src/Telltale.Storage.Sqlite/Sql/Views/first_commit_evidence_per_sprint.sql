@@ -88,7 +88,8 @@
 --
 -- The ten counts after those say why an issue has no first commit time (first_commit_issue.reason; the
 -- spec's "Report"). no_first_commit_issue_count is how many issues have none, and each of them is in exactly
--- one of the nine after it: one for each reason, with 'no match in readable scope' divided in two.
+-- one of the nine after it: one for each reason, with 'no match in readable scope' divided in two (owner
+-- decision D147).
 -- no_match_issue_count is how many such issues were searched for everywhere: the row's coverage is
 -- 'complete', and the commits Jira lists for the issue are held and there are none, or every history that
 -- could hold one was read whole (candidate_lookup is null or 'no candidate'). It is the one count that says
@@ -96,7 +97,8 @@
 -- no_match_search_incomplete_issue_count is how many issues nothing was found for by a search that was not
 -- of everything: a source of the row was not read whole, or the commits Jira lists for the issue are not
 -- held, or one was looked for and the search was not complete. That is never a finding that the issue has
--- no pull request. It is a count the store can always give, so it is a number in every row.
+-- no pull request. It is a count the store can always give, so it is a number in every row, also in a row
+-- read in part (owner decision D147).
 -- outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count,
 -- post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count and
 -- unusable_date_issue_count count the issues of the other seven reasons, by what the store holds. They
@@ -113,7 +115,7 @@
 -- (first_commit_issue_route): key_in_branch_issue_count, key_in_title_issue_count and jira_link_issue_count
 -- are how many issues each route names, and any_route_issue_count how many are named by at least one. The
 -- routes overlap, so the last is counted for itself and is not the sum of the three. A route names an issue
--- whether or not the pull request is attributed to it: any_route_issue_count is attributed_issue_count and,
+-- whether or not the pull request is attributed to it (owner decision D146): any_route_issue_count is attributed_issue_count and,
 -- beside it, the issues that only a pull request with another issue's key or one the store does not hold
 -- names. They follow the rule for a count of nothing by coverage.
 --
