@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
                 cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
@@ -695,7 +695,7 @@ public static class SprintReport
         })
         {
             report.Append('\n');
-            AppendTableHead(report, delivered, "In one pull request", "In several pull requests", "In none", "Search not complete", "In a pull request of the issue");
+            AppendTableHead(report, delivered, "Found in one pull request", "Found in several pull requests", "In none", "Search not complete", "In a pull request of the issue");
             foreach (var row in table)
             {
                 AppendTableRow(
@@ -725,11 +725,18 @@ public static class SprintReport
         report
             .Append("- The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, ")
             .Append("whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. ")
-            .Append("An issue is counted once: in one pull request when exactly one holds such a commit, in several when more than one does, and in none when none does and everything that could hold one was read whole. ")
+            .Append("An issue is counted once: under one pull request when one of those histories holds such a commit, under several when more than one does, and under none when none does and everything that could hold one was read whole. ")
             .Append("The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, ")
             .Append("or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; ")
             .Append("or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. ")
             .Append("An issue for which Jira lists no commit is in none of the four. \"Not known\" stands in these tables as in the first two: it is not a count of zero.\n")
+
+            // A commit that was found was found in the histories the store holds (owner decision D144). Where the search for it
+            // was not of everything, that says nothing of the pull requests that were not read: so the
+            // section never says that one pull request alone holds a commit, and says here that more may.
+            .Append(sprintRows.Concat(betweenSprints).Any(row => row.MoreCandidatesPossibleIssueCount > 0)
+                ? "- For some of the issues counted under one pull request or under several, the search was not of everything, for one of the reasons just given: more pull requests may hold such a commit than were found.\n"
+                : "")
             .Append("- A pull request that holds such a commit is a candidate for the issue and no more: a commit two things share does not say that the pull request is the issue's. ")
             .Append("Holding the commit does not put it among the issue's pull requests in the first two tables, gives the issue no first commit time and no offset, and never makes it the issue's first pull request; ")
             .Append("and it takes no pull request from an issue that has one by its key or by a link. ")
@@ -1278,6 +1285,8 @@ public static class SprintReport
         public long? NoCandidateIssueCount { get; init; }
         public long? CandidateLookupIncompleteIssueCount { get; init; }
         public long? CandidateCorroboratesIssueCount { get; init; }
+        /// <summary>How many issues with a commit found in one or several pull requests were found by a search that was not of everything, so that more pull requests may hold it.</summary>
+        public long? MoreCandidatesPossibleIssueCount { get; init; }
     }
 
     private sealed class DataQualityRow

@@ -202,6 +202,7 @@ public static class FirstCommitEvidence
                 CandidatePullRequests = candidates.Count,
                 CorroboratingPullRequests = corroborating.Count,
                 CandidateLookup = sharedCommits.LookupOf(issue),
+                CandidateSearchWhole = sharedCommits.SearchWasOfEverythingFor(issue),
             });
 
             pullRequests.AddRange(its.Select(pullRequest => new FirstCommitPullRequest(

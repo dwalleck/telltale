@@ -434,6 +434,14 @@ public sealed record FirstCommitIssue(
 
     /// <summary>One of <see cref="CandidateLookups"/>: what the search for the issue's commits came to. Null when the commits Jira lists for the issue are held as it is now and there are none.</summary>
     public string? CandidateLookup { get; init; }
+
+    /// <summary>
+    /// The search was of everything that could hold one of the issue's commits: its commits are held as it
+    /// is now, every configured host is held whole with no start date, and every stored history was read
+    /// whole. Where it is false and a pull request was found, more pull requests may hold the commit than
+    /// were found; where it is false and none was found, that is why the lookup is incomplete.
+    /// </summary>
+    public bool CandidateSearchWhole { get; init; }
 }
 
 /// <summary>
@@ -442,10 +450,13 @@ public sealed record FirstCommitIssue(
 /// </summary>
 public static class CandidateLookups
 {
-    /// <summary>Exactly one pull request holds such a commit.</summary>
+    /// <summary>
+    /// One of the commit histories the store holds has such a commit. That no other pull request holds it
+    /// is known only when the search was of everything (<see cref="FirstCommitIssue.CandidateSearchWhole"/>).
+    /// </summary>
     public const string SingleCandidate = "single candidate";
 
-    /// <summary>More than one pull request holds such a commit. None is chosen over another.</summary>
+    /// <summary>More than one of the commit histories the store holds has such a commit. None is chosen over another, and still more pull requests may hold it unless the search was of everything.</summary>
     public const string MultipleCandidates = "multiple candidates";
 
     /// <summary>No pull request holds such a commit, and every history that could was read whole: a search that came to its end and found nothing.</summary>

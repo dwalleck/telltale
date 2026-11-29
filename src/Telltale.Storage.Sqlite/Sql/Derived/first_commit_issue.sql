@@ -33,8 +33,8 @@
 -- their commit history (first_commit_candidate), and corroborating_pr_count how many of those are attributed
 -- to the issue by a key or a link as well: neither changes attributed_pr_count, first_commit or selected.
 -- candidate_lookup says what the search for those commits came to, in one of the words of CandidateLookups:
---   'single candidate'    exactly one pull request holds such a commit;
---   'multiple candidates' more than one does, and none is chosen over another;
+--   'single candidate'    one of the commit histories the store holds has such a commit;
+--   'multiple candidates' more than one of them has, and none is chosen over another;
 --   'no candidate'        none does, the commits Jira lists for the issue are held as the issue is now,
 --                         every configured host was read whole and has no start date, and the history of
 --                         every stored pull request of a configured repository was read whole;
@@ -44,6 +44,9 @@
 --                         the issue was delivered in), or the issue's commits are not held as it is now, so
 --                         that it is not known which commits Jira lists for it.
 -- It is null when the issue's commits are held as it is now and there are none.
+-- candidate_search_whole is 1 when the search was of everything that could hold such a commit (the three
+-- conditions of 'no candidate'), and 0 otherwise. With a candidate found and 0 here, more pull requests may
+-- hold the commit than were found: 'single candidate' says that one was found, never that no other holds it.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -58,5 +61,6 @@ CREATE TABLE first_commit_issue (
     linked_commit_count         INTEGER NOT NULL,
     candidate_pr_count          INTEGER NOT NULL,
     corroborating_pr_count      INTEGER NOT NULL,
-    candidate_lookup            TEXT NULL
+    candidate_lookup            TEXT NULL,
+    candidate_search_whole      INTEGER NOT NULL
 ) STRICT;

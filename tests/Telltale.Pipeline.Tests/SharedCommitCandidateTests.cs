@@ -64,9 +64,13 @@ public class SharedCommitCandidateTests
     private static string StoredWithoutPullRequests(string because) =>
         $"Jira: the pull requests among the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
 
+    /// <summary>The line under the third and the fourth table while some issue's commit was found by a search that was not of everything.</summary>
+    private const string MoreMayHoldIt =
+        "- For some of the issues counted under one pull request or under several, the search was not of everything, for one of the reasons just given: more pull requests may hold such a commit than were found.\n";
+
     /// <summary>The head of the section's third table: what became of the commits Jira lists for the issues delivered in the sprint.</summary>
     private const string CandidatesTableHead =
-        "| Commits Jira lists for the issues delivered in this sprint | In one pull request | In several pull requests | In none | Search not complete | In a pull request of the issue |\n"
+        "| Commits Jira lists for the issues delivered in this sprint | Found in one pull request | Found in several pull requests | In none | Search not complete | In a pull request of the issue |\n"
         + "| --- | ---: | ---: | ---: | ---: | ---: |\n";
 
     /// <summary>
@@ -123,6 +127,13 @@ public class SharedCommitCandidateTests
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
             .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (2, 1, 0, 0, 0, 0, "complete") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(CandidatesTableHead + "| All issues | 1 | 0 | 0 | 0 | 0 |\n");
+
+        // Everything that could hold the commit was read whole, so the one pull request found is the one
+        // that holds it: the store says so of the issue, and no line says that more may.
+        await Assert.That((await pipeline.QueryAsync<(long, long?)>(
+            "SELECT (SELECT candidate_search_whole FROM first_commit_issue WHERE candidate_lookup IS NOT NULL), (SELECT more_candidates_possible_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered')")).ToArray())
+            .IsEquivalentTo(new (long, long?)[] { (1, 0) });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("more pull requests may hold");
     }
 
     [Test]
@@ -235,6 +246,44 @@ public class SharedCommitCandidateTests
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
             .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (2, 1, 0, 0, 1, 0, "complete") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(CandidatesTableHead + "| All issues | 1 | 0 | 0 | 1 | 0 |\n");
+    }
+
+    [Test]
+    public async Task A_commit_found_in_one_pull_request_while_another_history_is_not_whole_is_found_in_one_and_nothing_says_that_no_other_holds_it()
+    {
+        // The review's case (finding 3). Pull request 7401 holds the commit Jira lists for the first issue
+        // and was read whole. A release, 7409, has as many commits as GitHub's lists get, so its history
+        // cannot be shown to be whole: whether it holds the commit too cannot be known. The second issue's
+        // commit is in 7402 and in 7403, and the same holds of it.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(7402, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(2), authored: Local(2026, 1, 6, 10));
+        github.AddPullRequest(7403, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(2), authored: Local(2026, 1, 6, 10));
+        var release = github.AddPullRequest(7409, Accounts.AuthorThree, Local(2026, 1, 7, 12));
+        foreach (var index in Enumerable.Range(0, FakeGitHub.MostCommitsListed))
+        {
+            release.Commit(Sha(1000 + index), authored: Local(2026, 1, 6, 11));
+        }
+
+        pipeline.Jira.LinkCommit("FAKE-1", Sha(1));
+        pipeline.Jira.LinkCommit("FAKE-2", Sha(2));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // What was found stays found: one pull request for the first issue, two for the second. The store
+        // says of each that its search was not of everything, the view counts both, and the section says
+        // that more pull requests may hold such a commit, and nowhere that exactly one does.
+        await Assert.That((await pipeline.QueryAsync<string>(
+            "SELECT i.issue_key || ': ' || e.candidate_lookup || ', search whole ' || e.candidate_search_whole FROM first_commit_issue e JOIN issue i ON i.issue_id = e.issue_id ORDER BY i.issue_id")).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: single candidate, search whole 0", "FAKE-2: multiple candidates, search whole 0" });
+        await Assert.That((await pipeline.QueryAsync<(long?, long?, long?, long?, string)>(
+            "SELECT single_candidate_issue_count, multiple_candidates_issue_count, candidate_lookup_incomplete_issue_count, more_candidates_possible_issue_count, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray())
+            .IsEquivalentTo(new (long?, long?, long?, long?, string)[] { (1, 1, 0, 2, "complete") });
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 1 | 1 | 0 | 0 | 0 |\n").And.Contains("That is not a search that found none. " + "An issue for which Jira lists no commit is in none of the four.");
+        await Assert.That(section).Contains(MoreMayHoldIt + "- A pull request that holds such a commit is a candidate");
+        await Assert.That(new[] { "exactly one", "only one", "only pull request" }.Where(claim => section.Contains(claim, StringComparison.OrdinalIgnoreCase))).IsEmpty();
     }
 
     [Test]
@@ -690,7 +739,7 @@ public class SharedCommitCandidateTests
             + "| All issues | 1 | 0 | 0 | 0 | 1 |\n"
             + "| Cycle starts with a brief visit | 1 | 0 | 0 | 0 | 1 |\n"
             + "\n"
-            + "| Commits Jira lists for the issues delivered between sprints, in the whole store | In one pull request | In several pull requests | In none | Search not complete | In a pull request of the issue |\n"
+            + "| Commits Jira lists for the issues delivered between sprints, in the whole store | Found in one pull request | Found in several pull requests | In none | Search not complete | In a pull request of the issue |\n"
             + "| --- | ---: | ---: | ---: | ---: | ---: |\n"
             + "| All issues | 1 | 0 | 0 | 0 | 0 |\n"
             + "| Cycle starts with a brief visit | 1 | 0 | 0 | 0 | 0 |\n"
@@ -805,7 +854,7 @@ public class SharedCommitCandidateTests
             + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
             + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
-            + "| Commits Jira lists for the issues delivered between sprints, in the whole store | In one pull request | In several pull requests | In none | Search not complete | In a pull request of the issue |\n"
+            + "| Commits Jira lists for the issues delivered between sprints, in the whole store | Found in one pull request | Found in several pull requests | In none | Search not complete | In a pull request of the issue |\n"
             + "| --- | ---: | ---: | ---: | ---: | ---: |\n"
             + "| All issues | 0 | 0 | 1 | 0 | 0 |\n"
             + "| Cycle starts with a brief visit | 0 | 0 | 1 | 0 | 0 |\n");

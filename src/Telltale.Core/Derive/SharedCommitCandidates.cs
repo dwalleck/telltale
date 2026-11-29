@@ -41,7 +41,9 @@ public sealed class SharedCommitCandidates
     /// there was nothing to look for: the issue's commits are held as it is now and there are none.
     /// <list type="bullet">
     /// <item>A pull request found is found, whatever else was not read: one is a single candidate, more than
-    /// one are multiple candidates.</item>
+    /// one are multiple candidates (owner decision D144). That says what the histories the store holds have, and no more: whether
+    /// another pull request holds the commit too is known only when the search was of everything
+    /// (<see cref="SearchWasOfEverythingFor"/>).</item>
     /// <item>None found says that no pull request holds the commit only when everything that could was looked
     /// at: the commits Jira lists for the issue are held as the issue is now
     /// (<see cref="RawIssueCommitRead.IsCurrentFor"/>), every configured host was read whole and has no start
@@ -63,14 +65,23 @@ public sealed class SharedCommitCandidates
     public string? LookupOf(RawIssue issue)
     {
         var found = _candidates[issue.IssueId].Count();
-        var commitsCurrent = _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
         return found > 1 ? CandidateLookups.MultipleCandidates
             : found == 1 ? CandidateLookups.SingleCandidate
-            : !commitsCurrent ? CandidateLookups.Incomplete
+            : !CommitsCurrentFor(issue) ? CandidateLookups.Incomplete
             : !_linked.Contains(issue.IssueId) ? null
             : _everythingHeldWhole ? CandidateLookups.NoCandidate
             : CandidateLookups.Incomplete;
     }
+
+    /// <summary>
+    /// Whether the search for the issue's commits was of everything that could hold one: its commits are
+    /// held as the issue is now, every configured host is held whole, and every stored history was read
+    /// whole. It is what makes "none found" mean none, and it is also what would make "one found" mean
+    /// that no other pull request holds the commit: where it is false, more may.
+    /// </summary>
+    public bool SearchWasOfEverythingFor(RawIssue issue) => CommitsCurrentFor(issue) && _everythingHeldWhole;
+
+    private bool CommitsCurrentFor(RawIssue issue) => _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
 
     /// <summary>
     /// Whether the store holds every pull request of every configured host: each host's last read ended,

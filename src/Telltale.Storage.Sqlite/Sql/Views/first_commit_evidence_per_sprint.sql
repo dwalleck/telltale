@@ -58,8 +58,11 @@
 -- for by its SHA in the commit history of every stored pull request of a configured repository
 -- (first_commit_issue.candidate_lookup; GLOSSARY: Issue). A pull request that holds such a commit is a
 -- candidate for the issue and is not thereby the issue's: it is in none of the counts before these.
--- single_candidate_issue_count is how many issues have exactly one such pull request, and
--- multiple_candidates_issue_count how many have more than one. no_candidate_issue_count is how many have a
+-- single_candidate_issue_count is how many issues have such a commit in one of the histories the store
+-- holds, and multiple_candidates_issue_count how many have one in more than one of them. Both say what was
+-- found: more_candidates_possible_issue_count is how many of those issues were found by a search that was
+-- not of everything (first_commit_issue.candidate_search_whole is 0), so that more pull requests may hold
+-- the commit than were found. no_candidate_issue_count is how many have a
 -- commit Jira lists that no pull request holds, after a search of everything that could hold it: the issue's
 -- commits are held as it is now, every stored history was read whole, and every pull request host was read
 -- whole and has no start date. A start date counts whichever sprint the row is of: a pull request of any age
@@ -72,11 +75,11 @@
 -- many issues have a pull request attributed to them by a key or a link that holds such a commit as well:
 -- the commit agrees with that route, and the pull request is one pull request in every count above.
 --
--- commit_link_coverage says what those five counts rest on beside coverage: 'complete' when the commits Jira
+-- commit_link_coverage says what those counts rest on beside coverage: 'complete' when the commits Jira
 -- lists were read for every issue (the row 'jira commit links' of first_commit_source is 'read'), and
 -- 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
 -- the pull request links were read, and then coverage and every count before these are as they are without
--- any commit. The five counts follow the rule for a count of nothing (null where the row has issues, 0 in a
+-- any commit. Those counts follow the rule for a count of nothing (null where the row has issues, 0 in a
 -- row with none) when either coverage or commit_link_coverage is 'partial'; the counts before them follow
 -- it by coverage alone.
 --
@@ -109,7 +112,7 @@ covered AS (
 ),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
@@ -131,7 +134,8 @@ counted AS (
            SUM(COALESCE(m.candidate_lookup = 'multiple candidates', 0)) AS multiple_candidates_issue_count,
            SUM(COALESCE(m.candidate_lookup = 'no candidate', 0))        AS no_candidate_issue_count,
            SUM(COALESCE(m.candidate_lookup = 'incomplete', 0))          AS candidate_lookup_incomplete_issue_count,
-           SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count
+           SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count,
+           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count
     FROM member m
     GROUP BY m.population, m.sprint_id
 ),
@@ -167,7 +171,8 @@ SELECT w.sprint_id,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.multiple_candidates_issue_count, 0) ELSE NULLIF(COALESCE(c.multiple_candidates_issue_count, 0), 0) END AS multiple_candidates_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.no_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.no_candidate_issue_count, 0), 0) END AS no_candidate_issue_count,
        CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_lookup_incomplete_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_lookup_incomplete_issue_count, 0), 0) END AS candidate_lookup_incomplete_issue_count,
-       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count
 FROM counted_in w
 CROSS JOIN population p
 JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population
