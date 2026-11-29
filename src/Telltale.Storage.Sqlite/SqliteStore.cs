@@ -766,14 +766,15 @@ public sealed class SqliteStore : ITelltaleStore
             connection,
             transaction,
             """
-            INSERT INTO first_commit_pr (host, repository, pr_number, issue_id, opened, opened_after_delivery, commits, earliest_commit, selected)
-            VALUES (@host, @repository, @number, @issueId, @opened, @openedAfterDelivery, @commits, @earliestCommit, @selected);
+            INSERT INTO first_commit_pr (host, repository, pr_number, issue_id, opened, opened_after_delivery, commits, earliest_commit, selected, key_in_branch, key_in_title, jira_link)
+            VALUES (@host, @repository, @number, @issueId, @opened, @openedAfterDelivery, @commits, @earliestCommit, @selected, @keyInBranch, @keyInTitle, @jiraLink);
             """,
-            ["@host", "@repository", "@number", "@issueId", "@opened", "@openedAfterDelivery", "@commits", "@earliestCommit", "@selected"],
+            ["@host", "@repository", "@number", "@issueId", "@opened", "@openedAfterDelivery", "@commits", "@earliestCommit", "@selected", "@keyInBranch", "@keyInTitle", "@jiraLink"],
             derived.FirstCommitPullRequests.Select(pullRequest => new object?[]
             {
                 pullRequest.Host, pullRequest.Repository, pullRequest.Number, pullRequest.IssueId, StoredTime.ToStored(pullRequest.Opened), pullRequest.OpenedAfterDelivery ? 1L : 0L,
                 pullRequest.Commits, StoredTime.ToStored(pullRequest.EarliestCommit), pullRequest.Selected ? 1L : 0L,
+                pullRequest.Routes.KeyInBranch ? 1L : 0L, pullRequest.Routes.KeyInTitle ? 1L : 0L, pullRequest.Routes.JiraLink ? 1L : 0L,
             }),
             cancellationToken);
 

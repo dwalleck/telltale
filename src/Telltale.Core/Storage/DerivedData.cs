@@ -430,7 +430,20 @@ public sealed record FirstCommitPullRequest(
     bool OpenedAfterDelivery,
     string Commits,
     DateTimeOffset? EarliestCommit,
-    bool Selected);
+    bool Selected)
+{
+    /// <summary>The routes that name the issue for the pull request. Several routes to one pull request agree about it: it is one pull request.</summary>
+    public PullRequestRoutes Routes { get; init; } = new(KeyInBranch: false, KeyInTitle: false, JiraLink: false);
+}
+
+/// <summary>
+/// By which routes an attributed pull request names its issue (<see cref="IssueKeyRoutes"/>): at least one of
+/// them, and every one that does names the same issue.
+/// </summary>
+/// <param name="KeyInBranch">The issue's key is in the pull request's source branch name.</param>
+/// <param name="KeyInTitle">The issue's key is in the pull request's title.</param>
+/// <param name="JiraLink">The issue's development links in Jira name the pull request.</param>
+public sealed record PullRequestRoutes(bool KeyInBranch, bool KeyInTitle, bool JiraLink);
 
 /// <summary>
 /// What the store holds of one source the first-commit evidence is read from. Only when every source is

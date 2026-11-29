@@ -80,7 +80,7 @@ public static class FirstCommitEvidence
             string? reason;
             if (its.Count == 0)
             {
-                reason = FirstCommitReasons.NoMatch;
+                reason = attributed.ReasonWithout(issue.IssueId);
             }
             else if (openedByDelivery.Count == 0)
             {
@@ -123,7 +123,8 @@ public static class FirstCommitEvidence
                 OpenedAfterDelivery: pullRequest.Opened > deliveredAt,
                 pullRequest.Commits,
                 EarliestCommit(pullRequest, commits),
-                Selected: ReferenceEquals(pullRequest, first))));
+                Selected: ReferenceEquals(pullRequest, first))
+            { Routes = attributed.RoutesOf(pullRequest) }));
         }
 
         return (issues, pullRequests);

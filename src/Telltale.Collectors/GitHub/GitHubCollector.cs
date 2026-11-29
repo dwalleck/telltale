@@ -203,7 +203,11 @@ public sealed class GitHubCollector : IPullRequestCollector
                     // again for that alone: the host would give the same list.
                     IReadOnlyList<RawPullRequestIssueKey> keys = _issueKeys is null
                         ? []
-                        : [.. _issueKeys.FoundIn(JiraJson.Text(pullRequest.GetProperty("head"), "ref")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Branch, key))];
+                        :
+                        [
+                            .. _issueKeys.FoundIn(JiraJson.Text(pullRequest.GetProperty("head"), "ref")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Branch, key)),
+                            .. _issueKeys.FoundIn(JiraJson.Text(pullRequest, "title")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Title, key)),
+                        ];
                     var readCommits = keys.Count > 0 && (entryChanged || before!.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated));
 
                     // Until its commits are read the row says they are not: only a history that is not asked

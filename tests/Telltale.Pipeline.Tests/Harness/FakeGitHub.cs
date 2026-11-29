@@ -53,6 +53,7 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
 {
     private string? _title;
     private string? _branch;
+    private string? _description;
 
     public int Number => number;
 
@@ -69,6 +70,9 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
 
     /// <summary>The source branch (<c>head.ref</c>): a fixed name that holds no issue key, unless the test gives one (<see cref="OnBranch"/>).</summary>
     public string Branch => _branch ?? $"fake-branch-{number}-that-must-never-be-stored";
+
+    /// <summary>The description (<c>body</c>): a fixed text that holds no issue key, unless the test gives one (<see cref="Described"/>). The tool never reads it.</summary>
+    public string Description => _description ?? $"Synthetic description of pull request {number}";
 
     /// <summary>The commits the host lists for the pull request, in the order they were added.</summary>
     public List<FakeCommit> Commits { get; } = [];
@@ -105,15 +109,23 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>The pull request's description is <paramref name="description"/>, for a test about a key that is only mentioned there.</summary>
+    public FakePullRequest Described(string description)
+    {
+        _description = description;
+        return this;
+    }
+
     /// <summary>
     /// A commit of the pull request, written at <paramref name="authored"/> and committed at
     /// <paramref name="committed"/> (the same moment when left out). With <paramref name="pushed"/> the commit
     /// arrived at that moment and moved the pull request's last update; without it the commit was there when
-    /// the pull request was opened.
+    /// the pull request was opened. <paramref name="message"/> is its message, for a test about a key that is
+    /// only mentioned there; left out, it is a fixed text that holds none.
     /// </summary>
-    public FakePullRequest Commit(string sha, DateTimeOffset? authored, DateTimeOffset? committed = null, DateTimeOffset? pushed = null)
+    public FakePullRequest Commit(string sha, DateTimeOffset? authored, DateTimeOffset? committed = null, DateTimeOffset? pushed = null, string? message = null)
     {
-        Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
+        Commits.Add(new FakeCommit(sha, authored, committed ?? authored ?? opened, message ?? $"Synthetic message {Commits.Count + 1} of pull request {number} that must never be stored"));
         Touched = pushed ?? Touched;
         return this;
     }
@@ -276,13 +288,13 @@ public sealed class FakeGitHub
 
     /// <summary>
     /// Text this host serves that may never be written anywhere: logins, account IDs, titles, branch names,
-    /// review bodies, and of a commit the names and addresses of who wrote and committed it and its message.
+    /// descriptions, review bodies, and of a commit the names and addresses of who wrote and committed it and its message.
     /// A branch or a title is forbidden whole: a test's own may hold an issue key, which the store may keep.
     /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
         .. Accounts.All.SelectMany(account => new[] { account.Login, account.Id.ToString(CultureInfo.InvariantCulture) }),
-        .. PullRequests.SelectMany(pullRequest => new[] { pullRequest.Title, pullRequest.Branch }),
+        .. PullRequests.SelectMany(pullRequest => new[] { pullRequest.Title, pullRequest.Branch, pullRequest.Description }),
         .. PullRequests.SelectMany(pullRequest => pullRequest.Reviews.Select(review => review.Body)),
         .. PullRequests.SelectMany(pullRequest => pullRequest.Commits.Select(commit => commit.Message)),
         FakeCommit.AuthorName, FakeCommit.AuthorEmail, FakeCommit.CommitterName, FakeCommit.CommitterEmail,
@@ -386,7 +398,7 @@ public sealed class FakeGitHub
         ["number"] = pullRequest.Number,
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,
         ["title"] = pullRequest.Title,
-        ["body"] = $"Synthetic description of pull request {pullRequest.Number}",
+        ["body"] = pullRequest.Description,
         ["head"] = new JsonObject { ["ref"] = pullRequest.Branch },
         ["state"] = pullRequest.ClosedAt is null ? "open" : "closed",
         ["draft"] = pullRequest.IsDraft,
