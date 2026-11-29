@@ -147,6 +147,10 @@ public class IssueAttributionRulesTests
             Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")],
             PullRequestLinks = [Link("1", 40), Link("1", 1)],
             PullRequestCommits = [new(PullRequestHosts.GitHub, Repository, 1, "5ad0", Local(2026, 1, 5, 12))],
+
+            // The reads that gave the two links, and no commit for the issue.
+            IssueLinkReads = [Read("1")],
+            IssueCommitReads = [new RawIssueCommitRead("1", LinkReadStates.Read, Updated)],
         };
 
         var (issues, pullRequests) = FirstCommitEvidence.Of(
@@ -178,7 +182,7 @@ public class IssueAttributionRulesTests
         var raw = new RawData([Issue("1", "FAKE-1")], [], [], []);
 
         await Assert.That(FirstCommitEvidence.Sources(raw, Repositories).Select(source => $"{source.Position} {source.Source}: {source.State}"))
-            .IsEquivalentTo(new[] { "1 github: not read", "2 jira development links: not read" });
+            .IsEquivalentTo(new[] { "1 github: not read", "2 jira development links: not read", "3 jira commit links: not read" });
     }
 
     [Test]

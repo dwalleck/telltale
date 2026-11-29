@@ -139,7 +139,7 @@ public class AdoFirstCommitEvidenceTests
             });
 
         // Both hosts were read for the evidence, so the section says nothing of a host that was not.
-        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: read", "ado: read", "jira development links: read" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT source || ': ' || state FROM first_commit_source ORDER BY position")).ToArray()).IsEquivalentTo(new[] { "github: read", "ado: read", "jira development links: read", "jira commit links: read" });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("the median offset is -72.0 hours.").And.DoesNotContain("were not all read");
     }
 

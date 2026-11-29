@@ -410,9 +410,10 @@ public sealed partial class FakeJira
         ResolutionDescription,
         StatusDescription,
 
-        // What a development link's records hold besides the address the tool reads: people, a title, branch names.
+        // What a development link's records hold besides the address and the SHA the tool reads: people, a
+        // title, branch names, a commit's message and the path of a file it changed.
         .. DevelopmentLinks.SelectMany(link => new[] { link.Title, link.BranchName, link.Url }),
-        .. DevelopmentLinks.Count > 0 ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName] : Array.Empty<string>(),
+        .. DevelopmentLinks.Count > 0 ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName, FakeDevelopmentLink.CommitMessage, FakeDevelopmentLink.CommitFilePath] : Array.Empty<string>(),
     ];
 
     /// <summary>

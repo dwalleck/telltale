@@ -24,10 +24,10 @@ namespace Telltale.Collectors.Ado;
 /// <para>
 /// With the first-commit evidence turned on it also looks at each pull request's source branch name and title
 /// for issue keys, in memory, and keeps only the keys found, each with where it was found (owner decision
-/// D119); and for a pull request with a key, or one that Jira lists among an issue's development links, it
-/// reads the commit history and keeps each commit's SHA and author time, nothing of who wrote or committed
-/// it and no comment (D120, D122). With the evidence off neither is done, and nothing more is asked of Azure
-/// DevOps than without it.
+/// D119); and of every pull request it collects, whether or not anything names an issue for it, it reads
+/// the commit history and keeps each commit's SHA and author time, nothing of who wrote or committed it and
+/// no comment (D120, D122): a commit Jira lists for an issue is looked for in every history the store holds.
+/// With the evidence off neither is done, and nothing more is asked of Azure DevOps than without it.
 /// </para>
 /// </summary>
 public sealed class AdoCollector : IPullRequestCollector
@@ -102,19 +102,15 @@ public sealed class AdoCollector : IPullRequestCollector
         var keysKnown = stored.PullRequestIssueKeys.Where(found => found.Host == Host).ToLookup(found => (found.Repository, found.Number));
         var commitsKnown = stored.PullRequestCommits.Where(commit => commit.Host == Host).ToLookup(commit => (commit.Repository, commit.Number));
 
-        // The pull requests of the host that Jira lists among an issue's development links, as the read of
-        // those links stored them before this host was asked (owner decision D121). With the evidence off none counts.
-        var linked = _issueKeys is null
-            ? []
-            : stored.PullRequestLinks.Where(link => link.Host == Host).Select(link => (link.Repository, link.Number)).ToHashSet();
-
         var rows = new List<RawPullRequest>();
         var events = new List<RawPullRequestEvent>();
         var keys = new List<RawPullRequestIssueKey>();
         var commits = new List<RawPullRequestCommit>();
-        // commitsRead: whether a commit history was read in this read, which is when a read that stops says
-        // that commits were read before it.
-        var (unreadInARow, commitsAmongThem, commitsRead) = (0, false, false);
+        // threadsReadOf and commitsReadOf: of how many of the pull requests this read stores the threads,
+        // and the commit history, were read in it. A read that stops says both, each for itself: the commits
+        // of a pull request can be read in a read that does not ask for its threads, which an earlier read
+        // stored. A pull request the read stops at and leaves out is in neither, whatever was read of it.
+        var (unreadInARow, commitsAmongThem, threadsReadOf, commitsReadOf) = (0, false, 0, 0);
         var storedWithoutThreads = new List<string>();
 
         // Whether the last read of the host that ended looked at branch names and titles for issue keys.
@@ -156,7 +152,7 @@ public sealed class AdoCollector : IPullRequestCollector
                         ? "1 pull request that the store already held and whose commits could not be read is stored without them, so that the next sync does not stop at it again; "
                         : $"{held.ToString(CultureInfo.InvariantCulture)} pull requests that the store already held and whose commits could not be read are stored without them, so that the next sync does not stop at them again; ")
                     + "nothing else of this read is stored. "
-                : $"The {(commitsRead ? "threads and commits" : "threads")} of {readWhole.ToString(CultureInfo.InvariantCulture)} pull requests were read before that and are stored, and the next sync reads the rest. ";
+                : $"The {ReadBeforeThat(threadsReadOf, commitsReadOf)} read before that and are stored, and the next sync reads the rest. ";
 
             // The failure's own words may end by saying nothing was stored, which is not true of this read.
             // What the store recorded of the host stays as it was, as after any failed read: the start date
@@ -240,14 +236,17 @@ public sealed class AdoCollector : IPullRequestCollector
                     || before.History != PullRequestHistoryStates.Read;
 
                 // The first-commit evidence, only while it is on. Whether the commit history of this pull
-                // request is wanted is said here and nowhere else: it is wanted of a pull request that has a
-                // key or that Jira links to (owner decision D122). A wanted history is asked for by the rule for threads: when the
+                // request is wanted is said here and nowhere else: it is wanted of every collected pull
+                // request, whether or not anything names an issue for it (owner decision D122), since a
+                // commit Jira lists for an issue is looked for in every history the store holds. A wanted
+                // history is asked for by the rule for threads: when the
                 // pull request is new to the store, its closing or completion differs, or it is open, since
                 // nothing in the list says whether an open pull request got a commit, so the commits of an
-                // open one are asked for at every sync (owner decision D135); and when the store does not
+                // open one are asked for at every sync (owner decisions D135 and D143: of every open pull
+                // request, with or without a key); and when the store does not
                 // hold the history. A closed one stored as truncated is not asked for again for that
                 // alone: the host would give the same list.
-                var historyWanted = itsKeys.Count > 0 || linked.Contains((row.Repository, row.Number));
+                var historyWanted = _issueKeys is not null;
                 var readCommits = historyWanted
                     && (before is null || before.Merged != row.Merged || before.Closed != row.Closed || row.Closed is null
                         || before.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated));
@@ -306,6 +305,7 @@ public sealed class AdoCollector : IPullRequestCollector
                 // last read (which is what counts toward the failures in a row, once for a pull request),
                 // whether any failed at all, and whether Azure DevOps answered one.
                 var (newFailure, failed, answered) = (false, false, false);
+                var (threadsRead, commitsRead) = (false, false);
                 try
                 {
                     if (readThreads)
@@ -314,7 +314,7 @@ public sealed class AdoCollector : IPullRequestCollector
                         try
                         {
                             await ForEachThreadAsync(ado, repository, row.Number, thread => itsEvents.AddRange(ReadThread(row, authorId, thread)), cancellationToken);
-                            answered = true;
+                            (answered, threadsRead) = (true, true);
                         }
                         catch (UserFacingException exception) when (exception is not HostGaveUpException)
                         {
@@ -406,6 +406,7 @@ public sealed class AdoCollector : IPullRequestCollector
                     keys.AddRange(itsKeys);
                     commits.AddRange(itsCommits);
                     storedWithoutThreads.AddRange(storedWithout);
+                    (threadsReadOf, commitsReadOf) = (threadsReadOf + (threadsRead ? 1 : 0), commitsReadOf + (commitsRead ? 1 : 0));
                 }
 
                 Store();
@@ -495,6 +496,23 @@ public sealed class AdoCollector : IPullRequestCollector
             },
             cancellationToken);
         return (commits, inTheLastAnswer >= CommitsPerAnswer ? PullRequestCommitStates.Truncated : PullRequestCommitStates.Read);
+    }
+
+    /// <summary>
+    /// What a read that stops had read by then, as the subject of its sentence: the threads of so many pull
+    /// requests, the commits of so many, or both, each counted for itself. A pull request whose commits
+    /// alone were asked for is not said to have had its threads read. At least one of the two is not 0
+    /// wherever this is said: the read had read a pull request whole.
+    /// </summary>
+    private static string ReadBeforeThat(int threadsReadOf, int commitsReadOf)
+    {
+        static string Counted(int pullRequests) => pullRequests == 1 ? "1 pull request" : $"{pullRequests.ToString(CultureInfo.InvariantCulture)} pull requests";
+        return (threadsReadOf, commitsReadOf) switch
+        {
+            ( > 0, > 0) => $"threads of {Counted(threadsReadOf)} and the commits of {Counted(commitsReadOf)} were",
+            (_, > 0) => $"commits of {Counted(commitsReadOf)} were",
+            _ => $"threads of {Counted(threadsReadOf)} were",
+        };
     }
 
     private async Task SayAsync(IEnumerable<string> notices)

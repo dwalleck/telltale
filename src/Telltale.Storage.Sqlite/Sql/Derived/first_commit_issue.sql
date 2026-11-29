@@ -9,8 +9,10 @@
 -- first_commit is the first commit time: the earliest author time of the pull request opened first among
 -- those, or the one earliest author time of several opened at that same moment when all their histories give
 -- the same. It is null when the evidence gives none, and reason then says why, in one of the words of
--- FirstCommitReasons ('no match in readable scope', 'post-delivery PR only', 'first PR ambiguous', 'missing
--- history', 'unusable date', and the words of the routes that are not built yet); reason is null otherwise.
+-- FirstCommitReasons ('no match in readable scope', 'outside scope', 'candidate only', 'conflicting
+-- attribution', 'post-delivery PR only', 'first PR ambiguous', 'missing history', 'unusable date'); reason is
+-- null otherwise. 'candidate only' is an issue with no attributed pull request for which a pull request holds
+-- a commit Jira lists (first_commit_candidate): a shared commit alone attributes nothing.
 -- commit_predates_creation is 1 when first_commit is before the issue was created: the time is kept as it is.
 -- commit_after_delivery is 1 when first_commit is after the issue's delivery moment (at that very moment is
 -- not after it): the time is kept as it is, as evidence, and is compared with nothing.
@@ -26,6 +28,25 @@
 -- offset_days is first_commit minus first_work_entry in elapsed days (the difference divided by 24 hours),
 -- negative when the commit is the earlier; null unless the issue has both, and null when first_commit is after
 -- the delivery.
+-- linked_commit_count is the number of commits the store holds as listed by Jira among the issue's
+-- development links (jira_commit_link). candidate_pr_count is how many pull requests hold one of them in
+-- their commit history (first_commit_candidate), and corroborating_pr_count how many of those are attributed
+-- to the issue by a key or a link as well: neither changes attributed_pr_count, first_commit or selected.
+-- candidate_lookup says what the search for those commits came to, in one of the words of CandidateLookups:
+--   'single candidate'    one of the commit histories the store holds has such a commit;
+--   'multiple candidates' more than one of them has, and none is chosen over another;
+--   'no candidate'        none does, the commits Jira lists for the issue are held as the issue is now,
+--                         every configured host was read whole and has no start date, and the history of
+--                         every stored pull request of a configured repository was read whole;
+--   'incomplete'          none was found, and that does not say none holds one: a stored history could not be
+--                         read, was not read or cannot be shown to be whole, or a host was not read whole or
+--                         has a start date (a pull request of any age can hold the commit, whichever sprint
+--                         the issue was delivered in), or the issue's commits are not held as it is now, so
+--                         that it is not known which commits Jira lists for it.
+-- It is null when the issue's commits are held as it is now and there are none.
+-- candidate_search_whole is 1 when the search was of everything that could hold such a commit (the three
+-- conditions of 'no candidate'), and 0 otherwise. With a candidate found and 0 here, more pull requests may
+-- hold the commit than were found: 'single candidate' says that one was found, never that no other holds it.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -36,5 +57,10 @@ CREATE TABLE first_commit_issue (
     commit_predates_creation    INTEGER NOT NULL,
     commit_after_delivery       INTEGER NOT NULL,
     work_observed_by            TEXT NULL,
-    offset_days                 REAL NULL
+    offset_days                 REAL NULL,
+    linked_commit_count         INTEGER NOT NULL,
+    candidate_pr_count          INTEGER NOT NULL,
+    corroborating_pr_count      INTEGER NOT NULL,
+    candidate_lookup            TEXT NULL,
+    candidate_search_whole      INTEGER NOT NULL
 ) STRICT;

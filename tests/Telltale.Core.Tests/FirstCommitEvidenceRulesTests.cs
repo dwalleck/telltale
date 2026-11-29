@@ -56,7 +56,15 @@ public class FirstCommitEvidenceRulesTests
     private static (FirstCommitIssue Issue, IReadOnlyList<FirstCommitPullRequest> PullRequests) EvidenceOf(
         IReadOnlyList<RawPullRequest> pullRequests, IReadOnlyList<RawPullRequestIssueKey> keys, IReadOnlyList<RawPullRequestCommit> commits, DateTimeOffset? firstWorkEntry = null)
     {
-        var raw = new RawData([Issue("1", "FAKE-1"), Issue("2", "FAKE-2")], [], [], []) { PullRequests = pullRequests, PullRequestIssueKeys = keys, PullRequestCommits = commits };
+        // The commits Jira lists for both issues were read and there are none, so nothing was to be looked for by a commit.
+        RawIssue[] stored = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")];
+        var raw = new RawData(stored, [], [], [])
+        {
+            PullRequests = pullRequests,
+            PullRequestIssueKeys = keys,
+            PullRequestCommits = commits,
+            IssueCommitReads = [.. stored.Select(issue => new RawIssueCommitRead(issue.IssueId, LinkReadStates.Read, issue.Updated))],
+        };
         var (issues, evidence) = FirstCommitEvidence.Of(
             raw,
             new FirstCommitEvidenceSettings(new HashSet<string>()),
@@ -269,6 +277,9 @@ public class FirstCommitEvidenceRulesTests
             PullRequestIssueKeys = [Key(1, "FAKE-1")],
             PullRequestCommits = [Commit(1, 1, Local(2026, 1, 7, 12))],
         };
+
+        // The commits Jira lists for the issue were read and there are none.
+        raw = raw with { IssueCommitReads = [new RawIssueCommitRead("1", LinkReadStates.Read, raw.Issues[0].Updated)] };
 
         var (issues, _) = FirstCommitEvidence.Of(raw, new FirstCommitEvidenceSettings(new HashSet<string>()), Repositories, [new FirstCommitEvidence.DeliveredIssue(raw.Issues[0], Delivered, FirstWorkEntry: null)]);
 

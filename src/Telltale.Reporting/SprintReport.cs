@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
                 cancellationToken), derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
         }
@@ -609,7 +609,10 @@ public static class SprintReport
     /// observed by a known date; a second table with the same rows for the issues
     /// delivered between sprints, which are of the whole store and so are not put among the sprint's own;
     /// then the offset to the first entry into a work status, for the issues whose cycle starts with a brief
-    /// visit and for no others; then what the numbers rest on and mean. It is written only when the derived
+    /// visit and for no others; then what the numbers rest on and mean; and last a third and a fourth table,
+    /// again for the sprint and for the issues delivered between sprints, with what became of the commits
+    /// Jira lists for an issue when they were looked for in the commit histories of the pull requests, and
+    /// what those numbers mean (<see cref="AppendFirstCommitCandidates"/>). It is written only when the derived
     /// data was built with the firstCommitEvidence setting; a report without it is what it was before. The
     /// section holds numbers of issues and medians: no issue key, pull request number, commit or time of any
     /// one issue.
@@ -668,6 +671,84 @@ public static class SprintReport
         AppendFirstCommitSourcesNotRead(report, sprintRows);
         AppendFirstCommitBetweenSprintsNotRead(report, sprintRows, betweenSprints);
         AppendFirstCommitEvidenceExplained(report, rows);
+        AppendFirstCommitCandidates(report, sprintRows, betweenSprints, issueTypesLeftOut);
+    }
+
+    /// <summary>
+    /// The end of the first-commit section, after the notes on the first two tables: a third and a fourth
+    /// table with what became of the commits Jira lists among an issue's development links when each was
+    /// looked for, by its SHA, in the commit history of every collected pull request (GLOSSARY: Issue; the
+    /// spec's "Shared SHA"), and the notes on them. One table for the issues delivered in the sprint and one
+    /// for those delivered between sprints, each with the rows of the first two. A row gives how many issues
+    /// have such a commit in one of the histories the store holds, in several, in none after a search of
+    /// everything that could hold it, and how many the search could not be finished for; and how many have such a commit in
+    /// a pull request that is theirs by a key or a link. They are numbers of issues: no SHA, no pull request
+    /// and nothing of any one issue. Both tables are written also when no issue has such a commit, as the
+    /// second table is written when it has no issue.
+    /// </summary>
+    private static void AppendFirstCommitCandidates(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, int issueTypesLeftOut)
+    {
+        foreach (var (delivered, table) in new[]
+        {
+            ("Commits Jira lists for the issues delivered in this sprint", sprintRows),
+            ("Commits Jira lists for the issues delivered between sprints, in the whole store", betweenSprints),
+        })
+        {
+            report.Append('\n');
+            AppendTableHead(report, delivered, "Found in one pull request", "Found in several pull requests", "In none", "Search not complete", "In a pull request of the issue");
+            foreach (var row in table)
+            {
+                AppendTableRow(
+                    report,
+                    FirstCommitPopulationLabel(row.Population, issueTypesLeftOut),
+                    Number(row.SingleCandidateIssueCount),
+                    Number(row.MultipleCandidatesIssueCount),
+                    Number(row.NoCandidateIssueCount),
+                    Number(row.CandidateLookupIncompleteIssueCount),
+                    Number(row.CandidateCorroboratesIssueCount));
+            }
+        }
+
+        report.Append('\n');
+
+        // The commits Jira lists are a read of their own (owner decision D142). When they were not read for
+        // every issue, that is said of them and of these two tables alone: the first two tables do not rest
+        // on them, and the lines above say nothing of commits. Nothing is written for rows with no issue,
+        // whose counts are 0 whatever was read (owner decision D131).
+        if (sprintRows.Concat(betweenSprints).Any(row => row.CommitLinkCoverage == PullRequestCoverageStates.Partial && row.IssueCount > 0))
+        {
+            report.Append("- The commits Jira lists are not held for every issue as the issue is now: what Jira says of an issue's commits could not be read, or was not asked for since the issue was fetched or last changed. ")
+                .Append("So a number in the third and the fourth table may be short of what Jira has, and \"not known\" stands in them where the store holds nothing: that is not a count of zero. ")
+                .Append("The first two tables do not rest on those commits.\n");
+        }
+
+        report
+            .Append("- The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, ")
+            .Append("whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. ")
+            .Append("An issue is counted once: under one pull request when one of those histories holds such a commit, under several when more than one does, and under none when none does and everything that could hold one was read whole. ")
+            .Append("The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, ")
+            .Append("or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; ")
+            .Append("or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. ")
+            .Append("An issue for which Jira lists no commit is in none of the four. \"Not known\" stands in these tables as in the first two: it is not a count of zero.\n")
+
+            // A commit that was found was found in the histories the store holds (owner decision D144). Where the search for it
+            // was not of everything, that says nothing of the pull requests that were not read: so the
+            // section never says that one pull request alone holds a commit, and says here that more may.
+            .Append(sprintRows.Concat(betweenSprints).Any(row => row.MoreCandidatesPossibleIssueCount > 0)
+                ? "- For some of the issues counted under one pull request or under several, the search was not of everything, for one of the reasons just given: more pull requests may hold such a commit than were found.\n"
+                : "")
+            .Append("- A pull request that holds such a commit is a candidate for the issue and no more: a commit two things share does not say that the pull request is the issue's. ")
+            .Append("Holding the commit does not put it among the issue's pull requests in the first two tables, gives the issue no first commit time and no offset, and never makes it the issue's first pull request; ")
+            .Append("and it takes no pull request from an issue that has one by its key or by a link. ")
+            .Append("The last column counts the issues of which a pull request that is the issue's own, by a key or a link, holds such a commit: there the commit agrees with the key or the link, and the pull request is still counted once.\n")
+
+            // How current the commits are is said only where it is known that they were read (owner decision
+            // D137, which speaks of what Jira links to an issue): while they are not held for every issue,
+            // the line above says that instead.
+            .Append(sprintRows.Concat(betweenSprints).Any(row => row.CommitLinkCoverage != PullRequestCoverageStates.Partial)
+                ? "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
+                    + "A commit that names an issue without moving that time is seen at the next backfill.\n"
+                : "");
     }
 
     /// <summary>
@@ -1196,6 +1277,16 @@ public static class SprintReport
         public long? CommitBeforeEntryCount { get; init; }
         public long? CommitAtEntryCount { get; init; }
         public long? CommitAfterEntryCount { get; init; }
+        /// <summary>"partial" while the commits Jira lists were not read for every issue, whatever <see cref="Coverage"/> says of the hosts and of the pull request links.</summary>
+        public string CommitLinkCoverage { get; init; } = "";
+        /// <summary>What the search for the commits Jira lists for an issue came to, as numbers of issues, and how many issues have such a commit in a pull request of their own. Null where the row does not rest on a full read and the store holds none.</summary>
+        public long? SingleCandidateIssueCount { get; init; }
+        public long? MultipleCandidatesIssueCount { get; init; }
+        public long? NoCandidateIssueCount { get; init; }
+        public long? CandidateLookupIncompleteIssueCount { get; init; }
+        public long? CandidateCorroboratesIssueCount { get; init; }
+        /// <summary>How many issues with a commit found in one or several pull requests were found by a search that was not of everything, so that more pull requests may hold it.</summary>
+        public long? MoreCandidatesPossibleIssueCount { get; init; }
     }
 
     private sealed class DataQualityRow

@@ -44,14 +44,44 @@
 -- two times, before any rounding (owner decision D129): an offset of two minutes before the entry is a
 -- commit before it, though a report prints the offset as 0.0.
 --
--- coverage says what the counts rest on: 'complete' when every source of the evidence (first_commit_source:
--- each pull request host, and Jira's development links) was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
+-- coverage says what the counts up to here rest on: 'complete' when every source of that evidence
+-- (first_commit_source: each pull request host, and Jira's development links, which are the pull requests
+-- Jira lists) was read whole, and 'partial' otherwise, also when a host's pull requests are collected from a start date
 -- and the sprint began before it (owner decision D124; the row with no sprint is 'partial' whenever there is
 -- such a date). Under 'complete' a count of nothing is 0. Under 'partial' a count other than issue_count is
 -- null where the row has issues and the store holds nothing for the count: what a source that was not read
 -- would add is not known, and is not zero. A row with no issue in it has 0 in every count, also under
 -- 'partial': a count over no issues rests on no source (owner decision D131). The CTE resting says which of
 -- the two a row is, once, for every count column: a column written with v.complete follows the rule.
+--
+-- The five counts after those are of the commits Jira lists among an issue's development links, each looked
+-- for by its SHA in the commit history of every stored pull request of a configured repository
+-- (first_commit_issue.candidate_lookup; GLOSSARY: Issue). A pull request that holds such a commit is a
+-- candidate for the issue and is not thereby the issue's: it is in none of the counts before these.
+-- single_candidate_issue_count is how many issues have such a commit in one of the histories the store
+-- holds, and multiple_candidates_issue_count how many have one in more than one of them. Both say what was
+-- found: more_candidates_possible_issue_count is how many of those issues were found by a search that was
+-- not of everything (first_commit_issue.candidate_search_whole is 0), so that more pull requests may hold
+-- the commit than were found. no_candidate_issue_count is how many have a
+-- commit Jira lists that no pull request holds, after a search of everything that could hold it: the issue's
+-- commits are held as it is now, every stored history was read whole, and every pull request host was read
+-- whole and has no start date. A start date counts whichever sprint the row is of: a pull request of any age
+-- can hold the commit (SharedCommitCandidates.cs decides all of it, for each issue).
+-- candidate_lookup_incomplete_issue_count is how many issues the search could not be finished for: no pull
+-- request was found, and a stored history was not read whole, or a host was not read whole or has a start
+-- date, or the commits Jira lists for the issue are not held as it is now, so that it is not known which they
+-- are. An issue is in at most one of the four, and
+-- in none when its commits are held as it is now and there are none. candidate_corroborates_issue_count is how
+-- many issues have a pull request attributed to them by a key or a link that holds such a commit as well:
+-- the commit agrees with that route, and the pull request is one pull request in every count above.
+--
+-- commit_link_coverage says what those counts rest on beside coverage: 'complete' when the commits Jira
+-- lists were read for every issue (the row 'jira commit links' of first_commit_source is 'read'), and
+-- 'partial' otherwise. The commits are a read of their own (owner decision D142): it can have failed while
+-- the pull request links were read, and then coverage and every count before these are as they are without
+-- any commit. Those counts follow the rule for a count of nothing (null where the row has issues, 0 in a
+-- row with none) when either coverage or commit_link_coverage is 'partial'; the counts before them follow
+-- it by coverage alone.
 --
 -- No count is withheld for the number of people behind it (ADR-0009). The view reads no person, and gives
 -- no issue key, pull request number, commit SHA or time of any one issue.
@@ -72,9 +102,17 @@ population AS (
         WHERE b.is_work = 1
     )
 ),
+covered AS (
+    SELECT w.sprint_id,
+           COALESCE(MIN(s.source = 'jira commit links' OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS complete,
+           COALESCE(MIN(s.source <> 'jira commit links' OR s.state = 'read'), 0) AS commits_complete
+    FROM counted_in w
+    LEFT JOIN first_commit_source s ON 1 = 1
+    GROUP BY w.sprint_id
+),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup, e.candidate_search_whole
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
@@ -91,22 +129,23 @@ counted AS (
            SUM(m.work_observed_by IS NOT NULL)    AS work_observed_issue_count,
            SUM(m.offset_days < 0)                 AS commit_before_entry_count,
            SUM(m.offset_days = 0)                 AS commit_at_entry_count,
-           SUM(m.offset_days > 0)                 AS commit_after_entry_count
+           SUM(m.offset_days > 0)                 AS commit_after_entry_count,
+           SUM(COALESCE(m.candidate_lookup = 'single candidate', 0))    AS single_candidate_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'multiple candidates', 0)) AS multiple_candidates_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'no candidate', 0))        AS no_candidate_issue_count,
+           SUM(COALESCE(m.candidate_lookup = 'incomplete', 0))          AS candidate_lookup_incomplete_issue_count,
+           SUM(m.corroborating_pr_count > 0)                            AS candidate_corroborates_issue_count,
+           SUM(COALESCE(m.candidate_lookup IN ('single candidate', 'multiple candidates') AND m.candidate_search_whole = 0, 0)) AS more_candidates_possible_issue_count
     FROM member m
     GROUP BY m.population, m.sprint_id
-),
-covered AS (
-    SELECT w.sprint_id,
-           COALESCE(MIN(s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from))), 0) AS complete
-    FROM counted_in w
-    LEFT JOIN first_commit_source s ON 1 = 1
-    GROUP BY w.sprint_id
 ),
 resting AS (
     SELECT w.sprint_id,
            p.population,
            d.complete AS read_whole,
-           (d.complete = 1 OR NOT EXISTS (SELECT 1 FROM counted c WHERE c.sprint_id IS w.sprint_id AND c.population = p.population)) AS complete
+           d.commits_complete AS commits_read_whole,
+           (d.complete = 1 OR NOT EXISTS (SELECT 1 FROM counted c WHERE c.sprint_id IS w.sprint_id AND c.population = p.population)) AS complete,
+           ((d.complete = 1 AND d.commits_complete = 1) OR NOT EXISTS (SELECT 1 FROM counted c WHERE c.sprint_id IS w.sprint_id AND c.population = p.population)) AS candidates_complete
     FROM counted_in w
     CROSS JOIN population p
     JOIN covered d ON d.sprint_id IS w.sprint_id
@@ -126,7 +165,14 @@ SELECT w.sprint_id,
        f.median_days * 24 AS median_offset_hours,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_before_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_before_entry_count, 0), 0) END AS commit_before_entry_count,
        CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_at_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_at_entry_count, 0), 0) END AS commit_at_entry_count,
-       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count
+       CASE WHEN p.population <> 'brief start' THEN NULL WHEN v.complete = 1 THEN COALESCE(c.commit_after_entry_count, 0) ELSE NULLIF(COALESCE(c.commit_after_entry_count, 0), 0) END AS commit_after_entry_count,
+       CASE WHEN v.commits_read_whole = 1 THEN 'complete' ELSE 'partial' END AS commit_link_coverage,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.single_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.single_candidate_issue_count, 0), 0) END AS single_candidate_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.multiple_candidates_issue_count, 0) ELSE NULLIF(COALESCE(c.multiple_candidates_issue_count, 0), 0) END AS multiple_candidates_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.no_candidate_issue_count, 0) ELSE NULLIF(COALESCE(c.no_candidate_issue_count, 0), 0) END AS no_candidate_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_lookup_incomplete_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_lookup_incomplete_issue_count, 0), 0) END AS candidate_lookup_incomplete_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.candidate_corroborates_issue_count, 0) ELSE NULLIF(COALESCE(c.candidate_corroborates_issue_count, 0), 0) END AS candidate_corroborates_issue_count,
+       CASE WHEN v.candidates_complete = 1 THEN COALESCE(c.more_candidates_possible_issue_count, 0) ELSE NULLIF(COALESCE(c.more_candidates_possible_issue_count, 0), 0) END AS more_candidates_possible_issue_count
 FROM counted_in w
 CROSS JOIN population p
 JOIN resting v ON v.sprint_id IS w.sprint_id AND v.population = p.population
