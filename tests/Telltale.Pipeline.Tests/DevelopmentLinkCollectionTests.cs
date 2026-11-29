@@ -47,7 +47,9 @@ public class DevelopmentLinkCollectionTests
     /// <summary>What the report says under its table of what was read of a kind of Jira's links that is not held for an issue in the sprint's rows.</summary>
     private static string NotHeldForEveryIssue(string what) =>
         $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
-        + "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n";
+        + (what == "The pull requests Jira lists"
+            ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
+            : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n");
 
     /// <summary>
     /// The evidence turned on, sprint 41, and <paramref name="count"/> issues delivered in it, FAKE-1 onwards.
@@ -662,20 +664,32 @@ public class DevelopmentLinkCollectionTests
     }
 
     [Test]
-    public async Task An_issue_that_is_not_delivered_and_whose_links_cannot_be_read_makes_no_row_read_in_part()
+    [Arguments("not delivered")]
+    [Arguments("of a type left out")]
+    public async Task An_issue_that_is_in_no_row_and_whose_links_cannot_be_read_makes_no_row_read_in_part(string theOther)
     {
-        // Owner decision D138. GitHub is read whole and has no start date. Nothing was delivered in sprint
-        // 41. FAKE-1 is delivered between the sprints and has a linked pull request; FAKE-2 is not delivered,
-        // and its links are refused. An issue makes read in part the rows of the sprint it was delivered
-        // in, and an issue that is not delivered is in no row.
+        // Owner decision D138. GitHub is read whole and has no start date. FAKE-1 is delivered between the
+        // sprints and has a linked pull request. FAKE-2's links are refused, and FAKE-2 is in no row: it is
+        // not delivered, or it is delivered in sprint 41 and of a type the setting leaves out. An issue
+        // makes read in part the rows of the sprint it was delivered in, and this one is in none.
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
-        TurnOn(pipeline);
         var github = FakeGitHub.For(pipeline);
         AddIssueDeliveredBetweenSprints(pipeline, "FAKE-1");
         github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 16, 10)).Commit(Sha(1), authored: Local(2026, 1, 15, 12));
         pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7401));
-        var second = pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9)).Id;
+        var other = pipeline.Jira.AddIssue("FAKE-2", Local(2026, 1, 6, 9));
+        if (theOther == "of a type left out")
+        {
+            TurnOn(pipeline, FakeIssueType.Spike.Id);
+            other.OfType(FakeIssueType.Spike).AssignedTo(People.Two).InSprints(41).Moved(Local(2026, 1, 7, 9), Workflow.Development).Moved(Local(2026, 1, 9, 9), Workflow.Done);
+        }
+        else
+        {
+            TurnOn(pipeline);
+        }
+
+        var second = other.Id;
         pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == second,
             StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
 
@@ -688,7 +702,7 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<string>("SELECT COALESCE(sprint_id, 'none') || ': ' || coverage || ', ' || commit_link_coverage FROM first_commit_evidence_per_sprint WHERE population = 'delivered' ORDER BY sprint_id IS NULL, sprint_id")).ToArray())
             .IsEquivalentTo(new[] { "41: complete, complete", "42: complete, complete", "none: complete, complete" });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains(BetweenSprintsTableHead + "| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
+        await Assert.That(section).Contains(BetweenSprintsTableHead + (theOther == "of a type left out" ? "| All issues but the types left out" : "| All issues") + " | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
         await Assert.That(section).DoesNotContain("were not all read").And.DoesNotContain("not known").And.DoesNotContain("not held for every issue");
         await Assert.That(section).Contains("| Pull requests Jira lists | held for every issue | held for every issue |\n| Commits Jira lists | held for every issue | held for every issue |\n");
     }

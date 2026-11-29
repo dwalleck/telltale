@@ -95,7 +95,9 @@ public class WhatWasReadTests
 
     private static string NotHeldForEveryIssue(string what) =>
         $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
-        + "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n";
+        + (what == "The pull requests Jira lists"
+            ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
+            : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n");
 
     /// <summary>
     /// Sprints 41 and 42 and three issues, each with one pull request that Jira lists for it and with that
@@ -226,9 +228,9 @@ public class WhatWasReadTests
     }
 
     [Test]
-    [Arguments("FAKE-1", "| 41 | complete | partial |\n| 42 | complete | complete |\n| NULL | complete | complete |\n", "not held for every issue | held for every issue")]
-    [Arguments("FAKE-3", "| 41 | complete | complete |\n| 42 | complete | complete |\n| NULL | complete | partial |\n", "held for every issue | not held for every issue")]
-    public async Task An_issue_whose_commits_could_not_be_read_makes_read_in_part_only_the_numbers_of_the_commits_and_only_for_the_rows_it_is_delivered_in(string issue, string coverages, string cells)
+    [Arguments("FAKE-1", "| 41 | complete | partial |\n| 42 | complete | complete |\n| NULL | complete | complete |\n", "not held for every issue | held for every issue", false)]
+    [Arguments("FAKE-3", "| 41 | complete | complete |\n| 42 | complete | complete |\n| NULL | complete | partial |\n", "held for every issue | not held for every issue", true)]
+    public async Task An_issue_whose_commits_could_not_be_read_makes_read_in_part_only_the_numbers_of_the_commits_and_only_for_the_rows_it_is_delivered_in(string issue, string coverages, string cells, bool inSprint42sReportToo)
     {
         // Owner decisions D138 and D142. Jira refuses the commits it lists for one issue: FAKE-1, delivered in
         // sprint 41, or FAKE-3, delivered between the sprints. Its pull request links are read.
@@ -258,9 +260,9 @@ public class WhatWasReadTests
         // Sprint 42's report says it of the commits only when the issue is one delivered between sprints,
         // whose rows are in every report.
         var of42 = SectionOf(await pipeline.ReadReportAsync(42));
-        await Assert.That(of42.Contains(CommitsAsOfTheLastChange, StringComparison.Ordinal)).IsEqualTo(issue == "FAKE-1");
-        await Assert.That(of42.Contains(CommitsNotHeld, StringComparison.Ordinal)).IsEqualTo(issue == "FAKE-3");
-        await Assert.That(of42).Contains(issue == "FAKE-3"
+        await Assert.That(of42.Contains(CommitsAsOfTheLastChange, StringComparison.Ordinal)).IsEqualTo(!inSprint42sReportToo);
+        await Assert.That(of42.Contains(CommitsNotHeld, StringComparison.Ordinal)).IsEqualTo(inSprint42sReportToo);
+        await Assert.That(of42).Contains(inSprint42sReportToo
             ? "| Commits Jira lists | held for every issue | not held for every issue |\n"
             : "| Commits Jira lists | held for every issue | held for every issue |\n");
     }
@@ -424,7 +426,7 @@ public class WhatWasReadTests
             + "\n"
             + SourcesExplained
             + "- The pull requests Jira lists: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and every sprint's rows are read in part for it. What the store holds of them was read then or earlier.\n"
-            + "- The commits Jira lists: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and every sprint's rows are read in part for it. What the store holds of them was read then or earlier.\n");
+            + "- The commits Jira lists: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and in every sprint the numbers that rest on the commits are read in part for it. What the store holds of them was read then or earlier.\n");
     }
 
     [Test]

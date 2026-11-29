@@ -308,6 +308,12 @@ public class WhereCoverageStopsOnBothHostsTests
         await Assert.That(queried).Contains("| conflicting_attribution_issue_count |").And.Contains("| any_route_issue_count |").And.Contains("| jira development links |");
         await Assert.That((github.PullRequests.Count, ado.PullRequests.Count)).IsEqualTo((9, 5));
 
+        // The store does hold what is looked for: the keys, the commits, and the moments in the form it
+        // writes a time in. So their absence from the report and from what query prints is not for want
+        // of anything to show.
+        var store = (await pipeline.ReadAllFilesAsync())["store.db"];
+        await Assert.That(store).Contains("FAKE-12").And.Contains(Sha(13)).And.Contains("2026-01-07T16:00:00.000Z").And.Contains("2026-01-05T18:00");
+
         // No issue's key, no pull request's number, no commit and no moment of any one issue. Every such
         // moment in sprint 41 but one is on a day strictly inside it (the 6th to the 18th of January), and
         // no such day is written anywhere, in any form of a time; nor are the days of the issue of sprint

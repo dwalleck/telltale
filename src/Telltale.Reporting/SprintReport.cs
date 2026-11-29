@@ -767,13 +767,22 @@ public static class SprintReport
             var states = source.Select(row => row.State).ToHashSet(StringComparer.Ordinal);
             if (IsOfJira(source.Key))
             {
-                var what = source.Key == FirstCommitSources.JiraDevelopmentLinks ? "The pull requests Jira lists" : "The commits Jira lists";
+                // The two kinds are read apart, and what rests on each differs (owner decision D142): every
+                // number of the first two tables rests on the pull requests, and only the numbers of the
+                // commits on the commits. So what an issue that is not held, or a failed read, makes read in
+                // part is said for each kind in its own words.
+                var ofLinks = source.Key == FirstCommitSources.JiraDevelopmentLinks;
+                var what = ofLinks ? "The pull requests Jira lists" : "The commits Jira lists";
                 report
                     .Append(!states.Contains(PullRequestCoverageStates.Partial) ? "" :
                         $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
-                        + "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n")
+                        + (ofLinks
+                            ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
+                            : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n"))
                     .Append(!states.Contains(PullRequestCoverageStates.FailedRead) ? "" :
-                        $"- {what}: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and every sprint's rows are read in part for it. What the store holds of them was read then or earlier.\n")
+                        $"- {what}: their last read failed, and the command that read them said how. So they are not held for every issue in the store, and "
+                        + (ofLinks ? "every sprint's rows are read in part for it. " : "in every sprint the numbers that rest on the commits are read in part for it. ")
+                        + "What the store holds of them was read then or earlier.\n")
                     .Append(!states.Contains(PullRequestCoverageStates.NotRead) ? "" :
                         $"- {what} are not read yet: no read of them has ended or failed.\n");
                 continue;

@@ -221,14 +221,20 @@ public class WhereCoverageStopsTests
     }
 
     [Test]
-    public async Task With_everything_read_the_line_on_what_the_store_holds_is_not_written_and_a_row_with_no_issue_has_zeros_also_while_the_host_could_not_be_read()
+    public async Task With_everything_read_no_line_says_that_the_reasons_are_by_what_the_store_holds()
     {
-        // The defining case alone, read whole: no reason is by what the store holds only.
-        await using var whole = new PipelineHarness();
-        AddDefiningCase(whole);
-        await whole.RunAllAsync(["run", "--sprint", "41"]);
-        await Assert.That(SectionOf(await whole.ReadReportAsync(41))).Contains(ReasonsTableHead + "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n").And.DoesNotContain("by what the store holds");
+        // The defining case alone, read whole: its one issue has a first commit time.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
 
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(ReasonsTableHead + "| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n").And.DoesNotContain("by what the store holds");
+    }
+
+    [Test]
+    public async Task A_row_with_no_issue_has_zero_under_every_reason_also_while_the_host_could_not_be_read_and_no_line_says_otherwise()
+    {
         // Owner decision D131. The one delivered issue is of a type left out and GitHub refuses its list: no
         // row has an issue, every count is 0, and no line says that a reason is by what the store holds.
         await using var pipeline = new PipelineHarness();
