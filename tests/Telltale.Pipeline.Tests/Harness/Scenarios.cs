@@ -1,33 +1,18 @@
-using System.Text.Json.Nodes;
 using static Telltale.Tests.Shared.TeamTime;
 
 namespace Telltale.Pipeline.Tests.Harness;
 
 /// <summary>
-/// Fixtures more than one test class is set in, defined once: the <c>minimumGroupSize</c> setting as the
-/// configuration file writes it, sprints of two working weeks, and issues that run a fixed course through a
-/// sprint. A test class brings them in with <c>using static</c> and adds what only it needs.
+/// Fixtures more than one test class is set in, defined once: sprints of two working weeks, and issues that
+/// run a fixed course through a sprint. A test class brings them in with <c>using static</c> and adds what only it needs.
 /// Sprint 41 starts on Monday 5 January 2026, sprint 42 on the 19th and sprint 43 on 2 February.
 /// </summary>
 public static class Scenarios
 {
-    /// <summary>The <c>minimumGroupSize</c> setting with the two numbers, for <see cref="PipelineHarness.Config"/>.</summary>
-    public static JsonObject MinimumGroupSize(int team, int assigneesBehindAFigure) =>
-        new() { ["team"] = team, ["assigneesBehindAFigure"] = assigneesBehindAFigure };
-
-    /// <summary>A harness whose configuration turns small-group suppression off: both numbers zero.</summary>
-    public static PipelineHarness SuppressionOff(DateTimeOffset? now = null)
-    {
-        var pipeline = new PipelineHarness(now);
-        pipeline.Config["minimumGroupSize"] = MinimumGroupSize(team: 0, assigneesBehindAFigure: 0);
-        return pipeline;
-    }
-
     /// <summary>
     /// Sprint 41 with four people, one delivered 3-point issue each: created as the sprint starts (Monday
     /// 5 January 09:00), in development from Tuesday 09:00, done Thursday 09:00. So one business day in New and
-    /// a cycle of two days, each. Four assignees are fewer than the default team of five: a sprint the default
-    /// numbers withhold whole.
+    /// a cycle of two days, each.
     /// </summary>
     public static void AddSprint41WithFourAssignees(FakeJira jira)
     {

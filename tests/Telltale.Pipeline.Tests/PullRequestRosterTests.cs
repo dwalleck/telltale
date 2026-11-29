@@ -35,7 +35,7 @@ public class PullRequestRosterTests
     [Test]
     public async Task With_a_roster_that_cannot_be_read_the_run_goes_on_and_gives_the_merge_figure_and_neither_review_figure()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12))
@@ -79,7 +79,7 @@ public class PullRequestRosterTests
     {
         // The pull request is stored, without its reviews: the notice must not repeat the failure's own
         // closing words, which are true only of a read that stops there.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Merged(Local(2026, 1, 22, 12));
@@ -100,7 +100,7 @@ public class PullRequestRosterTests
         // Review 2, finding 8. The roster is GitHub's first request, so a fault on the way there is reported
         // at once. It says nothing about the team: the read ends as any failed read does, to be run again,
         // and no pull request is stored as one whose reviews wait for a readable team.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 21, 12));
@@ -124,7 +124,7 @@ public class PullRequestRosterTests
     [Test]
     public async Task A_roster_that_fails_at_a_later_sync_withholds_the_review_figures_already_given_until_it_is_read_again()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 21, 12));
@@ -173,7 +173,7 @@ public class PullRequestRosterTests
         // Pull request 1 is stored while the roster cannot be read: without its reviews. Then the start date
         // is set after its last update, so the list pass leaves it out. Its reviews are asked for all the
         // same: while it stays unread, neither review figure is given for the whole host.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12))
@@ -205,7 +205,7 @@ public class PullRequestRosterTests
     [Test]
     public async Task Without_an_ops_team_configured_there_is_no_roster_to_read_and_every_figure_is_given()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Config["github"]!.AsObject().Remove("opsTeam");

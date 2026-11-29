@@ -15,10 +15,10 @@ public class PullRequestReopenedTests
 {
     private const string WaitingAndClosed = "SELECT sprint_id, host_scope, waiting, closed_without_review FROM pr_without_review_per_sprint ORDER BY sprint_id;";
 
-    /// <summary>Suppression off, sprint 41 closed and sprint 42 running, on Tuesday 27 January at noon.</summary>
+    /// <summary>Sprint 41 closed and sprint 42 running, on Tuesday 27 January at noon.</summary>
     private static PipelineHarness InSprint42()
     {
-        var pipeline = SuppressionOff(Local(2026, 1, 27, 12));
+        var pipeline = new PipelineHarness(Local(2026, 1, 27, 12));
         pipeline.Jira.AddSprint41();
         pipeline.Jira.AddSprint42(stillRunning: true);
         return pipeline;

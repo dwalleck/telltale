@@ -28,9 +28,9 @@ public static class IdentityHash
     public static string SaltFingerprint(string salt) => Of("telltale salt fingerprint", salt);
 
     /// <summary>
-    /// Stops when the people in a store were hashed with another salt than <paramref name="salt"/>: counted
-    /// under two salts, one person is two distinct assignees, and the minimum group size counts distinct
-    /// assignees (ADR-0003). <paramref name="storedFingerprint"/> is what the store records (null: it holds nobody yet).
+    /// Stops when the people in a store were hashed with another salt than <paramref name="salt"/>: hashed
+    /// under two salts, one person is two people in the store, and a pull request's author is then no longer
+    /// told from its reviewers (ADR-0003). <paramref name="storedFingerprint"/> is what the store records (null: it holds nobody yet).
     /// </summary>
     public static void RequireSaltOf(string? storedFingerprint, string salt) => RequireSameSalt(storedFingerprint, SaltFingerprint(salt));
 

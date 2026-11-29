@@ -40,9 +40,8 @@
 -- exactly one row of its measure and host scope. Read one sprint with sprint_id = '...', or leave these rows
 -- out with sprint_id IS NOT NULL.
 --
--- Pull request figures are not subject to the minimum group size (owner decision D114): this view applies
--- neither check, whatever minimum_group_size says, and has no suppressed flag. It is not grouped by person
--- and reads no person: the derived rows it is built from carry no author.
+-- No pull request figure is withheld for the number of people behind it (ADR-0009). The view is not grouped
+-- by person and reads no person: the derived rows it is built from carry no author.
 CREATE VIEW pr_timing_per_sprint AS
 WITH counted_in AS (
     SELECT s.sprint_id, s.started FROM sprint_window s

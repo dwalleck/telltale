@@ -16,7 +16,7 @@ public class PullRequestApprovalTests
     /// <summary>A harness on Tuesday 10 February 2026 with the checks off, sprints 41 to 43 and a synthetic GitHub. No Jira issue is in it.</summary>
     private static (PipelineHarness Pipeline, FakeGitHub GitHub) ThreeSprints()
     {
-        var pipeline = SuppressionOff(Local(2026, 2, 10, 12));
+        var pipeline = new PipelineHarness(Local(2026, 2, 10, 12));
         pipeline.Jira.AddSprints41And42();
         pipeline.Jira.AddSprint(43, "Fake Sprint 43", Local(2026, 2, 2, 10), Local(2026, 2, 16, 9));
         return (pipeline, FakeGitHub.For(pipeline));

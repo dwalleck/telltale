@@ -34,8 +34,8 @@
 -- is 'read'. One thing that leaves open: GitHub's start date bounds the last update, so a pull request left
 -- open and untouched since before the date is not in the store, and is in no sprint's waiting number.
 --
--- Like the pull request figures, these counts are not subject to the minimum group size (owner decision
--- D114): the view applies neither check and has no suppressed flag. It reads no person.
+-- Like the pull request figures, these counts are not withheld for the number of people behind them
+-- (ADR-0009). The view reads no person.
 CREATE VIEW pr_without_review_per_sprint AS
 WITH host_scope AS (
     SELECT s.sprint_id,

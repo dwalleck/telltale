@@ -13,7 +13,6 @@ public class PullRequestTimingTests
         await using var pipeline = new PipelineHarness(Local(2026, 2, 2, 12));
         pipeline.Jira.AddSprints41And42(); // No Jira issues or development links.
         pipeline.Jira.AddSprint(43, "Fake Sprint 43", Local(2026, 2, 2, 10), Local(2026, 2, 16, 9));
-        pipeline.Config["minimumGroupSize"] = new JsonObject { ["team"] = 0, ["assigneesBehindAFigure"] = 0 };
         pipeline.Config["github"] = JsonNode.Parse("""{"repositories":["fake/sample"],"opsTeam":"fake/ops"}""");
 
         var merged = false;

@@ -19,7 +19,7 @@ public class PullRequestHostClockAheadTests
 
     private static PipelineHarness InTheRunningSprint()
     {
-        var pipeline = SuppressionOff(Local(2026, 1, 21, 12));
+        var pipeline = new PipelineHarness(Local(2026, 1, 21, 12));
         pipeline.Jira.AddSprint41();
         pipeline.Jira.AddSprint42(stillRunning: true);
         return pipeline;

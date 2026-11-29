@@ -8,21 +8,18 @@ using Telltale.Pipeline.Tests.Harness;
 
 const string Usage =
     """
-    Usage: seed-store <directory> [--force] [--minimum-group-size <team>,<assignees behind a figure>]
-                      [--brief-visit-threshold <status>=<minutes>]...
+    Usage: seed-store <directory> [--force] [--brief-visit-threshold <status>=<minutes>]...
 
       <directory>              The working directory to seed. It must be empty or not exist, and outside any
                                checkout of the Telltale repository.
       --force                  Seed a directory that is not empty: config/telltale.json and the store in data/
                                are replaced, and every other file is left as it is.
-      --minimum-group-size     Written as minimumGroupSize, for example 0,0. Left out, the tool's defaults apply.
       --brief-visit-threshold  Written under briefVisitThresholds, for example development=5. May be repeated.
                                A status is its ID or its name without "Fake".
     """;
 
 string? directory = null;
 var force = false;
-JsonObject? minimumGroupSize = null;
 JsonObject? briefVisitThresholds = null;
 
 for (var index = 0; index < args.Length; index++)
@@ -40,7 +37,7 @@ for (var index = 0; index < args.Length; index++)
     {
         force = true;
     }
-    else if (arg is "--minimum-group-size" or "--brief-visit-threshold")
+    else if (arg == "--brief-visit-threshold")
     {
         if (++index == args.Length)
         {
@@ -48,42 +45,27 @@ for (var index = 0; index < args.Length; index++)
         }
 
         var value = args[index];
-        if (arg == "--minimum-group-size")
+        var (name, minutes) = value.Split('=') is [var left, var right] ? (left, right) : (value, "");
+        var status = Workflow.BoardOrder.FirstOrDefault(status =>
+            status.Id == name || string.Equals(status.DefaultName, $"Fake {name}", StringComparison.OrdinalIgnoreCase));
+        if (status is null)
         {
-            var numbers = value.Split(',');
-            if (numbers.Length != 2
-                || !int.TryParse(numbers[0], NumberStyles.None, CultureInfo.InvariantCulture, out var team)
-                || !int.TryParse(numbers[1], NumberStyles.None, CultureInfo.InvariantCulture, out var behindAFigure))
-            {
-                return Refuse($"--minimum-group-size takes two whole numbers of zero or more, as in 5,3; got '{value}'.");
-            }
-
-            minimumGroupSize = Scenarios.MinimumGroupSize(team, behindAFigure);
+            return Refuse($"--brief-visit-threshold takes <status>=<minutes>, as in development=5; '{name}' is not a status of the synthetic board.\n{StatusList()}");
         }
-        else
+
+        // The number is written as it was typed (0.5, 1e-9), so the tool's own rules for a threshold decide.
+        if (!IsJsonNumber(minutes, out var threshold))
         {
-            var (name, minutes) = value.Split('=') is [var left, var right] ? (left, right) : (value, "");
-            var status = Workflow.BoardOrder.FirstOrDefault(status =>
-                status.Id == name || string.Equals(status.DefaultName, $"Fake {name}", StringComparison.OrdinalIgnoreCase));
-            if (status is null)
-            {
-                return Refuse($"--brief-visit-threshold takes <status>=<minutes>, as in development=5; '{name}' is not a status of the synthetic board.\n{StatusList()}");
-            }
-
-            // The number is written as it was typed (0.5, 1e-9), so the tool's own rules for a threshold decide.
-            if (!IsJsonNumber(minutes, out var threshold))
-            {
-                return Refuse($"--brief-visit-threshold takes <status>=<minutes>, as in development=5; '{minutes}' is not a number.");
-            }
-
-            briefVisitThresholds ??= [];
-            if (briefVisitThresholds.ContainsKey(status.Id))
-            {
-                return Refuse($"--brief-visit-threshold lists {status.DefaultName} twice.");
-            }
-
-            briefVisitThresholds[status.Id] = threshold;
+            return Refuse($"--brief-visit-threshold takes <status>=<minutes>, as in development=5; '{minutes}' is not a number.");
         }
+
+        briefVisitThresholds ??= [];
+        if (briefVisitThresholds.ContainsKey(status.Id))
+        {
+            return Refuse($"--brief-visit-threshold lists {status.DefaultName} twice.");
+        }
+
+        briefVisitThresholds[status.Id] = threshold;
     }
     else if (arg.StartsWith('-') || directory is not null)
     {
@@ -121,7 +103,7 @@ if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(director
     RemoveSeed(directory);
 }
 
-var exit = await SeededStore.WriteAsync(directory, minimumGroupSize, briefVisitThresholds, TextWriter.Null, Console.Error);
+var exit = await SeededStore.WriteAsync(directory, briefVisitThresholds, TextWriter.Null, Console.Error);
 if (exit != 0)
 {
     // Nothing half-seeded is left behind, so the same command line can be corrected and run again.

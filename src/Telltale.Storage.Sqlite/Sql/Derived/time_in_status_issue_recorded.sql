@@ -1,4 +1,4 @@
--- Not a metric view: one row per issue, which only the views that apply the minimum group size may read.
+-- Not a metric view: one row per issue, which only the metric views may read (no query reads a row per issue).
 -- It says, once, which issues were in a status's time in status row for a sprint before any brief visit was
 -- left out (GLOSSARY: Treatment): those that spent business time in the status as recorded (owner decision
 -- D21). The brief visit count is measured against these rows under either treatment (owner decision D93), so

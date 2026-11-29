@@ -5,27 +5,27 @@ namespace Telltale.Pipeline.Tests;
 
 /// <summary>
 /// <c>query</c> runs the owner's SQL over the metric views and prints the rows (story 45; owner decision D48).
-/// It is the one path for ad hoc SQL on which the suppression rule holds: the query reads the views' rows and
-/// nothing else in the store. Sprint 41 has a team of four and sprint 42 a team of five.
+/// It is the one path for ad hoc SQL that reads no person's hash and no issue key (ADR-0009): the query reads
+/// the views' rows and nothing else in the store. Sprint 41 has a team of four and sprint 42 a team of five.
 /// </summary>
 public class QueryCommandTests
 {
     [Test]
-    public async Task Query_prints_the_rows_of_a_metric_view_as_a_markdown_table_and_a_withheld_figure_as_null()
+    public async Task Query_prints_the_rows_of_a_metric_view_as_a_markdown_table_and_a_value_the_view_does_not_have_as_null()
     {
         await using var pipeline = new PipelineHarness();
         await FillAndDeriveAsync(pipeline);
 
-        var exit = await pipeline.RunAsync("query", "SELECT sprint_id, sprint_name, delivered_count, suppressed FROM delivered_per_sprint ORDER BY sprint_id;");
+        var exit = await pipeline.RunAsync("query", "SELECT sprint_id, sprint_name, delivered_count, NULLIF(sprint_id, sprint_id) AS no_value FROM delivered_per_sprint ORDER BY sprint_id;");
 
         await Assert.That(pipeline.Error.ToString()).IsEmpty();
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(pipeline.Out.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             """
-            | sprint_id | sprint_name | delivered_count | suppressed |
+            | sprint_id | sprint_name | delivered_count | no_value |
             | --- | --- | --- | --- |
-            | 41 | Fake Sprint 41 | NULL | 1 |
-            | 42 | Fake \*Sprint\* 42 | 5 | 0 |
+            | 41 | Fake Sprint 41 | 4 | NULL |
+            | 42 | Fake \*Sprint\* 42 | 5 | NULL |
 
             """.ReplaceLineEndings("\n"));
     }
@@ -37,7 +37,7 @@ public class QueryCommandTests
         await FillAndDeriveAsync(pipeline);
 
         var figures = await pipeline.RunAsync("query", "SELECT point_bucket, issue_count, median_business_days / 3 AS third FROM cycle_time_per_sprint_and_bucket WHERE sprint_id = '42';");
-        var nothing = await pipeline.RunAsync("query", "SELECT sprint_id, team_suppressed FROM sprint_team WHERE sprint_id = '99';");
+        var nothing = await pipeline.RunAsync("query", "SELECT sprint_id, delivered_count FROM delivered_per_sprint WHERE sprint_id = '99';");
 
         await Assert.That(figures).IsEqualTo(0);
         await Assert.That(nothing).IsEqualTo(0);
@@ -46,7 +46,7 @@ public class QueryCommandTests
             | point_bucket | issue_count | third |
             | --- | --- | --- |
             | 3 | 5 | 0.6666666666666666 |
-            | sprint_id | team_suppressed |
+            | sprint_id | delivered_count |
             | --- | --- |
 
             """.ReplaceLineEndings("\n"));
@@ -58,7 +58,7 @@ public class QueryCommandTests
         await using var pipeline = new PipelineHarness();
         await FillAndDeriveAsync(pipeline);
         var file = Path.Combine(pipeline.Directory, "question.sql");
-        await File.WriteAllTextAsync(file, "-- How many sprints are short of five?\nSELECT COUNT(*) AS small_sprints\nFROM sprint_team\nWHERE team_suppressed = 1;\n");
+        await File.WriteAllTextAsync(file, "-- How many sprints delivered fewer than five issues?\nSELECT COUNT(*) AS small_sprints\nFROM delivered_per_sprint\nWHERE delivered_count < 5;\n");
 
         var exit = await pipeline.RunAsync("query", "--file", file);
 
@@ -76,7 +76,7 @@ public class QueryCommandTests
     [Arguments("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < (SELECT COUNT(*) FROM duration_sample)) SELECT x FROM n;")]
     [Arguments("SELECT d.sprint_id, (SELECT COUNT(DISTINCT assignee_hash) FROM issue) FROM delivered_per_sprint d;")]
     [Arguments("DELETE FROM delivered_per_sprint;")]
-    [Arguments("DROP VIEW sprint_team;")]
+    [Arguments("DROP VIEW delivered_per_sprint;")]
     [Arguments("SELECT sprint_id FROM delivered_per_sprint; DELETE FROM issue;")]
     [Arguments("PRAGMA table_info(issue);")]
     [Arguments("ATTACH DATABASE 'other.db' AS other;")]
@@ -207,14 +207,18 @@ public class QueryCommandTests
     }
 
     [Test]
-    public async Task The_help_of_query_says_that_opening_the_database_file_elsewhere_bypasses_the_suppression_rule()
+    public async Task The_help_of_query_says_what_the_metric_views_do_not_give_and_that_another_program_reads_every_table()
     {
         await using var pipeline = new PipelineHarness();
 
         var exit = await pipeline.RunAsync("query", "--help");
 
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(pipeline.Out.ToString().ReplaceLineEndings(" ")).Contains("Opening the database file in another program bypasses the suppression rule");
+        var help = string.Join(' ', pipeline.Out.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        await Assert.That(help).Contains("The metric views give no figure per person, no person's hash and no issue key.");
+        await Assert.That(help).Contains("Opening the database file in another program reads every table, the hashes and the issue keys included.");
+        await Assert.That(help).DoesNotContain("minimumGroupSize");
+        await Assert.That(help).DoesNotContain("suppress");
     }
 
     /// <summary>Fills the store from the board of <see cref="AddBoard"/> and derives, leaving standard output empty for the query.</summary>

@@ -30,7 +30,7 @@ public class PullRequestAuthorAfterNewSaltTests
     /// </summary>
     private static async Task<(PipelineHarness Pipeline, FakeGitHub GitHub)> StoredWithoutReviewsThenANewSaltAsync()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(9, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.AuthorOne, "COMMENTED", Local(2026, 1, 21, 12));
@@ -119,7 +119,7 @@ public class PullRequestAuthorAfterNewSaltTests
         // The first read, a read of a changed pull request, a read with nothing new, and the read of reviews
         // that an earlier sync could not read while the list has moved on past the pull request: none of them
         // asks for a single pull request, since each has the author from the list or from the stored hash.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 1;

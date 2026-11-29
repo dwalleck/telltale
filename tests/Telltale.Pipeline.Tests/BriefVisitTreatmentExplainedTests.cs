@@ -29,12 +29,7 @@ public class BriefVisitTreatmentExplainedTests
 
     private const string AShortMedian = " A short median in the time in status table does not show how many issues had a brief visit.";
 
-    private const string ACountReadsSuppressed = ReportText.BriefVisitsParagraph.ACountReadsSuppressed;
-
-    private const string ACountReadsSuppressedByTheRowBefore = ReportText.BriefVisitsParagraph.ACountReadsSuppressedByTheRowBefore;
-
-    private const string AZeroAndAWithheldCountReadAlike =
-        " A count of nothing has nobody behind it, so a zero and a withheld count both read \"suppressed\".";
+    private const string ACountOfNothingReadsZero = ReportText.BriefVisitsParagraph.ACountOfNothingReadsZero;
 
     private const string AStatusWithNoRowHasNoLine = ReportText.BriefVisitsParagraph.AStatusWithNoRowHasNoLine;
 
@@ -46,8 +41,8 @@ public class BriefVisitTreatmentExplainedTests
     private const string Footer =
         "\n---\n\n"
         + "- As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)\n"
-        + "- Issues with changelog anomalies, in the whole store: suppressed\n"
-        + "- Issues delivered between sprints, in the whole store: suppressed\n";
+        + "- Issues with changelog anomalies, in the whole store: 0\n"
+        + "- Issues delivered between sprints, in the whole store: 0\n";
 
     [Test]
     public async Task While_both_metrics_count_brief_visits_the_paragraph_is_what_it_was_plus_the_sentences_on_the_footers_cycle_time_line()
@@ -62,9 +57,9 @@ public class BriefVisitTreatmentExplainedTests
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             LastParagraphBefore
             + WhatABriefVisitIs + TheCountIsOfTheRow + T.NothingIsDone + AShortMedian
-            + ACountReadsSuppressed + AZeroAndAWithheldCountReadAlike
+            + ACountOfNothingReadsZero
             + AStatusWithNoRowHasNoLine
-            + T.TheCycleTimeLine + T.TheyAreInTheFigures + T.TheCycleNumberReadsSuppressed + T.TheCycleTimeLineWasAdded
+            + T.TheCycleTimeLine + T.TheyAreInTheFigures + T.ANumberOfNothingReadsZero + T.TheCycleTimeLineWasAdded
             + WhenTheRuleWasAdded + "\n"
             + Footer
             + "- Fake Development: 4 issues had a visit shorter than 5 minutes\n"
@@ -83,7 +78,7 @@ public class BriefVisitTreatmentExplainedTests
         // The sentences are in the report once, and the report without them is the report as it was before
         // they were written, to the byte.
         var report = await pipeline.ReadReportAsync(41);
-        var sentences = T.TheCycleTimeLine + T.TheyAreInTheFigures + T.TheCycleNumberReadsSuppressed + T.TheCycleTimeLineWasAdded;
+        var sentences = T.TheCycleTimeLine + T.TheyAreInTheFigures + T.ANumberOfNothingReadsZero + T.TheCycleTimeLineWasAdded;
         await Assert.That(report.Replace(sentences, "")).IsEqualTo(TheReportBeforeTheSentences.ReplaceLineEndings("\n"));
         await Assert.That(report.Split(sentences).Length).IsEqualTo(2);
     }
@@ -118,18 +113,17 @@ public class BriefVisitTreatmentExplainedTests
         - Durations are in business days: days that are neither a weekend nor a company holiday, each counted in full (24 hours) in the team's time zone (America/Chicago). Calendar days are shown alongside: elapsed time divided by 24 hours.
         - Cycle time runs from an issue's first entry into a work status to its last entry into a done status, for delivered issues only. It belongs to the sprint in which the issue was delivered.
         - The median is the middle value, or the mean of the two middle values. The P85 is the smallest value with at least 85% of the values at or below it.
-        - Time in status includes delivered and unfinished issues in statuses before done, clipped to the sprint window and each issue's membership intervals. An issue counts toward a status only if it spent more than zero business days there. Total business days sum that time across all contributing issues, including repeated visits; this is accumulated issue time, not effort or the sprint's elapsed duration. Totals and medians use the same privacy rules.
-        - A figure is shown only where it cannot show one person's work. The team of a sprint is the distinct assignees of every issue that was a member of the sprint or was delivered in it. When the team is smaller than five, the delivered count and both tables read "suppressed", with no rows. With a team of five or more, a row with fewer than three distinct assignees behind it keeps its issue count and reads "suppressed" for its figures, and the delivered count reads "suppressed" when fewer than three distinct assignees are among the delivered issues, and the cycle time table then reads "suppressed" as well, with no rows, because the number of its rows and their counts (the delivered issues that have a cycle time) would each give a lower bound of the withheld count. The time in status table of such a sprint keeps its counts: they count every issue that spent time in a status, delivered or not, so the count of a late status can be close to the withheld delivered count. The footer's two counts of the whole store read "suppressed" when the issues in the whole store have fewer than five distinct assignees, or fewer than three are among the issues counted.
-        - An assignee is a Jira account as of the last sync, so a bot or a person's second account counts as a person. An unassigned issue counts toward nobody.
+        - Time in status includes delivered and unfinished issues in statuses before done, clipped to the sprint window and each issue's membership intervals. An issue counts toward a status only if it spent more than zero business days there. Total business days sum that time across all contributing issues, including repeated visits; this is accumulated issue time, not effort or the sprint's elapsed duration.
+        - No person is named in this report, and no figure in it is grouped by person. Person fields are hashed before they are stored.
         - An interval that is still open (an issue still in a status, a sprint not yet completed) ends at the as-of time below.
         - Work that has since been removed from Jira stays in the figures until the next backfill.
-        - A brief visit is one unbroken stay in a status that ended and was shorter than the status's threshold. It is measured in clock time over the issue's whole history: weekends and holidays count, and the stay is not clipped to the sprint. For each status the configuration file lists (briefVisitThresholds), the footer gives how many of the issues in the status's time in status row had a brief visit during the time the row counts. Brief visits are counted and nothing more: no duration was excluded or corrected because of one, and every other figure is what it would be without the count. A short median in the time in status table does not show how many issues had a brief visit. A count reads "suppressed" when its row in the time in status table reads "suppressed" for its figures, or when fewer than three distinct assignees are among the issues counted. A count of nothing has nobody behind it, so a zero and a withheld count both read "suppressed". A listed status with no row in the time in status table has no line, and a sprint whose team is smaller than five has no line for any listed status. This rule was added on 2026-11-12, after the first run on real data: the thresholds were chosen with knowledge of results, and the counts describe data quality and are not a success criterion.
+        - A brief visit is one unbroken stay in a status that ended and was shorter than the status's threshold. It is measured in clock time over the issue's whole history: weekends and holidays count, and the stay is not clipped to the sprint. For each status the configuration file lists (briefVisitThresholds), the footer gives how many of the issues in the status's time in status row had a brief visit during the time the row counts. Brief visits are counted and nothing more: no duration was excluded or corrected because of one, and every other figure is what it would be without the count. A short median in the time in status table does not show how many issues had a brief visit. A count of nothing reads 0. A listed status with no row in the time in status table has no line. This rule was added on 2026-11-12, after the first run on real data: the thresholds were chosen with knowledge of results, and the counts describe data quality and are not a success criterion.
 
         ---
 
         - As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)
-        - Issues with changelog anomalies, in the whole store: suppressed
-        - Issues delivered between sprints, in the whole store: suppressed
+        - Issues with changelog anomalies, in the whole store: 0
+        - Issues delivered between sprints, in the whole store: 0
         - Fake Development: 4 issues had a visit shorter than 5 minutes
         - Delivered issues whose cycle starts with a brief visit, which are in the cycle time figures: 4
 
@@ -148,11 +142,11 @@ public class BriefVisitTreatmentExplainedTests
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             LastParagraphBefore
             + WhatABriefVisitIs + TheCountIsOfTheRow + T.NothingIsDone + AShortMedian
-            + ACountReadsSuppressed + AZeroAndAWithheldCountReadAlike
+            + ACountOfNothingReadsZero
             + AStatusWithNoRowHasNoLine
             + WhenTheRuleWasAdded + "\n"
             + Footer
-            + "- Fake New: issues with a visit shorter than 5 minutes: suppressed\n");
+            + "- Fake New: 0 issues had a visit shorter than 5 minutes\n");
     }
 
     [Test]
@@ -172,10 +166,10 @@ public class BriefVisitTreatmentExplainedTests
             + T.TimeInStatusIsLeftOut
             + T.Why
             + T.WhatLeavingOutDoesNotDo + AShortMedian
-            + ACountReadsSuppressedByTheRowBefore + AZeroAndAWithheldCountReadAlike
-            + T.TheSecondNumber + T.TheSecondNumberReadsSuppressed
+            + ACountOfNothingReadsZero
+            + T.TheSecondNumber + T.TheSecondNumberReadsZero
             + AStatusWithNoRowBeforeHasNoLine
-            + T.TheCycleTimeLine + T.TheyAreInTheFigures + T.TheCycleNumberReadsSuppressed + T.TheCycleTimeLineWasAdded
+            + T.TheCycleTimeLine + T.TheyAreInTheFigures + T.ANumberOfNothingReadsZero + T.TheCycleTimeLineWasAdded
             + WhenTheRuleWasAdded
             + T.WhenLeavingOutWasAdded("time in status is") + "\n"
             + Footer
@@ -202,9 +196,9 @@ public class BriefVisitTreatmentExplainedTests
             + T.CycleTimeIsLeftOut
             + T.Why + T.WhyForACycle
             + T.WhatLeavingOutDoesNotDo + AShortMedian
-            + ACountReadsSuppressed + AZeroAndAWithheldCountReadAlike
+            + ACountOfNothingReadsZero
             + AStatusWithNoRowHasNoLine
-            + T.TheCycleTimeLine + T.TheyHaveNoCycleTime + T.TheCycleNumberReadsSuppressed + T.TheCycleTimeLineWasAdded
+            + T.TheCycleTimeLine + T.TheyHaveNoCycleTime + T.ANumberOfNothingReadsZero + T.TheCycleTimeLineWasAdded
             + WhenTheRuleWasAdded
             + T.WhenLeavingOutWasAdded("cycle time is") + "\n"
             + Footer
@@ -229,10 +223,10 @@ public class BriefVisitTreatmentExplainedTests
             + T.TimeInStatusIsLeftOut + T.CycleTimeIsLeftOut
             + T.Why + T.WhyForACycle
             + T.WhatLeavingOutDoesNotDo + AShortMedian
-            + ACountReadsSuppressedByTheRowBefore + AZeroAndAWithheldCountReadAlike
-            + T.TheSecondNumber + T.TheSecondNumberReadsSuppressed
+            + ACountOfNothingReadsZero
+            + T.TheSecondNumber + T.TheSecondNumberReadsZero
             + AStatusWithNoRowBeforeHasNoLine
-            + T.TheCycleTimeLine + T.TheyHaveNoCycleTime + T.TheCycleNumberReadsSuppressed + T.TheCycleTimeLineWasAdded
+            + T.TheCycleTimeLine + T.TheyHaveNoCycleTime + T.ANumberOfNothingReadsZero + T.TheCycleTimeLineWasAdded
             + WhenTheRuleWasAdded
             + T.WhenLeavingOutWasAdded("time in status and cycle time are") + "\n"
             + Footer
@@ -241,23 +235,7 @@ public class BriefVisitTreatmentExplainedTests
     }
 
     [Test]
-    [Arguments(5, 3,
-        " It reads \"suppressed\" when fewer than three distinct assignees are among the issues left out, and so also when nobody was left out.",
-        " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than five, when fewer than three distinct assignees are among the issues it counts, and when it is nothing.",
-        "suppressed")]
-    [Arguments(0, 2,
-        " It reads \"suppressed\" when fewer than two distinct assignees are among the issues left out, and so also when nobody was left out.",
-        " Its number reads \"suppressed\" when the sprint's delivered count does, when fewer than two distinct assignees are among the issues it counts, and when it is nothing.",
-        "suppressed")]
-    [Arguments(5, 0,
-        " It is not withheld either, and reads 0 when nobody was left out.",
-        " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than five, and a number of nothing reads 0.",
-        "0")]
-    [Arguments(0, 0,
-        " It is not withheld either, and reads 0 when nobody was left out.",
-        " Its number is not withheld, and a number of nothing reads 0.",
-        "0")]
-    public async Task What_the_paragraph_says_of_a_number_of_nothing_is_what_the_footer_reads_by_the_numbers_in_force(int team, int assigneesBehindAFigure, string theSecondNumberReads, string theCycleNumberReads, string nothingReads)
+    public async Task What_the_paragraph_says_of_a_number_of_nothing_is_what_the_footer_reads()
     {
         // Nobody had a brief visit: three people's issues did two days in Development and were done. So
         // nothing was left out of the Development row, and no cycle starts with a brief visit.
@@ -271,38 +249,13 @@ public class BriefVisitTreatmentExplainedTests
 
         ListDevelopment(pipeline);
         LeaveBriefVisitsOutOfBoth(pipeline);
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
         var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains(T.TheSecondNumber + theSecondNumberReads + " A listed status that had no row");
-        await Assert.That(report).Contains(T.TheCycleTimeLine + T.TheyHaveNoCycleTime + theCycleNumberReads + T.TheCycleTimeLineWasAdded + WhenTheRuleWasAdded);
-        await Assert.That(report).EndsWith(ReportText.LeftOutOfTheRow(nothingReads) + "\n" + ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime(nothingReads));
-    }
-
-    [Test]
-    [Arguments(5, 3)]
-    [Arguments(5, 0)]
-    public async Task A_sprint_short_of_a_team_has_the_cycle_time_line_reading_suppressed_as_the_paragraph_says(int team, int assigneesBehindAFigure)
-    {
-        // Four people, each with a delivered issue whose cycle starts with a brief visit, and no fifth.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprint41();
-        foreach (var (person, number) in People.Team.Take(4).Select((person, index) => (person, index + 1)))
-        {
-            Scenarios.CaughtUp(pipeline.Jira, $"FAKE-{number}", person);
-        }
-
-        ListDevelopment(pipeline);
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\nDelivered issues: suppressed\n");
-        await Assert.That(report).Contains(" Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than five, ");
-        await Assert.That(report).EndsWith(Footer + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+        await Assert.That(report).Contains(T.TheSecondNumber + " It reads 0 when nobody was left out." + " A listed status that had no row");
+        await Assert.That(report).Contains(T.TheCycleTimeLine + T.TheyHaveNoCycleTime + " A number of nothing reads 0." + T.TheCycleTimeLineWasAdded + WhenTheRuleWasAdded);
+        await Assert.That(report).EndsWith(ReportText.LeftOutOfTheRow("0") + "\n" + ReportText.CyclesThatStartWithBriefVisitAndHaveNoCycleTime("0"));
     }
 
     private static void ListDevelopment(PipelineHarness pipeline) =>

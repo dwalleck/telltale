@@ -50,7 +50,7 @@ The current rule, in one place, is the "Minimum group size" entry of `GLOSSARY.m
 
 D5 to D56 describe the rule with its default numbers, five and three. They apply with whatever numbers are configured (D64 to D66). D64 to D69 were made on 2026-11-12, after the first run on real data; their reason is in ADR-0008.
 
-**Retired on 2026-11-28 by D115 (ADR-0009): the minimum group size is removed.** The rows below are kept as the dated record. They describe the code until `.scratch/remove-minimum-group-size` is built, and no new figure follows them.
+**Retired on 2026-11-28 by D115 (ADR-0009): the minimum group size is removed,** from the decisions and, on the same day, from the code (`.scratch/remove-minimum-group-size/issues/`). The rows below are kept as the dated record. Nothing in the tool follows them any more.
 
 - Retired whole, in this section: D5, D6, D36, D41, D42, D44, D45, D47, D49, D50, D53 to D56, D64 to D67, D69 and D114. Under "Data quality": D62, D77 to D79, D94, D95, D97 to D99 and D106. Under "Commands, configuration and secrets": D70.
 - Retired in part: D68 stands for the hashing and for the fields that are never stored, and its "no per-person view" is replaced by D115. D82 stands for the fact that assignee history is not collected; the checks it speaks of are gone. D87, D101 and D112 stand, apart from what they say of a table or a number that reads `suppressed`.

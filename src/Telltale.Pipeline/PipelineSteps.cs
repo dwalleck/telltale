@@ -39,7 +39,6 @@ public sealed class PipelineSteps
     private readonly ITelltaleStore _store;
     private readonly CollectionSecrets? _secrets;
     private readonly Lazy<string?> _saltAtHand;
-    private bool _withheldBaselineSprintsNamed;
 
     /// <param name="environment">The outside world.</param>
     /// <param name="settings">The checked configuration.</param>
@@ -221,16 +220,13 @@ public sealed class PipelineSteps
             await _environment.Notices.WriteLineAsync($"{SprintWindows.ClosedWithoutAnEnd(sprintId)}: no delivery is counted in it, and it cannot be reported or be a baseline sprint.");
         }
 
-        await NameWithheldBaselineSprintsAsync(NumbersInForce.Of(source), cancellationToken);
-
         if (derived.Anomalies.Count == 0)
         {
             return;
         }
 
-        // The totals and the per-issue lines are written whatever the report's footer does with its count:
-        // the footer withholds it for a small store or too few assignees (three by default), and this log goes to the
-        // operator, who holds the store and its per-issue derived tables anyway.
+        // The totals and the per-issue lines go to the operator, who holds the store and its per-issue derived
+        // tables anyway. The report's footer gives the count of issues alone.
 
         var unseen = derived.Anomalies.Where(anomaly => !previous.Contains((anomaly.IssueId, anomaly.Message))).ToList();
         var issues = derived.Anomalies.Select(anomaly => anomaly.IssueId).Distinct(StringComparer.Ordinal).Count();
@@ -359,31 +355,8 @@ public sealed class PipelineSteps
 
         BaselineSprintRules.RequireWithinWhatWasFetched(starts, _settings.BaselineSprintIds, completeFrom);
 
-        // What the derived data was built under, from its record: read once, for the console and the report.
-        await NameWithheldBaselineSprintsAsync(NumbersInForce.Of(derivedFrom), cancellationToken);
         var path = await SprintReport.WriteAsync(_store, sprint, _settings.TimeZone, [.. _settings.BaselineSprintIds.Order(StringComparer.Ordinal)], derivedFrom, _environment.ReportDirectory, cancellationToken);
         await _environment.Out.WriteLineAsync($"Wrote {path}");
-    }
-
-    /// <summary>
-    /// Owner decisions D50, D56: a baseline sprint whose delivered count is withheld stops nothing. The views
-    /// withhold every baseline figure, and the console says which sprint is why: when the derived data is
-    /// rebuilt, and when a report is written from it. Once for one pipeline, so a run says it once.
-    /// <paramref name="numbers"/> are the ones the derived data was built under.
-    /// </summary>
-    private async Task NameWithheldBaselineSprintsAsync(NumbersInForce numbers, CancellationToken cancellationToken)
-    {
-        if (_withheldBaselineSprintsNamed)
-        {
-            return;
-        }
-
-        _withheldBaselineSprintsNamed = true;
-        var withheld = await BaselineSprintRules.ReadWithheldAsync(_store, cancellationToken);
-        if (withheld.Count > 0)
-        {
-            await _environment.Notices.WriteLineAsync(BaselineSprintRules.WithheldOnTheConsole(withheld, numbers));
-        }
     }
 
     /// <summary>
@@ -446,15 +419,6 @@ public sealed class PipelineSteps
             // Deriving again is the remedy only for a list derive would accept; otherwise say what derive would.
             RequireBaselineSprints(await _store.ReadRawAsync(cancellationToken), completeFrom);
             throw new UserFacingException("baselineSprintIds in the configuration file changed since the derived data was built. Run derive first.");
-        }
-
-        // The views withhold by the numbers the last derive recorded (minimum_group_size). Under other numbers
-        // they would show, or withhold, what the configuration no longer says. Deriving again is all it takes:
-        // the numbers decide nothing about what is fetched.
-        if (derivedFrom.MinimumTeam != current.MinimumTeam
-            || derivedFrom.MinimumAssigneesBehindAFigure != current.MinimumAssigneesBehindAFigure)
-        {
-            throw new UserFacingException("minimumGroupSize in the configuration file changed since the derived data was built. Run derive first.");
         }
 
         // brief_visit and the view over it were built under the thresholds the last derive recorded. Deriving

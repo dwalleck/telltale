@@ -32,7 +32,7 @@ public class PullRequestRepositoryReaddedTests
         // Five pull requests, two a page, the lowest number updated last: pages (1, 2), (3, 4), (5). The
         // reviews are read by number, and the limit is used up at pull request 3, for an hour: 1 and 2 are
         // stored, 3 to 5 are not, and the read failed.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Jira.Handler.On(HttpMethod.Get, "/api/v3/repos/" + OtherRepository + "/pulls", StubHttpHandler.Json("[]"));
@@ -87,7 +87,7 @@ public class PullRequestRepositoryReaddedTests
     {
         // The other repository alone is read first, and the host is 'read'. Then the sample repository is
         // listed, and the read of it stops at pull request 3.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Jira.Handler.On(HttpMethod.Get, "/api/v3/repos/" + OtherRepository + "/pulls", StubHttpHandler.Json("[]"));

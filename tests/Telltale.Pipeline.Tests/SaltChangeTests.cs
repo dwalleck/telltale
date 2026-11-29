@@ -5,8 +5,8 @@ using static Telltale.Tests.Shared.TeamTime;
 namespace Telltale.Pipeline.Tests;
 
 /// <summary>
-/// Every person hash in the store is made with one salt. The minimum group size counts distinct hashes
-/// (ADR-0003), so a person hashed under two salts would count as two people.
+/// Every person hash in the store is made with one salt (ADR-0003): a person hashed under two salts would be
+/// two people in the store, and a pull request's author would no longer be told from its reviewers.
 /// </summary>
 public class SaltChangeTests
 {

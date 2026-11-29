@@ -15,8 +15,8 @@
 -- reopen_count is the number of transitions out of a done status, for every issue, delivered or not.
 -- starts_with_brief_visit is 1 when the issue is delivered and its cycle starts with a brief visit (GLOSSARY:
 -- Brief visit; owner decision D90): the stay that begins at the cycle's start is a brief visit under its
--- status's threshold. Derive decides (Cycles.cs); cycle_starts_with_brief_visit_per_sprint counts the issues
--- and applies the minimum group size. It is 0 for every issue when no status is listed. It is set whatever
+-- status's threshold. Derive decides (Cycles.cs); cycle_starts_with_brief_visit_per_sprint counts the issues.
+-- It is 0 for every issue when no status is listed. It is set whatever
 -- the treatment for cycle time, also for an issue whose cycle time was left out for it, so that the number of
 -- such issues is the same under either treatment (owner decision D87). It is a flag and nothing else: no
 -- duration, no time.

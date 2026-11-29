@@ -6,9 +6,9 @@ filter: '/*/*/TimeInStatusTableTests/*'
 file: src/Telltale.Reporting/SprintReport.cs
 expectedMatches: 1
 find: |-
-      private static string Days(long suppressed, double? days) => Figure(suppressed, days?.ToString("F1", CultureInfo.InvariantCulture));
+  private static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
 replace: |-
-      private static string Days(long suppressed, double? days) => Figure(suppressed, (days is { } exact ? Math.Truncate(exact * 10) / 10 : (double?)null)?.ToString("F1", CultureInfo.InvariantCulture));
+  private static string Days(double days) => (Math.Truncate(days * 10) / 10).ToString("F1", CultureInfo.InvariantCulture);
 ---
 # fin-m2: a duration is cut to one decimal place instead of rounded
 
@@ -19,3 +19,4 @@ Claim (B14): a median that is not a round number is shown rounded to one decimal
 - Verified 2026-11-12 at a198e06: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored.
 - Verified 2026-11-12 at cf5da5b: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored.
 - Verified 2026-11-12 at bc92ab3: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored.
+- Re-pointed 2026-11-28 to the code without the minimum group size (ADR-0009); the mutated logic is the same.

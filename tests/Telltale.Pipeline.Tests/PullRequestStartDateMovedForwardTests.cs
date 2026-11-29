@@ -22,7 +22,7 @@ public class PullRequestStartDateMovedForwardTests
     [Test]
     public async Task A_stored_open_pull_request_that_closed_before_the_new_start_date_is_stored_as_closed_and_no_longer_counted_as_waiting()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Config["github"]!["collectFrom"] = "2026-01-10";
@@ -44,7 +44,7 @@ public class PullRequestStartDateMovedForwardTests
     public async Task A_page_of_pull_requests_too_old_to_collect_does_not_end_the_list_before_a_stored_one_further_down_and_none_of_them_is_asked_for()
     {
         // Two a page. 1 to 4 were last updated before the first start date and are never stored; 5 is stored, open.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 2;
@@ -77,7 +77,7 @@ public class PullRequestStartDateMovedForwardTests
     [Test]
     public async Task On_Azure_DevOps_a_stored_pull_request_closed_before_the_new_start_date_is_brought_up_to_date_and_one_never_stored_is_never_asked_for()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         await using var _ = pipeline;
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);

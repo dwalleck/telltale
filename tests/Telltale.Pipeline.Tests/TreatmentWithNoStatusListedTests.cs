@@ -48,7 +48,7 @@ public class TreatmentWithNoStatusListedTests
         // Byte for byte, as both were written at the same fixed time; and every table and view of the store
         // holds the same, the record of the settings included.
         await Assert.That(await written.ReadReportBytesAsync(41)).IsEqualTo(await absent.ReadReportBytesAsync(41));
-        await Assert.That(await absent.ReadReportAsync(41)).EndsWith("\n- Issues delivered between sprints, in the whole store: suppressed\n");
+        await Assert.That(await absent.ReadReportAsync(41)).EndsWith("\n- Issues delivered between sprints, in the whole store: 0\n");
         await Assert.That(await written.ReadStoreContentAsync()).IsEqualTo(await absent.ReadStoreContentAsync());
         await Assert.That(written.Error.ToString()).IsEqualTo(absent.Error.ToString());
     }

@@ -83,7 +83,7 @@ public interface ITelltaleStore
     /// Runs a query over metric views, and only over them: a query that reads a raw or derived table, or
     /// anything else in the store, throws <see cref="InvalidOperationException"/>. <typeparamref name="T"/> is a class with <c>init</c> properties
     /// named like the columns (<c>delivered_count</c> maps to <c>DeliveredCount</c>); counts are <c>long</c>.
-    /// A figure a view withholds (ADR-0003) is null, so map figures to nullable properties.
+    /// A figure a view does not have is null, so map figures to nullable properties.
     /// </summary>
     Task<IReadOnlyList<T>> QueryViewsAsync<T>(string sql, object? parameters = null, CancellationToken cancellationToken = default);
 
@@ -98,7 +98,6 @@ public interface ITelltaleStore
 
 /// <summary>
 /// The answer to a query over the metric views: the column names, and each row's values in column order. A
-/// value is a <c>long</c>, a <c>double</c>, a <c>string</c>, or null where the view gives none, which is
-/// where it withholds a figure.
+/// value is a <c>long</c>, a <c>double</c>, a <c>string</c>, or null where the view gives none.
 /// </summary>
 public sealed record ViewRows(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows);

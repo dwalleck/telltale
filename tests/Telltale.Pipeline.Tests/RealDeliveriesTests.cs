@@ -262,7 +262,7 @@ public class RealDeliveriesTests
         pipeline.Jira.AddSprint41();
         var story = FinishedInSprint(pipeline.Jira, "FAKE-1");
 
-        // Five people with an issue each in the sprint, so its delivered count is shown (SuppressionTests).
+        // Five people with an issue each in the sprint.
         var team = string.Join(",\n", People.Team.Select((person, index) => $$"""
               {"id":"90090{{index}}","key":"FAKE-90{{index}}","fields":{"issuetype":{"id":"800001","subtask":false,"hierarchyLevel":0},"created":"2026-01-02T15:00:00.000+0000","updated":"2026-01-02T15:00:00.000+0000","status":{"id":"{{Workflow.New.Id}}"},"assignee":{"accountId":"{{person.AccountId}}"},"{{FakeJira.SprintFieldId}}":[{"id":41}] } }
             """));

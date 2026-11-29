@@ -17,7 +17,7 @@ Start with `docs/context/handoff.md`: it explains where this project came from, 
 
 - **No names.** A person is stored only as a salted hash computed at import (ADR-0003, ADR-0005). No store, report, query result or message holds a name, an email address or an account name, and no issue key, pull request number or branch name appears beside a person's results.
 - **Results grouped by person are pseudonymous and are not for leadership** (ADR-0009). A Jira or pull request figure may be grouped by person under a stable person label. Such results stay out of the sprint report and the Confluence page, and a label is never resolved to a name for anyone but that person. None is built yet. Grouping AI usage by person is undecided.
-- **There is no minimum group size** (ADR-0009). No figure is withheld for the number of people behind it. The code still has the rule until `.scratch/remove-minimum-group-size` is built; no new figure implements it.
+- **There is no minimum group size** (ADR-0009). No figure is withheld for the number of people behind it, and no new figure may withhold one.
 - Metric definitions live in `docs/context/pilot-plan.md` and the glossary. Changing a definition is a commit with a reason, because the git history is the dated record that criteria were set before results existed.
 
 ## Working in the code

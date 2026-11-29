@@ -10,7 +10,7 @@ namespace Telltale.Pipeline.Tests;
 /// <summary>
 /// What a report says about brief visits besides the counts (GLOSSARY: Brief visit; owner decisions D58 to
 /// D63): a paragraph of the method note, printed only when a status is listed under
-/// <c>briefVisitThresholds</c>, and worded by the minimum group size's numbers in force (D67). It also covers
+/// <c>briefVisitThresholds</c>. It also covers
 /// what listing a status must not change: the console of <c>derive</c> and <c>run</c>, the footer's changelog
 /// anomaly count, and the baseline columns. Sprint 41 runs from Monday 5 January 2026, 09:00, to Monday the
 /// 19th, 10:00. Its team is five people, each with an issue that stays in New; four of them also have an
@@ -28,22 +28,14 @@ public class BriefVisitsExplainedTests
         + ReportText.Treatment.NothingIsDone
         + " A short median in the time in status table does not show how many issues had a brief visit.";
 
-    private const string AZeroAndAWithheldCountReadAlike =
-        " A count of nothing has nobody behind it, so a zero and a withheld count both read \"suppressed\".";
+    private const string ACountOfNothingReadsZero = ReportText.BriefVisitsParagraph.ACountOfNothingReadsZero;
 
-    private const string WithheldUnderTwo =
-        " A count reads \"suppressed\" when its row in the time in status table reads \"suppressed\" for its figures, or when fewer than two distinct assignees are among the issues counted.";
+    private const string AStatusWithNoRowHasNoLine = ReportText.BriefVisitsParagraph.AStatusWithNoRowHasNoLine;
 
-    private const string WithheldUnderOne =
-        " A count reads \"suppressed\" when its row in the time in status table reads \"suppressed\" for its figures, or when fewer than one distinct assignee is among the issues counted.";
-
-    private const string AStatusWithNoRowHasNoLine = " A listed status with no row in the time in status table has no line";
-
-    // The sentences on the footer's cycle time line, which the footer has here because Development is a work
-    // status. What the number reads in place of a number follows the numbers in force.
+    // The sentences on the footer's cycle time line, which the footer has here because Development is a work status.
     private const string TheCycleTimeLine = ReportText.Treatment.TheCycleTimeLine + ReportText.Treatment.TheyAreInTheFigures;
 
-    private const string TheCycleNumberReadsSuppressed = ReportText.Treatment.TheCycleNumberReadsSuppressed + ReportText.Treatment.TheCycleTimeLineWasAdded;
+    private const string ANumberOfNothingReadsZero = ReportText.Treatment.ANumberOfNothingReadsZero;
 
     private const string WhenTheRuleWasAdded =
         " This rule was added on 2026-11-12, after the first run on real data: the thresholds were chosen with knowledge of results, and the counts describe data quality and are not a success criterion.\n";
@@ -54,8 +46,8 @@ public class BriefVisitsExplainedTests
         ---
 
         - As-of time: 2026-02-03 12:00 -06:00 (America/Chicago)
-        - Issues with changelog anomalies, in the whole store: suppressed
-        - Issues delivered between sprints, in the whole store: suppressed
+        - Issues with changelog anomalies, in the whole store: 0
+        - Issues delivered between sprints, in the whole store: 0
 
         """;
 
@@ -71,10 +63,9 @@ public class BriefVisitsExplainedTests
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             LastParagraphBefore
             + WhatABriefVisitIs
-            + ReportText.BriefVisitsParagraph.ACountReadsSuppressed
-            + AZeroAndAWithheldCountReadAlike
-            + ReportText.BriefVisitsParagraph.AStatusWithNoRowHasNoLine
-            + TheCycleTimeLine + TheCycleNumberReadsSuppressed
+            + ACountOfNothingReadsZero
+            + AStatusWithNoRowHasNoLine
+            + TheCycleTimeLine + ANumberOfNothingReadsZero + ReportText.Treatment.TheCycleTimeLineWasAdded
             + WhenTheRuleWasAdded
             + Footer.ReplaceLineEndings("\n")
             + "- Fake Development: 4 issues had a visit shorter than 5 minutes\n"
@@ -82,27 +73,7 @@ public class BriefVisitsExplainedTests
     }
 
     [Test]
-    [Arguments(5, 3, " The footer's two counts of the whole store read \"suppressed\" when the issues in the whole store have fewer than five distinct assignees, or fewer than three are among the issues counted.\n")]
-    [Arguments(0, 3, " The footer's two counts of the whole store read \"suppressed\" when fewer than three distinct assignees are among the issues counted. No figure is withheld for the size of a sprint's team.\n")]
-    [Arguments(5, 0, " The footer's two counts of the whole store read \"suppressed\" when the issues in the whole store have fewer than five distinct assignees.\n")]
-    public async Task With_a_status_listed_the_method_note_says_which_two_counts_of_the_footer_its_sentence_is_about(int team, int assigneesBehindAFigure, string sentence)
-    {
-        // The footer then has more counts than two, and the brief visit counts are withheld by another rule
-        // than the one this sentence gives (review finding F6 of ticket 01; decision bv-D14 for the words).
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithFourCaughtUpIssuesInADevelopmentRowOfFive(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains(sentence);
-        await Assert.That(report).DoesNotContain("The footer's two counts read");
-    }
-
-    [Test]
-    public async Task A_sprint_with_no_brief_visit_line_has_the_same_sentence_on_the_two_counts_when_a_status_is_listed()
+    public async Task A_sprint_with_no_brief_visit_line_still_has_the_paragraph_when_a_status_is_listed()
     {
         // Review is listed and nobody of sprint 41 was ever in Review here, so the footer has no brief visit line.
         await using var pipeline = new PipelineHarness();
@@ -114,71 +85,39 @@ public class BriefVisitsExplainedTests
 
         var report = await pipeline.ReadReportAsync(41);
         // Review is a work status, so the footer has its cycle time line, and no delivered issue to count.
-        await Assert.That(report).EndsWith(WhenTheRuleWasAdded + Footer.ReplaceLineEndings("\n") + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(report).Contains(" The footer's two counts of the whole store read \"suppressed\" when the issues in the whole store have fewer than five distinct assignees, or fewer than three are among the issues counted.\n");
+        await Assert.That(report).EndsWith(WhenTheRuleWasAdded + Footer.ReplaceLineEndings("\n") + ReportText.CyclesThatStartWithBriefVisit("0"));
+        await Assert.That(report).Contains("\n- A brief visit is ");
     }
 
     [Test]
-    [Arguments(4, 2, WithheldUnderTwo + AZeroAndAWithheldCountReadAlike + AStatusWithNoRowHasNoLine + ", and a sprint whose team is smaller than four has no line for any listed status." + TheCycleTimeLine + " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than four, when fewer than two distinct assignees are among the issues it counts, and when it is nothing." + ReportText.Treatment.TheCycleTimeLineWasAdded, "4 issues had")]
-    [Arguments(1, 1, WithheldUnderOne + AZeroAndAWithheldCountReadAlike + AStatusWithNoRowHasNoLine + ", and a sprint whose team is smaller than one has no line for any listed status." + TheCycleTimeLine + " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than one, when fewer than one distinct assignee is among the issues it counts, and when it is nothing." + ReportText.Treatment.TheCycleTimeLineWasAdded, "4 issues had")]
-    [Arguments(0, 2, WithheldUnderTwo + AZeroAndAWithheldCountReadAlike + AStatusWithNoRowHasNoLine + "." + TheCycleTimeLine + " Its number reads \"suppressed\" when the sprint's delivered count does, when fewer than two distinct assignees are among the issues it counts, and when it is nothing." + ReportText.Treatment.TheCycleTimeLineWasAdded, "4 issues had")]
-    [Arguments(4, 0, " No count is withheld for the number of assignees behind it, and a count of nothing reads 0." + AStatusWithNoRowHasNoLine + ", and a sprint whose team is smaller than four has no line for any listed status." + TheCycleTimeLine + " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than four, and a number of nothing reads 0." + ReportText.Treatment.TheCycleTimeLineWasAdded, "4 issues had")]
-    [Arguments(0, 0, " No count is withheld for group size, and a count of nothing reads 0." + AStatusWithNoRowHasNoLine + "." + TheCycleTimeLine + " Its number is not withheld, and a number of nothing reads 0." + ReportText.Treatment.TheCycleTimeLineWasAdded, "4 issues had")]
-    [Arguments(5, 5, " A count reads \"suppressed\" when its row in the time in status table reads \"suppressed\" for its figures, or when fewer than five distinct assignees are among the issues counted." + AZeroAndAWithheldCountReadAlike + AStatusWithNoRowHasNoLine + ", and a sprint whose team is smaller than five has no line for any listed status." + TheCycleTimeLine + " Its number reads \"suppressed\" when the sprint's delivered count does, as for a sprint whose team is smaller than five, when fewer than five distinct assignees are among the issues it counts, and when it is nothing." + ReportText.Treatment.TheCycleTimeLineWasAdded, "issues with")]
-    public async Task The_paragraph_says_what_a_count_reads_in_place_of_a_number_by_the_numbers_in_force(int team, int assigneesBehindAFigure, string whatACountReads, string developmentLineHas)
+    public async Task The_paragraph_says_that_a_count_of_nothing_reads_0_and_which_listed_status_has_no_line()
     {
-        // Four people are behind the four issues counted: the count is shown under every pair but five and five.
         await using var pipeline = new PipelineHarness();
         AddSprint41WithFourCaughtUpIssuesInADevelopmentRowOfFive(pipeline.Jira);
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
         var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains(LastParagraphBefore + WhatABriefVisitIs + whatACountReads + WhenTheRuleWasAdded + "\n---\n");
-        await Assert.That(report).Contains($"\n- Fake Development: {developmentLineHas} ");
+        await Assert.That(report).Contains(
+            LastParagraphBefore + WhatABriefVisitIs + ACountOfNothingReadsZero + AStatusWithNoRowHasNoLine
+            + TheCycleTimeLine + ANumberOfNothingReadsZero + ReportText.Treatment.TheCycleTimeLineWasAdded + WhenTheRuleWasAdded + "\n---\n");
+        await Assert.That(report).Contains("\n- Fake Development: 4 issues had ");
     }
 
     [Test]
-    [Arguments(5, 0, "- Fake Review: 0 issues had a visit shorter than 2 minutes\n", " reads 0.")]
-    [Arguments(5, 3, "- Fake Review: issues with a visit shorter than 2 minutes: suppressed\n", " so a zero and a withheld count both read \"suppressed\".")]
-    public async Task What_the_paragraph_says_of_a_count_of_nothing_is_what_the_footer_line_of_one_reads(int team, int assigneesBehindAFigure, string reviewLine, string paragraphSays)
+    public async Task What_the_paragraph_says_of_a_count_of_nothing_is_what_the_footer_line_of_one_reads()
     {
         // Nobody had a brief visit to Review: the four issues stayed there two days.
         await using var pipeline = new PipelineHarness();
         AddSprint41WithFourCaughtUpIssuesInADevelopmentRowOfFive(pipeline.Jira);
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5, [Workflow.Review.Id] = 2 };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team, assigneesBehindAFigure);
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
         var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).EndsWith("- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + reviewLine + ReportText.CyclesThatStartWithBriefVisit("4"));
-        await Assert.That(report).Contains(paragraphSays);
-    }
-
-    [Test]
-    public async Task A_sprint_short_of_a_team_has_the_paragraph_and_no_brief_visit_lines()
-    {
-        // Four people, and no fifth. The status is listed, so the note explains the lines the footer would have.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprint41();
-        foreach (var (person, number) in People.Team.Take(4).Select((person, index) => (person, index + 1)))
-        {
-            Scenarios.CaughtUp(pipeline.Jira, $"FAKE-{number}", person);
-        }
-
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
-            ", and a sprint whose team is smaller than five has no line for any listed status."
-            + TheCycleTimeLine + TheCycleNumberReadsSuppressed
-            + WhenTheRuleWasAdded
-            + Footer.ReplaceLineEndings("\n")
-            + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+        await Assert.That(report).EndsWith("- Fake Development: 4 issues had a visit shorter than 5 minutes\n- Fake Review: 0 issues had a visit shorter than 2 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
+        await Assert.That(report).Contains(ACountOfNothingReadsZero);
     }
 
     [Test]
@@ -197,7 +136,7 @@ public class BriefVisitsExplainedTests
 
         var report = await pipeline.ReadReportAsync(41);
         await Assert.That(report).EndsWith(LastParagraphBefore + Footer.ReplaceLineEndings("\n"));
-        await Assert.That(report).Contains(" The footer's two counts read \"suppressed\" when the issues in the whole store have fewer than five distinct assignees, or fewer than three are among the issues counted.\n");
+        await Assert.That(report).Contains(ReportText.NoPersonIsNamed);
         await Assert.That(report).DoesNotContain("brief visit");
         await Assert.That(report).DoesNotContain("briefVisitThresholds");
     }
@@ -226,7 +165,7 @@ public class BriefVisitsExplainedTests
         await Assert.That(reported).Contains(ReportText.TimeInStatusHeaderWithBaseline);
         await Assert.That(reported).Contains("\n| Fake Development | 3 | 0.0 | 0.0 | 0.0 |\n");
         await Assert.That(reported).EndsWith(
-            "- Issues delivered between sprints, in the whole store: suppressed\n"
+            "- Issues delivered between sprints, in the whole store: 0\n"
             + "- Fake Development: 3 issues had a visit shorter than 5 minutes\n"
             + ReportText.CyclesThatStartWithBriefVisit("3"));
         await Assert.That(reported).DoesNotContain("4 issues had");
@@ -234,7 +173,7 @@ public class BriefVisitsExplainedTests
 
         // The baseline sprint's count is read by reporting on that sprint.
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
-            "- Issues delivered between sprints, in the whole store: suppressed\n"
+            "- Issues delivered between sprints, in the whole store: 0\n"
             + "- Fake Development: 4 issues had a visit shorter than 5 minutes\n"
             + ReportText.CyclesThatStartWithBriefVisit("4"));
     }
@@ -274,7 +213,7 @@ public class BriefVisitsExplainedTests
 
         // The fixture is what it claims: the first store has brief visits and the second has none.
         await Assert.That(await withBriefVisits.ReadReportAsync(41)).EndsWith("\n- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
-        await Assert.That(await withNone.ReadReportAsync(41)).EndsWith("\n- Fake Development: issues with a visit shorter than 5 minutes: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
+        await Assert.That(await withNone.ReadReportAsync(41)).EndsWith("\n- Fake Development: 0 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("0"));
 
         // Standard error is where derive logs the anomalies; standard output names the report's path.
         var expectedError = ConsoleOf(withoutTheSetting.Error, withoutTheSetting);
@@ -302,11 +241,10 @@ public class BriefVisitsExplainedTests
     [Arguments(5, "5", 4)]
     public async Task The_footer_prints_a_threshold_in_plain_digits_never_with_an_exponent_and_the_view_holds_the_same_number(double minutes, string printed, int counted)
     {
-        // The four visits lasted twenty seconds. No assignee is needed behind a figure, so a count of nothing is printed too.
+        // The four visits lasted twenty seconds. A count of nothing is printed too.
         await using var pipeline = new PipelineHarness();
         AddSprint41WithFourCaughtUpIssuesInADevelopmentRowOfFive(pipeline.Jira);
         pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = minutes };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team: 5, assigneesBehindAFigure: 0);
 
         await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
 
@@ -318,7 +256,7 @@ public class BriefVisitsExplainedTests
     }
 
     [Test]
-    public async Task The_report_takes_whether_a_status_is_listed_from_the_record_of_the_derived_data_as_it_takes_the_numbers()
+    public async Task The_report_takes_whether_a_status_is_listed_from_the_record_of_the_derived_data()
     {
         // A caller of the report hands it what the derived data was built under, and nothing about brief visits
         // besides: the paragraph is there because the record says a status was listed, as the lines are.

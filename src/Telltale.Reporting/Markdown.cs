@@ -16,7 +16,7 @@ public static class Markdown
     /// character markdown or HTML gives a meaning is escaped, and a line break or other control character
     /// becomes one space, so the text can add no heading, link, image, tag or table cell and stays on its line.
     /// That includes the links markdown makes of a bare web or mail address.
-    /// A report's own cells (figures, "suppressed") hold none of these characters and pass through unchanged.
+    /// A report's own cells (figures, "none") hold none of these characters and pass through unchanged.
     /// </summary>
     public static string Text(string text)
     {
@@ -75,7 +75,7 @@ public static class Markdown
 
     /// <summary>
     /// The rows of a query over the metric views as a markdown table: a head with the column names, then one
-    /// line per row. A value the view withholds or does not have is written <c>NULL</c>; a number is written in
+    /// line per row. A value the view does not have is written <c>NULL</c>; a number is written in
     /// full, in invariant form; text is written with <see cref="Text"/>.
     /// </summary>
     public static string Table(ViewRows rows)

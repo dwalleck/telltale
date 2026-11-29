@@ -5,7 +5,8 @@ namespace Telltale.Core.Configuration;
 /// hashing salt come from the secret store. It does name the Jira site and its projects, so it is
 /// kept out of this repository, which is public (<c>.gitignore</c> lists <c>/config/</c>). Every setting
 /// here is read by something: a setting is added by the change that first uses it, so the file
-/// never accepts a value that has no effect.
+/// never accepts a value that has no effect. The one name kept for a setting that is gone,
+/// <see cref="MinimumGroupSize"/>, is refused wherever it is written.
 /// </summary>
 public sealed record TelltaleConfig
 {
@@ -41,11 +42,10 @@ public sealed record TelltaleConfig
     public IReadOnlyList<string> BaselineSprintIds { get; init; } = [];
 
     /// <summary>
-    /// The minimum group size's two numbers (GLOSSARY: Minimum group size), e.g. <c>{ "team": 5, "assigneesBehindAFigure": 3 }</c>.
-    /// The setting may be left out: then the numbers are <see cref="Configuration.MinimumGroupSize.Default"/>.
-    /// When it is present, both numbers are required.
+    /// A setting the tool no longer has (ADR-0009). It is always null: a file that has it, with whatever
+    /// value, is refused by the file's reader with <see cref="RemovedMinimumGroupSize.Refused"/>.
     /// </summary>
-    public MinimumGroupSize? MinimumGroupSize { get; init; }
+    public RemovedMinimumGroupSize? MinimumGroupSize { get; init; }
 
     /// <summary>
     /// The statuses checked for brief visits (GLOSSARY: Brief visit), by status ID, each with its threshold: the

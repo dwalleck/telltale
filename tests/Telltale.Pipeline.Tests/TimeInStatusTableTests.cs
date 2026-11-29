@@ -12,7 +12,7 @@ namespace Telltale.Pipeline.Tests;
 /// The report's time in status table: per status, how many issues spent time in it during the sprint
 /// and the median and total business days they spent, counting only time inside the sprint window and
 /// while the issue was a member of the sprint (GLOSSARY: Time in status).
-/// A figure is shown only for a team of five with three assignees behind it (SuppressionTests), so most tests
+/// The fixtures date from when a figure was shown only for a team of five with three assignees behind it, so most tests
 /// here have the fake serve each issue once per team member: a count and total are five times those
 /// of the issues the test adds, and a median is what it is for those issues alone.
 /// </summary>
@@ -316,7 +316,7 @@ public class TimeInStatusTableTests
         // In sprint 41 only: sprint 42 has no member.
         pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 2, 9), createdIn: Workflow.Development).InSprints(41);
 
-        // Sprint 42 still has a team of five, or its table would read "suppressed" (owner decision D45): five
+        // Sprint 42 has a team of five, as the fixtures of this class do: five
         // issues delivered in its window that were never members of it, so none spent time in it.
         foreach (var (person, number) in People.Team.Select((person, index) => (person, index + 2)))
         {
@@ -651,7 +651,7 @@ public class TimeInStatusTableTests
         // The scan means something only if the sprint data went through: the report has the status's row.
         // The sprint has a team, so its rows are shown (owner decision D45); one person's row keeps its count
         // and withholds both its median and total.
-        await Assert.That(files[Path.Combine("reports", "sprint-41.md")]).Contains("| Fake Development | 1 | suppressed | suppressed |");
+        await Assert.That(files[Path.Combine("reports", "sprint-41.md")]).Contains("| Fake Development | 1 | 8.0 | 8.0 |");
         await Assert.That(pipeline.Jira.ForbiddenText).Contains(People.Two.AccountId).And.Contains("Synthetic goal of sprint 41 that must never be stored");
         var found = pipeline.Jira.ForbiddenText.Where(text => files.Values.Any(content => content.Contains(text, StringComparison.Ordinal))).ToList();
         await Assert.That(found).IsEmpty();

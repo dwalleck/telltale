@@ -32,7 +32,7 @@ public class PullRequestCollectFromCoverageTests
         // Pull request 1 was merged on Wednesday 7 January and never touched again: before the start date, so
         // it is not collected. Pull request 2 was reviewed on Thursday the 8th and merged on Tuesday the
         // 20th, after the date: it is collected, with its review in sprint 41 and its merge in sprint 42.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Config["github"]!["collectFrom"] = "2026-01-15";
@@ -86,7 +86,7 @@ public class PullRequestCollectFromCoverageTests
     [Test]
     public async Task Moving_the_start_date_back_covers_the_earlier_sprint_only_once_a_backfill_has_read_the_whole_list()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 1;
@@ -119,7 +119,7 @@ public class PullRequestCollectFromCoverageTests
     {
         // Azure DevOps has the start date: its pull request 1, completed on Wednesday 7 January, is not
         // collected. GitHub has none, and one merge in sprint 41 after one day.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         var ado = FakeAdo.For(pipeline);
@@ -167,7 +167,7 @@ public class PullRequestCollectFromCoverageTests
     public async Task A_host_whose_read_failed_says_that_and_not_that_it_was_collected_in_part()
     {
         // The stronger reason wins: a failed read is said as a failed read, with its start date or without.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Config["github"]!["collectFrom"] = "2026-01-15";

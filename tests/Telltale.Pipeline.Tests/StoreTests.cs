@@ -126,7 +126,7 @@ public class StoreTests
     [Arguments("DROP TABLE run; CREATE TABLE run (as_of TEXT NOT NULL, raw_digest TEXT NOT NULL, time_zone TEXT NOT NULL, holidays TEXT NOT NULL, objects_version TEXT NOT NULL); INSERT INTO run VALUES ('2026-02-03T18:00:00.000Z', 'synthetic-digest', 'America/Chicago', '', 'synthetic-older-version');")]
     public async Task A_report_from_derived_data_built_by_another_version_of_the_tool_is_refused_until_derive_runs_again(string howTheStoreWasLeft)
     {
-        // An earlier version's views may lack a rule this version relies on, the minimum group size above all.
+        // An earlier version's views may lack a column or a rule this version relies on.
         await using var pipeline = new PipelineHarness();
         AddSprintAndIssue(pipeline.Jira);
         await pipeline.RunAllAsync(["backfill"], ["derive"]);
@@ -143,8 +143,8 @@ public class StoreTests
     }
 
     [Test]
-    [Arguments("DROP VIEW sprint_team;", "The metric view sprint_team is not in the store. Run derive first.\n")]
-    [Arguments("DROP TABLE sprint_status_time;", "The metric view delivered_per_sprint could not be read. Run derive first.\n")]
+    [Arguments("DROP VIEW delivered_per_sprint;", "The metric view delivered_per_sprint is not in the store. Run derive first.\n")]
+    [Arguments("DROP TABLE sprint_status_time;", "The metric view baseline_cycle_time_per_bucket could not be read. Run derive first.\n")]
     public async Task A_report_is_refused_plainly_when_a_metric_view_is_missing_or_cannot_be_read(string damage, string message)
     {
         await using var pipeline = new PipelineHarness();

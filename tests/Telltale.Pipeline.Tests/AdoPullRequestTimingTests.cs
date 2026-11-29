@@ -16,10 +16,10 @@ public class AdoPullRequestTimingTests
 {
     private const string Figures = "SELECT sprint_id, measure, sample_count, median_elapsed_days FROM pr_timing_per_sprint WHERE sample_count > 0 ORDER BY sprint_id, measure_position";
 
-    /// <summary>A harness with suppression off, sprints 41 and 42 closed and 43 running, no GitHub token, and a synthetic Azure DevOps.</summary>
+    /// <summary>A harness with sprints 41 and 42 closed and 43 running, no GitHub token, and a synthetic Azure DevOps.</summary>
     private static (PipelineHarness Pipeline, FakeAdo Ado) AdoOnly(DateTimeOffset? now = null)
     {
-        var pipeline = SuppressionOff(now ?? Local(2026, 2, 4, 12));
+        var pipeline = new PipelineHarness(now ?? Local(2026, 2, 4, 12));
         pipeline.Jira.AddSprints41And42();
         pipeline.Jira.AddSprint(43, "Fake Sprint 43", Local(2026, 2, 2, 10), Local(2026, 2, 16, 9));
         pipeline.Secrets.Remove(SecretName.GitHubToken);
@@ -188,13 +188,13 @@ public class AdoPullRequestTimingTests
         await Assert.That(report).Contains("\n- On Azure DevOps, a first code review is the first vote other than a reset");
         await Assert.That(report).Contains("No Ops group is set apart on Azure DevOps.");
         await Assert.That(report).DoesNotContain("submitted review");
-        await Assert.That(report).Contains("- Pull request figures are not subject to the minimum group size");
+        await Assert.That(report).Contains("- No pull request figure is reported per person.\n");
     }
 
     [Test]
-    public async Task By_the_default_numbers_a_single_authors_figures_are_shown_in_the_report_and_by_the_owner_query()
+    public async Task A_single_authors_figures_are_shown_in_the_report_and_by_the_owner_query()
     {
-        // Owner decision D114: pull request figures are shown whatever the minimum group size, here five and three.
+        // One author, and a sprint of four people: no figure is withheld for the number of people behind it (ADR-0009).
         await using var pipeline = new PipelineHarness();
         AddSprint41WithFourAssignees(pipeline.Jira);
         pipeline.Secrets.Remove(SecretName.GitHubToken);
@@ -205,7 +205,7 @@ public class AdoPullRequestTimingTests
         await pipeline.RunAllAsync(["backfill"], ["run", "--sprint", "41"]);
 
         var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\nDelivered issues: suppressed\n");
+        await Assert.That(report).Contains("\nDelivered issues: 4\n");
         await Assert.That(report).Contains("| First code review | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n| First code approval | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n| Merge | 1 | 3.0 | 3.0 | 3.0 | 3.0 |\n");
         await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT sprint_id, measure, sample_count, median_elapsed_days FROM pr_timing_per_sprint WHERE sprint_id IS NOT NULL ORDER BY measure_position;")).IsEqualTo(
             """

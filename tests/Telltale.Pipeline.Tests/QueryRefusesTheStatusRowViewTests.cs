@@ -5,7 +5,7 @@ namespace Telltale.Pipeline.Tests;
 
 /// <summary>
 /// The internal view <c>sprint_status_row</c> says which sprint and status may have a time in status row. It
-/// is not a metric view: it applies no minimum group size, and <c>query</c> refuses it as it refuses every
+/// is not a metric view, and <c>query</c> refuses it as it refuses every
 /// other internal view, by whatever route a statement reaches it.
 /// </summary>
 public class QueryRefusesTheStatusRowViewTests

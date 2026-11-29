@@ -41,7 +41,7 @@ public class PullRequestSecondaryRateLimitTests
 
     private static (PipelineHarness Pipeline, FakeGitHub GitHub) OnePullRequest()
     {
-        var pipeline = SuppressionOff();
+        var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 22, 12));
@@ -102,7 +102,7 @@ public class PullRequestSecondaryRateLimitTests
     [Test]
     public async Task An_Azure_DevOps_429_that_names_no_wait_still_waits_five_seconds()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         var ado = FakeAdo.For(pipeline);
@@ -119,7 +119,7 @@ public class PullRequestSecondaryRateLimitTests
     [Test]
     public async Task An_Azure_DevOps_403_that_carries_a_Retry_After_is_still_a_refusal_of_that_pull_request()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         pipeline.Secrets.Remove(SecretName.GitHubToken);
         var ado = FakeAdo.For(pipeline);

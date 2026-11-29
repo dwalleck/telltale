@@ -16,10 +16,10 @@ namespace Telltale.Pipeline.Tests;
 public class BriefVisitCountTests
 {
     private const string ViewSql =
-        "SELECT sprint_id, status_id, status_name, board_position, threshold_minutes, brief_visit_issue_count, suppressed FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
+        "SELECT sprint_id, status_id, status_name, board_position, threshold_minutes, brief_visit_issue_count FROM brief_visits_per_sprint ORDER BY sprint_id, board_position;";
 
     private const string ViewHead =
-        "| sprint_id | status_id | status_name | board_position | threshold_minutes | brief_visit_issue_count | suppressed |\n| --- | --- | --- | --- | --- | --- | --- |\n";
+        "| sprint_id | status_id | status_name | board_position | threshold_minutes | brief_visit_issue_count |\n| --- | --- | --- | --- | --- | --- |\n";
 
     [Test]
     public async Task The_footer_and_the_view_give_the_number_of_issues_in_the_status_row_that_had_a_brief_visit()
@@ -38,16 +38,16 @@ public class BriefVisitCountTests
         await Assert.That(report).Contains("\n| Fake Development | 5 | 0.0 | 2.0 |\n");
         await Assert.That(report).EndsWith(
             """
-            - Issues delivered between sprints, in the whole store: suppressed
+            - Issues delivered between sprints, in the whole store: 0
             - Fake Development: 4 issues had a visit shorter than 5 minutes
 
             """.ReplaceLineEndings("\n") + ReportText.CyclesThatStartWithBriefVisit("4"));
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 | 0 |\n");
+            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 |\n");
     }
 
     [Test]
-    public async Task Each_listed_status_has_its_own_line_in_board_order_and_a_count_of_nothing_reads_as_a_withheld_one()
+    public async Task Each_listed_status_has_its_own_line_in_board_order_and_a_count_of_nothing_reads_0()
     {
         await using var pipeline = new PipelineHarness();
         AddSprint41WithItsTeam(pipeline.Jira);
@@ -60,15 +60,15 @@ public class BriefVisitCountTests
 
         await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith(
             """
-            - Issues delivered between sprints, in the whole store: suppressed
+            - Issues delivered between sprints, in the whole store: 0
             - Fake Development: 4 issues had a visit shorter than 5 minutes
-            - Fake Review: issues with a visit shorter than 2 minutes: suppressed
+            - Fake Review: 0 issues had a visit shorter than 2 minutes
 
             """.ReplaceLineEndings("\n") + ReportText.CyclesThatStartWithBriefVisit("4"));
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
             ViewHead
-            + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 | 0 |\n"
-            + $"| 41 | {Workflow.Review.Id} | Fake Review | 5 | 2 | NULL | 1 |\n");
+            + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 |\n"
+            + $"| 41 | {Workflow.Review.Id} | Fake Review | 5 | 2 | 0 |\n");
     }
 
     [Test]
@@ -102,83 +102,9 @@ public class BriefVisitCountTests
         await Assert.That(report).Contains("\n| Fake Development | 3 | 2.0 | 6.0 |\n");
 
         // The four issues were delivered, and each one's cycle starts with its twenty seconds in Development.
-        await Assert.That(report).EndsWith("\n- Fake Development: issues with a visit shorter than 5 minutes: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
+        await Assert.That(report).EndsWith("\n- Fake Development: 0 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | NULL | 1 |\n");
-    }
-
-    [Test]
-    public async Task The_count_is_withheld_when_fewer_than_three_assignees_are_behind_the_counted_issues()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-        AddFourCaughtUpIssuesOfTwoPeopleInARowOfFive(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        // The row itself is shown: five assignees are behind its seven issues.
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\n| Fake Development | 7 | 0.0 | 6.0 |\n");
-        await Assert.That(report).EndsWith("\n- Fake Development: issues with a visit shorter than 5 minutes: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | NULL | 1 |\n");
-    }
-
-    [Test]
-    public async Task The_view_takes_the_number_of_assignees_a_count_needs_from_the_configured_minimum_group_size()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-        AddFourCaughtUpIssuesOfTwoPeopleInARowOfFive(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        pipeline.Config["minimumGroupSize"] = Scenarios.MinimumGroupSize(team: 5, assigneesBehindAFigure: 2);
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        // The count the default numbers withhold (the test above) is shown when a figure needs two assignees.
-        await Assert.That(await pipeline.ReadReportAsync(41)).EndsWith("\n- Fake Development: 4 issues had a visit shorter than 5 minutes\n" + ReportText.CyclesThatStartWithBriefVisit("4"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 | 0 |\n");
-    }
-
-    [Test]
-    public async Task The_count_is_withheld_when_the_status_row_has_its_median_withheld()
-    {
-        await using var pipeline = new PipelineHarness();
-        AddSprint41WithItsTeam(pipeline.Jira);
-        Scenarios.CaughtUp(pipeline.Jira, "FAKE-1", People.One);
-        Scenarios.CaughtUp(pipeline.Jira, "FAKE-2", People.Two);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\n| Fake Development | 2 | suppressed | suppressed |\n");
-        await Assert.That(report).EndsWith("\n- Fake Development: issues with a visit shorter than 5 minutes: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(
-            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | NULL | 1 |\n");
-    }
-
-    [Test]
-    public async Task A_sprint_that_fails_the_team_check_has_no_brief_visit_lines_and_no_rows_in_the_view()
-    {
-        // Four people, and no fifth: each one's issue was caught up through Development.
-        await using var pipeline = new PipelineHarness();
-        pipeline.Jira.AddSprint41();
-        AddFourCaughtUpIssuesOfFourPeople(pipeline.Jira);
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-
-        await pipeline.RunAllAsync(["backfill"], ["derive"], ["report", "--sprint", "41"]);
-
-        var report = await pipeline.ReadReportAsync(41);
-        await Assert.That(report).Contains("\n## Time in status\n\nsuppressed\n");
-
-        // The footer's cycle time line is not a brief visit line: it is there for every sprint, and withheld here.
-        await Assert.That(report).EndsWith("\n- Issues delivered between sprints, in the whole store: suppressed\n" + ReportText.CyclesThatStartWithBriefVisit("suppressed"));
-        await Assert.That(report).DoesNotContain("had a visit");
-        await Assert.That(report).DoesNotContain("with a visit");
-        await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(ViewHead);
+            ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 0 |\n");
     }
 
     [Test]
@@ -212,7 +138,7 @@ public class BriefVisitCountTests
         pipeline.Clock.Advance(TimeSpan.FromDays(1));
         await pipeline.RunAllAsync(["derive"]);
 
-        await Assert.That(counted).IsEqualTo(ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 | 0 |\n");
+        await Assert.That(counted).IsEqualTo(ViewHead + $"| 41 | {Workflow.Development.Id} | Fake Development | 4 | 5 | 4 |\n");
         await Assert.That(await QueryAsync(pipeline, ViewSql)).IsEqualTo(counted);
         await Assert.That(await pipeline.ReadStoreContentAsync(withoutAsOf: true)).IsEqualTo(store);
     }
@@ -267,21 +193,18 @@ public class BriefVisitCountTests
 
         // With no setting: no line, no row, and the footer ends where it always did.
         var reportWithout = await without.ReadReportAsync(41);
-        await Assert.That(reportWithout).EndsWith("\n- Issues delivered between sprints, in the whole store: suppressed\n");
+        await Assert.That(reportWithout).EndsWith("\n- Issues delivered between sprints, in the whole store: 0\n");
         await Assert.That(await QueryAsync(without, ViewSql)).IsEqualTo(ViewHead);
 
         // With the setting: the same report with two lines more, the brief visit line and directly after it the
         // footer's cycle time line (owner decision D100), and the console said the same. The method note
-        // differs in the two places that are about brief visits (ticket 05): its sentence on the footer's two
-        // counts says they are the two of the whole store, and it ends with one paragraph on brief visits.
+        // differs in one place (ticket 05): it ends with one paragraph on brief visits.
         var cycleLine = ReportText.CyclesThatStartWithBriefVisit("4");
         var reportWithItsLastLine = await with.ReadReportAsync(41);
         await Assert.That(reportWithItsLastLine).EndsWith("\n" + cycleLine);
         var reportWith = reportWithItsLastLine[..^cycleLine.Length];
         const string TheParagraphStartsWith = "- A brief visit is ";
         const string TheLastParagraphBefore = "- Work that has since been removed from Jira stays in the figures until the next backfill.\n";
-        const string TheFootersTwoCounts = " The footer's two counts";
-        const string OfTheWholeStore = " of the whole store";
 
         // The paragraph is one line, the method note's last: right after the paragraph that was the last, and
         // right before the footer. Nothing like it is anywhere else.
@@ -292,12 +215,7 @@ public class BriefVisitCountTests
         var withoutTheParagraph = reportWith[..paragraphAt] + reportWith[paragraphEnd..];
         await Assert.That(withoutTheParagraph).DoesNotContain("brief visit");
 
-        // The phrase is in the one sentence on the footer's two counts, and nowhere else.
-        var phraseAt = withoutTheParagraph.IndexOf(TheFootersTwoCounts + OfTheWholeStore + " read ", StringComparison.Ordinal) + TheFootersTwoCounts.Length;
-        await Assert.That(phraseAt).IsGreaterThan(TheFootersTwoCounts.Length);
-        var withoutThePhrase = withoutTheParagraph.Remove(phraseAt, OfTheWholeStore.Length);
-        await Assert.That(withoutThePhrase).DoesNotContain(TheFootersTwoCounts + OfTheWholeStore);
-        await Assert.That(withoutThePhrase).IsEqualTo(reportWithout + "- Fake Development: 4 issues had a visit shorter than 5 minutes\n");
+        await Assert.That(withoutTheParagraph).IsEqualTo(reportWithout + "- Fake Development: 4 issues had a visit shorter than 5 minutes\n");
         await Assert.That(with.Error.ToString()).IsEqualTo(without.Error.ToString());
         await Assert.That(without.Error.ToString()).Contains("Changelog anomalies: 1 across 1 issue");
 

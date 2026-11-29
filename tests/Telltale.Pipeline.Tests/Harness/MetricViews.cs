@@ -2,8 +2,8 @@ namespace Telltale.Pipeline.Tests.Harness;
 
 /// <summary>
 /// The metric views: what <c>query</c> may read. The one list for every test that speaks of all of them. A view
-/// added later is added here; if it has a column whose name contains <c>suppressed</c>, the flags table of
-/// <c>SuppressionOffTests</c> also gets a row for that column, because that table states what each flag holds.
+/// added later is added here. No view has a column that says a figure was withheld: none is (ADR-0009;
+/// <c>NothingIsWithheldTests</c>).
 /// </summary>
 public static class MetricViews
 {
@@ -22,10 +22,8 @@ public static class MetricViews
         "cycle_time_per_sprint_and_bucket",
         "data_quality",
         "delivered_per_sprint",
-        "minimum_group_size",
         "pr_timing_per_sprint",
         "pr_without_review_per_sprint",
-        "sprint_team",
         "time_in_status_per_sprint",
     ];
 }

@@ -1,5 +1,4 @@
--- Not a metric view: it applies no minimum group size, so only the metric views read it, and each withholds
--- what the rule says. One row per group of duration_sample (scope, measure, sprint, bucket, status_id, pr_measure, host_scope) with the two
+-- Not a metric view: only the metric views read it. One row per group of duration_sample (scope, measure, sprint, bucket, status_id, pr_measure, host_scope) with the two
 -- figures every table of the report shows, each picked here and nowhere else.
 -- Median: the middle value, or the mean of the two middle values. P85: nearest rank, the smallest value with
 -- at least 85% of the values at or below it. Both are picked by integer rank: (n + 1) / 2 and (n + 2) / 2 are

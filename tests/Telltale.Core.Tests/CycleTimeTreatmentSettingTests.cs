@@ -46,7 +46,7 @@ public class CycleTimeTreatmentSettingTests
     [Test]
     public async Task A_record_made_without_the_treatment_is_of_a_rebuild_that_counted_every_cycle()
     {
-        var record = new Storage.DerivedSource("synthetic-digest", "UTC", "", "[]", "", "", 5, 3, Storage.DerivedSource.NoBriefVisitThresholds);
+        var record = new Storage.DerivedSource("synthetic-digest", "UTC", "", "[]", "", "", Storage.DerivedSource.NoBriefVisitThresholds);
 
         await Assert.That(record.BriefVisitTreatment).IsEqualTo("""{"cycleTime":"count","timeInStatus":"count"}""");
         await Assert.That(record.BriefVisitsLeftOutOfCycleTime).IsFalse();

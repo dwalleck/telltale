@@ -50,7 +50,7 @@ public class PullRequestCollectionTests
     {
         // Two rows a page. Five pull requests are three pages. Each has three reviews, the human one on the
         // second page: after one by a bot and an approval by the Ops member, who is on the roster's second page.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 2;
@@ -75,7 +75,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task Every_request_to_the_host_is_a_read_with_the_token_from_the_secret_store_under_the_configured_address()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "APPROVED", Local(2026, 1, 21, 12));
@@ -105,7 +105,7 @@ public class PullRequestCollectionTests
     {
         // Review 2, finding 23. The list's first page names its next page on another host, under the same
         // path. Following it would send the token there: the read stops, and nothing is asked of that host.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12));
@@ -130,7 +130,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task Running_sync_and_derive_again_adds_no_observation_and_changes_no_wait()
     {
-        await using var pipeline = SuppressionOff(Local(2026, 2, 2, 12));
+        await using var pipeline = new PipelineHarness(Local(2026, 2, 2, 12));
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 16, 12))
@@ -155,7 +155,7 @@ public class PullRequestCollectionTests
     {
         // The store keeps nothing of who reviewed, so a review is judged once, by the roster at the sync that
         // first stored it. The reviewer joining the Ops team afterwards does not take the review back.
-        await using var pipeline = SuppressionOff(Local(2026, 2, 2, 12));
+        await using var pipeline = new PipelineHarness(Local(2026, 2, 2, 12));
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         var pullRequest = github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 16, 12)).Reviewed(Accounts.Reviewer, "COMMENTED", Local(2026, 1, 20, 12));
@@ -174,7 +174,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task Reviews_by_the_author_a_bot_and_the_ops_team_and_a_pending_review_end_no_wait_and_a_close_without_a_merge_is_no_merge()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12))
@@ -197,7 +197,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task A_later_sync_asks_for_the_reviews_of_a_pull_request_only_when_its_list_entry_changed()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "APPROVED", Local(2026, 1, 21, 12)).Merged(Local(2026, 1, 22, 12));
@@ -220,7 +220,7 @@ public class PullRequestCollectionTests
     public async Task A_second_sync_with_nothing_changed_reads_one_page_of_the_list_and_no_reviews_and_a_backfill_reads_the_whole_list()
     {
         // Two rows a page, five pull requests: the first sync reads three pages and the reviews of all five.
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.PageSize = 2;
@@ -248,7 +248,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task A_pull_request_last_updated_before_the_start_date_is_never_asked_for_and_one_opened_before_it_and_reviewed_after_it_is_read()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         pipeline.Config["github"]!["collectFrom"] = "2026-01-15";
@@ -267,7 +267,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task A_host_that_refuses_stops_the_command_and_is_recorded_as_failed_not_as_read_and_empty()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Reviewed(Accounts.Reviewer, "APPROVED", Local(2026, 1, 21, 12));
@@ -290,7 +290,7 @@ public class PullRequestCollectionTests
     [Test]
     public async Task Nothing_that_identifies_a_person_or_quotes_a_pull_request_is_written_anywhere()
     {
-        await using var pipeline = SuppressionOff();
+        await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprints41And42();
         var github = FakeGitHub.For(pipeline);
         github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 20, 12))
