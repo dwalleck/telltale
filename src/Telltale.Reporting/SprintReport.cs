@@ -671,7 +671,7 @@ public static class SprintReport
     private static void AppendFirstCommitEvidenceExplained(StringBuilder report)
     {
         report
-            .Append("- An issue's pull requests are those of the configured repositories whose source branch name holds the issue's key and no other key. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.\n")
+            .Append("- An issue's pull requests are those of the configured repositories for which the issue's key and no other key is found: in the source branch name, and on Azure DevOps in the title as well. Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. A pull request opened later never replaces it.\n")
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in the last column: it is not moved to the creation time.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");

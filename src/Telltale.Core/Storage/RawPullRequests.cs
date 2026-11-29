@@ -100,6 +100,9 @@ public static class IssueKeyRoutes
 {
     /// <summary>The pull request's source branch name.</summary>
     public const string Branch = "branch";
+
+    /// <summary>The pull request's title.</summary>
+    public const string Title = "title";
 }
 
 /// <summary>

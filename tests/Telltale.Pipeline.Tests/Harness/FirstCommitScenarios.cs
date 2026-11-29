@@ -45,15 +45,8 @@ public static class FirstCommitScenarios
     /// </summary>
     public static FakeGitHub AddDefiningCase(PipelineHarness pipeline)
     {
-        pipeline.Jira.AddSprint41();
-        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
-        TurnOn(pipeline);
+        AddDefiningIssue(pipeline);
         var github = FakeGitHub.For(pipeline);
-
-        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).Estimated(3).InSprints(41)
-            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
-            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
-            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
 
         github.AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 6, 10)).OnBranch("feature/FAKE-1-first-attempt")
             .Commit(Sha(1), authored: Local(2026, 1, 6, 9, 30), committed: Local(2026, 1, 4, 12))
@@ -64,6 +57,45 @@ public static class FirstCommitScenarios
             .Commit(Sha(4), authored: Local(2026, 1, 7, 10))
             .Merged(Local(2026, 1, 8, 17));
         return github;
+    }
+
+    /// <summary>
+    /// The defining case with its two pull requests on Azure DevOps and no GitHub: the same issue, the same
+    /// openings, branches and commits as <see cref="AddDefiningCase"/>. Pull request 7301 is abandoned where
+    /// GitHub's is closed without a merge, and 7302 is completed where GitHub's is merged. Neither has a
+    /// thread: nobody reviewed them.
+    /// </summary>
+    public static FakeAdo AddDefiningCaseOnAzureDevOps(PipelineHarness pipeline)
+    {
+        AddDefiningIssue(pipeline);
+        var ado = FakeAdo.For(pipeline);
+
+        ado.AddPullRequest(FirstAttempt, AdoIdentities.AuthorOne, Local(2026, 1, 6, 10)).OnBranch("feature/FAKE-1-first-attempt")
+            .Commit(Sha(1), authored: Local(2026, 1, 6, 9, 30), committed: Local(2026, 1, 4, 12))
+            .Commit(Sha(2), authored: Local(2026, 1, 6, 9, 45))
+            .Commit(Sha(3), authored: Local(2026, 1, 5, 12), committed: Local(2026, 1, 6, 9, 50))
+            .Abandoned(Local(2026, 1, 7, 16));
+        ado.AddPullRequest(Merged, AdoIdentities.AuthorTwo, Local(2026, 1, 7, 11)).OnBranch("feature/FAKE-1-second-attempt")
+            .Commit(Sha(4), authored: Local(2026, 1, 7, 10))
+            .Completed(Local(2026, 1, 8, 17));
+        return ado;
+    }
+
+    /// <summary>
+    /// The issue of the defining case and what its reading needs, whichever host its pull requests are on,
+    /// and no host: sprint 41, Development listed for brief visits (five minutes), the evidence turned on,
+    /// and FAKE-1, created on Tuesday the 6th at 09:00, in Development from Thursday the 8th at noon for
+    /// twenty seconds, and delivered on Friday the 9th at 15:00.
+    /// </summary>
+    public static void AddDefiningIssue(PipelineHarness pipeline)
+    {
+        pipeline.Jira.AddSprint41();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).Estimated(3).InSprints(41)
+            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
+            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
     }
 
     /// <summary>The report's first-commit section, from its heading to the line before the method note; empty when the report has none.</summary>
