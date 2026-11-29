@@ -17,9 +17,11 @@ A design sketch exists on a claude.ai design canvas; all numbers on it are sampl
 Each detail table highlights the one row that supports the headline.
 
 - **Flow: where time goes** — median business days per status, baseline / structured / ad hoc.
-- **Review load** — review rounds, not-fixed threads, time to first review, time to re-review, median PR size. Notes that every group has 5+ people.
+- **Review load** — review rounds, not-fixed threads, time to first review, time to re-review, median PR size.
 - **Seat value and credits** — issues per seat, ticket-branch sessions with no merged result, non-ticket session share, Pro credit use.
 - **Model tier: replay benchmark and case studies** — the four-condition benchmark table; links to the two case study pages.
-- **Method and definitions** — business days, median/P85, own-baseline comparison, pseudonymization and minimum group size, date the success criteria were sent.
+- **Method and definitions** — business days, median/P85, own-baseline comparison, that no person is named, date the success criteria were sent.
+
+The page holds no result grouped by person (ADR-0009).
 
 Footer: refresh cadence and a contact.

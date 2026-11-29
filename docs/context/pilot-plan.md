@@ -46,9 +46,9 @@ Worklog reliability checks: gap between worklog `started` and `created` (logged 
 ## How the comparison stays fair
 
 - Structured vs. ad hoc is labeled per piece of work, so the same person's work is compared with and without skills.
-- Each participant is compared with their own baseline, and their change is compared with the whole-team trend over the same period (the non-volunteers are too few to report as a group, ADR-0003).
+- Each participant is compared with their own baseline, and their change is compared with the whole-team trend over the same period. The whole-team trend was chosen when the non-volunteers were too few to report as a group (ADR-0003). That limit is gone (ADR-0009), and the comparison stays as it is: whether to change it is decided with the agent session work, because it concerns structured versus ad hoc AI use.
 - Group only by attributes fixed before work starts (ADR-0006).
-- Privacy rules: ADR-0003, ADR-0005.
+- Privacy rules: ADR-0003, ADR-0005, ADR-0009.
 
 ## Brief visits (decided 2026-11-17)
 

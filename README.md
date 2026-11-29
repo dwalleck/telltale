@@ -28,7 +28,7 @@ Time is counted in business days in the team's time zone, skipping weekends and 
 
 ## Privacy rules
 
-Reporting no per-person results is a hard constraint of the design. Withholding small groups is a default that the configuration file can change (see [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md), and [ADR-0008](docs/adr/0008-minimum-group-size-is-a-configurable-default.md), which amends it):
+The rule of the design is that no person is named. Since 2026-11-28 a figure may be grouped by person as a pseudonymous result, outside the sprint report, and the minimum group size is retired ([ADR-0009](docs/adr/0009-no-names-pseudonymous-person-results-no-minimum-group-size.md)). The tool has not caught up: it gives no result grouped by person, and it still withholds small groups as the points below describe (see [ADR-0003](docs/adr/0003-pseudonymized-aggregates-only.md) and [ADR-0008](docs/adr/0008-minimum-group-size-is-a-configurable-default.md), both superseded):
 
 - **No per-person results.** Jira account IDs, and the account IDs of pull request authors, are hashed with a secret salt before storage. Names, emails, logins and issue keys are not stored, and nothing is stored of who reviewed a pull request. No setting changes this.
 - **Small groups are withheld by default.** A sprint needs a team of at least five, and a figure needs at least three distinct assignees behind it. Anything short of that reads `suppressed`.

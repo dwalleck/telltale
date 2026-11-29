@@ -9,7 +9,7 @@ The project owner (a senior .NET engineer) needs to justify AI plan upgrades to 
 ## Read in this order
 
 1. `GLOSSARY.md` — the project's language. Settled.
-2. `docs/adr/` — eight decisions with real trade-offs. Settled unless the owner reopens one.
+2. `docs/adr/` — nine decisions with real trade-offs. Settled unless the owner reopens one. ADR-0009 supersedes ADR-0008 and part of ADR-0003.
 3. `docs/context/pilot-plan.md` — the story, the metrics, the evaluation. The "why".
 4. `docs/context/system-design.md` — the working technical design and source-system details. The "how", including what is already built.
 5. `docs/context/confluence-page.md` — the report layout.
@@ -18,6 +18,8 @@ The project owner (a senior .NET engineer) needs to justify AI plan upgrades to 
 ## What is open
 
 **GitHub timing research:** Two read-only work-laptop spikes are documented in [First-commit starts](../../.scratch/first-commit-start/issues/01-can-jira-links-lead-to-a-first-commit.md) and [PR timing](../../.scratch/github-pr-timing/issues/01-can-github-measure-pull-request-time.md). A linked PR's first author date can reveal work before a brief Jira start; treat commit-to-delivery as a lower-bound second reading, not time spent in Development. For PR open-to-merge, collect directly from GitHub by merge-time sprint and keep Jira linkage for the separate Code Review comparison. The repository and Jira project scopes differ, so define team scope before reporting. Neither metric is implemented, and the pilot's primary definitions have not changed. Still open: broader first-commit validation, Azure DevOps access and retention, and production linkage and authentication. Work-laptop index: `%LOCALAPPDATA%\Telltale\work\notes\github-timing-session-index.md`.
+
+**Update, Nov 28, 2026:** the privacy stance changed, and the code has not caught up. The rule is now that no name is stored or shown. Results grouped by person are allowed as pseudonymous results, outside the leadership-facing report, and the minimum group size is removed (ADR-0009, D115). The metric views still apply the minimum group size until `.scratch/remove-minimum-group-size/issues/01-no-figure-is-withheld-for-the-number-of-people-behind-it.md` is built; build it before any ticket that adds a figure. No result grouped by person is built or specified, and grouping AI usage by person is undecided.
 
 **Update, Nov 17, 2026:** brief visits can be left out of time in status and of cycle time, and it is built: the optional setting `briefVisitTreatment`. The spec is `.scratch/brief-visit-treatment/spec.md`; the decisions are D83 to D110 in `docs/decisions.md`.
 

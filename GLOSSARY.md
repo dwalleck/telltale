@@ -1,6 +1,6 @@
 # Telltale
 
-A delivery metrics tool: it measures how a software team's work flows from ticket to merge, and how AI use changes that, at the level of the team's work, never individuals.
+A delivery metrics tool: it measures how a software team's work flows from ticket to merge, and how AI use changes that. No person is named: a person appears only under a pseudonym.
 
 ## Language
 
@@ -209,6 +209,20 @@ Time a pull request spends waiting on a reviewer, as opposed to waiting on its a
 Lines changed again, in a different pull request and by anyone including the original author, within three weeks of being merged. Reverts are counted separately.
 _Avoid_: Churn (ambiguous)
 
+### People
+
+**Person hash**:
+The salted hash that stands for a person in the store, computed at import. The salt is a secret, no table maps a hash to a name, and nothing resolves a hash to a person.
+_Avoid_: ID, user ID, user
+
+**Person label**:
+The stable name a person has in a result grouped by person, the same from sprint to sprint. It is never resolved to a name for anyone but the person it stands for.
+_Avoid_: Name, anonymous ID
+
+**Pseudonymous result**:
+A result grouped by person, shown under person labels. In a small team a label can be recognised by anyone who knows who worked on what, so it is not anonymous. It is kept out of the leadership-facing sprint report and Confluence page, and beside it stands no issue key, pull request number or branch name.
+_Avoid_: Anonymous result, per-person report
+
 ### Measurement
 
 **Headline metric**:
@@ -221,6 +235,7 @@ A metric that shows whether gains came at a cost: reopen rate, revert rate, rewo
 A person's or group's own measurements from before the evaluation, used as their comparison point. It is drawn from a list of sprints fixed before the evaluation starts.
 
 **Minimum group size**:
+Retired on 2026-11-28 (ADR-0009, owner decision D115): no figure is withheld for the number of people behind it, and no new figure follows this entry. The rest of the entry describes the rule as the tool still applies it, and goes when `.scratch/remove-minimum-group-size` is built.
 The smallest number of people (five) a result grouped by people may cover.
 A result grouped by issue attributes (sprint, point bucket) instead needs a team of at least five and at least three distinct assignees behind it.
 The team of a sprint is the distinct assignees of every issue that was a member of the sprint or was delivered in its window.
@@ -245,11 +260,11 @@ The rule covers the figures derived from Jira.
 PR timing figures and their diagnostic counts are not withheld for the size of the group behind them, whatever the numbers (owner decision D114).
 
 **Case study**:
-One of the two consented, named individual exceptions to the minimum group size: the project owner and one mid-level developer, each on a Pro seat.
+One of the two places a person is named, each with that person's consent: the project owner and one mid-level developer, each on a Pro seat.
 
 **Volunteer cohort**:
-The evaluation's volunteers as a group, fewer than five, who consented to results being reported for the group as a whole and never per person.
-_Avoid_: Skills group, treatment group
+The evaluation's volunteers as a group. What consent their structured versus ad hoc results need is decided with the agent session work (ADR-0009).
+_Avoid_: Skills group, treatment group, cohort for any other group of people
 
 **Replay benchmark**:
 Rerunning past issues from the commit before their merge, under controlled conditions (model tier × with/without skills), and scoring the results.
