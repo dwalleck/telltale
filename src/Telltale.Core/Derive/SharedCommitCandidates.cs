@@ -20,14 +20,14 @@ public sealed class SharedCommitCandidates
     private readonly ILookup<string, RawPullRequest> _candidates;
     private readonly ILookup<string, string> _linked;
     private readonly IReadOnlyDictionary<string, RawIssueCommitRead> _commitReads;
-    private readonly bool _everyHistoryWhole;
+    private readonly bool _everythingHeldWhole;
 
-    private SharedCommitCandidates(ILookup<string, RawPullRequest> candidates, ILookup<string, string> linked, IReadOnlyDictionary<string, RawIssueCommitRead> commitReads, bool everyHistoryWhole)
+    private SharedCommitCandidates(ILookup<string, RawPullRequest> candidates, ILookup<string, string> linked, IReadOnlyDictionary<string, RawIssueCommitRead> commitReads, bool everythingHeldWhole)
     {
         _candidates = candidates;
         _linked = linked;
         _commitReads = commitReads;
-        _everyHistoryWhole = everyHistoryWhole;
+        _everythingHeldWhole = everythingHeldWhole;
     }
 
     /// <summary>The pull requests that hold a commit Jira lists for the issue with this ID, each once however many such commits it holds; none when no history holds one.</summary>
@@ -44,16 +44,21 @@ public sealed class SharedCommitCandidates
     /// one are multiple candidates.</item>
     /// <item>None found says that no pull request holds the commit only when everything that could was looked
     /// at: the commits Jira lists for the issue are held as the issue is now
-    /// (<see cref="RawIssueCommitRead.IsCurrentFor"/>), and the history of every stored pull request of a
-    /// configured repository was read whole (<see cref="PullRequestCommitStates.Read"/>). Otherwise the
-    /// lookup is incomplete: a history that could not be read, was not read or cannot be shown to be whole
-    /// may hold the commit, and commits that could not be read may be there.</item>
+    /// (<see cref="RawIssueCommitRead.IsCurrentFor"/>), every configured host was read whole and has no start
+    /// date, and the history of every stored pull request of a configured repository was read whole
+    /// (<see cref="PullRequestCommitStates.Read"/>). Otherwise the lookup is incomplete: a history that
+    /// could not be read, was not read or cannot be shown to be whole may hold the commit, a pull request
+    /// that is not in the store may, and commits that could not be read may be there.</item>
     /// </list>
     /// The read of the issue's pull request links does not matter here: it is another read, and can have
     /// failed while this one was read (owner decision D142).
-    /// Whether the store holds every pull request of the hosts is not said here: that is a matter of each
-    /// host's last read and its start date, and so of the sprint, and the metric view applies it to this
-    /// outcome as it does to every count.
+    /// <para>
+    /// A host's start date (<c>collectFrom</c>) counts whichever sprint the issue was delivered in. For an
+    /// issue's own pull requests a sprint that began after the date has them all (owner decision D124);
+    /// a commit Jira lists can sit in a pull request of any age, one closed long before the issue was
+    /// worked on among them, and only its SHA is known. With a start date on any host the search is never
+    /// of everything.
+    /// </para>
     /// </summary>
     public string? LookupOf(RawIssue issue)
     {
@@ -63,9 +68,20 @@ public sealed class SharedCommitCandidates
             : found == 1 ? CandidateLookups.SingleCandidate
             : !commitsCurrent ? CandidateLookups.Incomplete
             : !_linked.Contains(issue.IssueId) ? null
-            : _everyHistoryWhole ? CandidateLookups.NoCandidate
+            : _everythingHeldWhole ? CandidateLookups.NoCandidate
             : CandidateLookups.Incomplete;
     }
+
+    /// <summary>
+    /// Whether the store holds every pull request of every configured host: each host's last read ended,
+    /// went through every configured repository with the evidence on
+    /// (<see cref="FirstCommitEvidence.Sources"/> gives it as read), and no start date bounded what it
+    /// brought in. Only then is a pull request that holds a commit certain to be among the stored ones.
+    /// </summary>
+    private static bool EveryHostHeldWhole(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost) =>
+        FirstCommitEvidence.Sources(raw, repositoriesByHost)
+            .Where(source => repositoriesByHost.ContainsKey(source.Source))
+            .All(source => source.State == PullRequestCoverageStates.Read && source.CollectFrom is null);
 
     /// <summary>
     /// The candidates among the pull requests of the repositories in <paramref name="repositoriesByHost"/>. A
@@ -91,6 +107,6 @@ public sealed class SharedCommitCandidates
             candidates,
             raw.CommitLinks.ToLookup(link => link.IssueId, link => link.Sha, StringComparer.Ordinal),
             raw.IssueCommitReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal),
-            configured.Values.All(pullRequest => pullRequest.Commits == PullRequestCommitStates.Read));
+            EveryHostHeldWhole(raw, repositoriesByHost) && configured.Values.All(pullRequest => pullRequest.Commits == PullRequestCommitStates.Read));
     }
 }

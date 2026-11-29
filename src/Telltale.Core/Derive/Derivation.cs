@@ -177,9 +177,9 @@ public static class Derivation
 
         // The first-commit evidence is FirstCommitEvidence's, whole, and is built only while the setting is
         // there: it reads the issues delivered above and their pull requests, and nothing above reads it.
-        var (firstCommitIssues, firstCommitPullRequests) = settings.FirstCommitEvidence is { } evidence
-            ? FirstCommitEvidence.Of(raw, evidence, settings.PullRequestRepositories, deliveredIssues)
-            : ([], []);
+        var firstCommit = settings.FirstCommitEvidence is { } evidence
+            ? FirstCommitEvidence.WithCandidatesOf(raw, evidence, settings.PullRequestRepositories, deliveredIssues)
+            : new FirstCommitEvidence.Evidence([], [], []);
 
         return new DerivedData(
             [.. windows.Select(window => new DerivedSprintWindow(window.SprintId, window.Start, window.Completed))],
@@ -200,10 +200,10 @@ public static class Derivation
             PullRequestsWithoutReview = PullRequestsWithoutReview.Of(raw, settings.PullRequestRepositories, windows, asOf),
             PullRequestMeasures = PullRequestTiming.MeasuresGiven(settings.PullRequestRepositories),
             PullRequestCoverage = PullRequestTiming.Coverage(raw, settings.PullRequestRepositories),
-            FirstCommitIssues = firstCommitIssues,
-            FirstCommitPullRequests = firstCommitPullRequests,
+            FirstCommitIssues = firstCommit.Issues,
+            FirstCommitPullRequests = firstCommit.PullRequests,
             FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories),
-            FirstCommitCandidates = settings.FirstCommitEvidence is { } searched ? FirstCommitEvidence.Candidates(raw, searched, settings.PullRequestRepositories, deliveredIssues) : [],
+            FirstCommitCandidates = firstCommit.Candidates,
         };
     }
 

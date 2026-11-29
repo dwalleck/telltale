@@ -52,9 +52,9 @@ public class SharedCommitCandidateTests
         FROM issue i ORDER BY i.issue_id
         """;
 
-    /// <summary>The line under the third and the fourth table while the commits Jira lists were not read for every issue.</summary>
+    /// <summary>The line under the third and the fourth table while the commits Jira lists are not held for every issue as it is now.</summary>
     private const string CommitsNotAllRead =
-        "- The commits Jira lists were not read for every issue: what Jira says of an issue's commits could not be read, or was not asked for yet. "
+        "- The commits Jira lists are not held for every issue as the issue is now: what Jira says of an issue's commits could not be read, or was not asked for since the issue was fetched or last changed. "
         + "So a number in the third and the fourth table may be short of what Jira has, and \"not known\" stands in them where the store holds nothing: that is not a count of zero. "
         + "The first two tables do not rest on those commits.\n";
 
@@ -262,13 +262,42 @@ public class SharedCommitCandidateTests
         // A host that cannot be read fails the command after everything else was read, derived and reported.
         await Assert.That(exit).IsEqualTo(why == "the host could not be read" ? 1 : 0);
 
-        // Of the histories the store holds none has the commit, and all are whole: so says the issue's own
-        // row. The sprint's row does not rest on a full read of the host, and the search is counted as not
-        // complete: a count of searches that found none is not known, and never 1.
-        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, no match in readable scope; 1 linked, 0 candidates, no candidate" });
+        // Of the histories the store holds none has the commit, and all are whole. The store does not hold
+        // every pull request of the host, so the search is not complete: a count of searches that found
+        // none is not known, and never 1.
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, no match in readable scope; 1 linked, 0 candidates, incomplete" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
             .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (1, null, null, null, 1, null, "partial") });
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(CandidatesTableHead + "| All issues | not known | not known | not known | 1 | not known |\n");
+    }
+
+    [Test]
+    public async Task Under_a_start_date_a_commit_found_nowhere_is_never_a_search_that_found_none_though_the_sprint_began_after_the_date()
+    {
+        // The review's case (finding 1). GitHub's pull requests are collected from 3 January, and sprint 41
+        // began on the 5th, so the sprint's own pull requests are all in the store (owner decision D124).
+        // Pull request 7401 was merged on 2 January and holds the commit Jira lists for the issue: it was
+        // last active before the start date and is never collected. Pull request 7402 is, and is read whole.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 1);
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-03";
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 1, 12)).Commit(Sha(1), authored: Local(2026, 1, 1, 10)).Merged(Local(2026, 1, 2, 9));
+        github.AddPullRequest(7402, Accounts.AuthorTwo, Local(2026, 1, 6, 12)).Commit(Sha(2), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkCommit("FAKE-1", Sha(1));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // The sprint's rows rest on everything the first two tables need. The search for the commit does
+        // not: a pull request of any age can hold it, and those from before the start date are not in the
+        // store. So it is a search that is not complete, whichever sprint the issue was delivered in.
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM pull_request")).ToArray()).IsEquivalentTo(new[] { 7402L });
+        await Assert.That((await pipeline.QueryAsync<string>(Coverages)).ToArray()).IsEquivalentTo(new[] { "evidence complete, commits complete" });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, no match in readable scope; 1 linked, 0 candidates, incomplete" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
+            .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (1, 0, 0, 0, 1, 0, "complete") });
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 0 | 0 | 0 | 1 | 0 |\n");
+        await Assert.That(section).Contains("or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit");
     }
 
     /// <summary>An answer of Jira's about an issue's commits that the tool cannot take for them, with the request it answers and what the tool says of it.</summary>
@@ -397,7 +426,7 @@ public class SharedCommitCandidateTests
             StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
             + $"{Said} It was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
             + "The linked commits of 0 of 4 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of the commits Jira lists finishes, a report says that they were not read for every issue.\n");
+            + "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[]
         {
             "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests read, commits failed", "FAKE-3: pull requests read, commits failed", "FAKE-4: pull requests read, commits never asked",
@@ -429,7 +458,7 @@ public class SharedCommitCandidateTests
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
                 + "Jira gave the linked commits of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
-                + "Until Jira gives the commits of an issue it is asked about, a report says that the commits Jira lists were not read for every issue.\n");
+                + "Until Jira gives the commits of every issue it is asked about, a report says that the commits Jira lists are not held for every issue as the issue is now.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");
         }
@@ -444,7 +473,7 @@ public class SharedCommitCandidateTests
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read", "jira commit links: read" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, long?, long?, long?, string)>(Outcomes)).ToArray())
             .IsEquivalentTo(new (long, long?, long?, long?, long?, long?, string)[] { (4, 4, 0, 0, 0, 4, "complete") });
-        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("The commits Jira lists were not read");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("The commits Jira lists are not held");
     }
 
     [Test]
@@ -483,7 +512,7 @@ public class SharedCommitCandidateTests
             await Assert.That((await pipeline.QueryAsync<string>(Coverages)).ToArray()).IsEquivalentTo(new[] { "evidence partial, commits complete" });
             var section = SectionOf(await pipeline.ReadReportAsync(41));
             await Assert.That(section).Contains("| All issues | 4 | not known | not known | not known | not known | not known | not known |\n").And.Contains("- The sources of this evidence were not all read for this sprint");
-            await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 4 | not known | not known | not known | not known |\n").And.DoesNotContain("The commits Jira lists were not read");
+            await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 4 | not known | not known | not known | not known |\n").And.DoesNotContain("The commits Jira lists are not held");
             if (sync == 3)
             {
                 break;
@@ -496,7 +525,7 @@ public class SharedCommitCandidateTests
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
                 + "Jira gave the linked pull requests of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
-                + "Until Jira gives the development links of an issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
+                + "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");
         }
@@ -524,7 +553,7 @@ public class SharedCommitCandidateTests
             $"Jira answered 401 (Unauthorized) to GET rest/dev-status/latest/issue/detail?issueId={first}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository. "
             + "The linked pull requests of 1 of 2 issues and the linked commits of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read. "
-            + "Until a read of the commits Jira lists finishes, a report says that they were not read for every issue.\n");
+            + "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests never asked, commits never asked" });
         await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { 7401L });
@@ -733,6 +762,53 @@ public class SharedCommitCandidateTests
         await Assert.That(await pipeline.QueryAsync<string>(CommitLinks)).IsEmpty();
         await Assert.That(await pipeline.QueryAsync<string>(Candidates)).IsEmpty();
         await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, no match in readable scope; 0 linked, 0 candidates, no lookup" });
+    }
+
+    [Test]
+    public async Task A_SHA_of_sixty_four_digits_is_a_whole_one_and_is_kept_and_looked_for_like_one_of_forty()
+    {
+        // The review's finding 5. A repository that names its commits by SHA-256 has SHAs of 64 hexadecimal
+        // digits. Jira lists one for the issue, and a pull request holds it.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 1);
+        var sha256 = Sha(1) + "00000000000000000000000a";
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(sha256, authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkCommit("FAKE-1", sha256);
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(sha256.Length).IsEqualTo(64);
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
+        await Assert.That((await pipeline.QueryAsync<string>(CommitLinks)).ToArray()).IsEquivalentTo(new[] { $"FAKE-1 -> {sha256}" });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 0 attributed, first commit none, candidate only; 1 linked, 1 candidates, single candidate" });
+    }
+
+    [Test]
+    public async Task A_search_that_found_none_for_an_issue_delivered_between_sprints_is_counted_in_the_fourth_table()
+    {
+        // The review's finding 6. The defining case's issue is delivered in sprint 41 and has no commit Jira
+        // lists. FAKE-2 is delivered between the sprints; Jira lists a commit for it that no pull request
+        // holds, and everything that could hold it was read whole: no host has a start date.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        pipeline.Jira.AddSprint42();
+        AddIssueDeliveredBetweenSprints(pipeline, "FAKE-2");
+        pipeline.Jira.LinkCommit("FAKE-2", Sha(9));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<(string, long?, long?)>(
+            "SELECT population, no_candidate_issue_count, candidate_lookup_incomplete_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id IS NULL ORDER BY population_position")).ToArray())
+            .IsEquivalentTo(new (string, long?, long?)[] { ("delivered", 1, 0), ("brief start", 1, 0) });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            CandidatesTableHead
+            + "| All issues | 0 | 0 | 0 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |\n"
+            + "\n"
+            + "| Commits Jira lists for the issues delivered between sprints, in the whole store | In one pull request | In several pull requests | In none | Search not complete | In a pull request of the issue |\n"
+            + "| --- | ---: | ---: | ---: | ---: | ---: |\n"
+            + "| All issues | 0 | 0 | 1 | 0 | 0 |\n"
+            + "| Cycle starts with a brief visit | 0 | 0 | 1 | 0 | 0 |\n");
     }
 
     [Test]

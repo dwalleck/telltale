@@ -54,10 +54,34 @@ public static class FirstCommitEvidence
         : $"{withoutKey} issues in the store were fetched before {FirstCommitEvidenceSettings.Name} was turned on, so their keys are not stored";
 
     /// <summary>
+    /// Everything derive builds of the evidence in one pass: the issues, the pull requests attributed to
+    /// them, and the pull requests that hold a commit Jira lists for one of them
+    /// (<see cref="SharedCommitCandidates"/>), each with whether it is that issue's by a key or a link as
+    /// well. The candidate rows are what the counts on <see cref="FirstCommitIssue"/> are counts of, and
+    /// both are made here, from one attribution and one search.
+    /// </summary>
+    public sealed record Evidence(IReadOnlyList<FirstCommitIssue> Issues, IReadOnlyList<FirstCommitPullRequest> PullRequests, IReadOnlyList<FirstCommitCandidate> Candidates);
+
+    /// <summary>
     /// The evidence of every issue in <paramref name="delivered"/> that is not of a type
     /// <paramref name="settings"/> leaves out, and of every pull request attributed to one of them.
     /// </summary>
     public static (IReadOnlyList<FirstCommitIssue> Issues, IReadOnlyList<FirstCommitPullRequest> PullRequests) Of(
+        RawData raw,
+        FirstCommitEvidenceSettings settings,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
+        IReadOnlyList<DeliveredIssue> delivered)
+    {
+        var evidence = WithCandidatesOf(raw, settings, repositoriesByHost, delivered);
+        return (evidence.Issues, evidence.PullRequests);
+    }
+
+    /// <summary>
+    /// The evidence of every issue in <paramref name="delivered"/> that is not of a type
+    /// <paramref name="settings"/> leaves out, of every pull request attributed to one of them, and of every
+    /// pull request that is a candidate for one of them.
+    /// </summary>
+    public static Evidence WithCandidatesOf(
         RawData raw,
         FirstCommitEvidenceSettings settings,
         IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
@@ -68,6 +92,7 @@ public static class FirstCommitEvidence
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
         var issues = new List<FirstCommitIssue>();
         var pullRequests = new List<FirstCommitPullRequest>();
+        var candidateRows = new List<FirstCommitCandidate>();
         foreach (var (issue, deliveredAt, firstWorkEntry) in delivered.Where(one => !settings.ExcludedIssueTypeIds.Contains(one.Issue.IssueTypeId)))
         {
             var its = attributed[issue.IssueId].ToList();
@@ -76,6 +101,11 @@ public static class FirstCommitEvidence
             // (GLOSSARY: Issue): none is added to the issue's pull requests, so none is counted, selected or
             // asked for a time below. They only say why an issue without a pull request has none.
             var candidates = sharedCommits[issue.IssueId].ToList();
+
+            // Those of them that are the issue's own by a key or a link: the shared commit agrees with that
+            // route. This is the one place that says which, for the count and for the rows.
+            var corroborating = candidates.Intersect(its).ToHashSet();
+            candidateRows.AddRange(candidates.Select(candidate => new FirstCommitCandidate(issue.IssueId, candidate.Host, candidate.Repository, candidate.Number, Attributed: corroborating.Contains(candidate))));
 
             // Opened by the delivery: at that very moment counts. The first pull request is chosen by when
             // it was opened and by nothing else: not by its commits, its state or its number.
@@ -170,7 +200,7 @@ public static class FirstCommitEvidence
                 WorkObservedBy = workObservedBy,
                 LinkedCommits = sharedCommits.LinkedCommits(issue.IssueId),
                 CandidatePullRequests = candidates.Count,
-                CorroboratingPullRequests = candidates.Intersect(its).Count(),
+                CorroboratingPullRequests = corroborating.Count,
                 CandidateLookup = sharedCommits.LookupOf(issue),
             });
 
@@ -187,31 +217,7 @@ public static class FirstCommitEvidence
             { Routes = attributed.RoutesOf(pullRequest) }));
         }
 
-        return (issues, pullRequests);
-    }
-
-    /// <summary>
-    /// The candidates of every issue in <paramref name="delivered"/> that is not of a type
-    /// <paramref name="settings"/> leaves out (<see cref="SharedCommitCandidates"/>): each pull request that
-    /// holds a commit Jira lists for the issue, with whether it is attributed to that issue by a key or a
-    /// link as well. They are what the counts on <see cref="FirstCommitIssue"/> are counts of.
-    /// </summary>
-    public static IReadOnlyList<FirstCommitCandidate> Candidates(
-        RawData raw,
-        FirstCommitEvidenceSettings settings,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
-        IReadOnlyList<DeliveredIssue> delivered)
-    {
-        var attributed = IssueAttribution.Of(raw, repositoriesByHost);
-        var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
-        return
-        [
-            .. from one in delivered
-               where !settings.ExcludedIssueTypeIds.Contains(one.Issue.IssueTypeId)
-               let its = attributed[one.Issue.IssueId].ToList()
-               from candidate in sharedCommits[one.Issue.IssueId]
-               select new FirstCommitCandidate(one.Issue.IssueId, candidate.Host, candidate.Repository, candidate.Number, Attributed: its.Contains(candidate)),
-        ];
+        return new Evidence(issues, pullRequests, candidateRows);
     }
 
     /// <summary>

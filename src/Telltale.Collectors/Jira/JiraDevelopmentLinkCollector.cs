@@ -425,13 +425,15 @@ public sealed class JiraDevelopmentLinkCollector
         };
 
         // What a report says of the pull request links, and until when. A read that came to its end with
-        // none answered did finish, so that does not last "until a read finishes": it lasts until Jira answers.
+        // none answered did finish, so that does not last "until a read finishes". Nor does it end when
+        // Jira answers for one issue: the report says it while any issue's links are not held, so it lasts
+        // until Jira has given them for every issue it is asked about.
         static string LinksUntil(KindFailure failure) => failure.Form == KindFailureForm.NoneAnswered
-            ? "Until Jira gives the development links of an issue it is asked about, a report says that the first commit evidence rests on sources that were not all read."
+            ? "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read."
             : "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.";
         static string CommitsUntil(KindFailure failure) => failure.Form == KindFailureForm.NoneAnswered
-            ? "Until Jira gives the commits of an issue it is asked about, a report says that the commits Jira lists were not read for every issue."
-            : "Until a read of the commits Jira lists finishes, a report says that they were not read for every issue.";
+            ? "Until Jira gives the commits of every issue it is asked about, a report says that the commits Jira lists are not held for every issue as the issue is now."
+            : "Until a read of the commits Jira lists finishes, a report says that they are not held for every issue as the issue is now.";
 
         if (links is not null && commits is not null && (links.Form, links.Cause, links.Read, links.Of) == (commits.Form, commits.Cause, commits.Read, commits.Of))
         {

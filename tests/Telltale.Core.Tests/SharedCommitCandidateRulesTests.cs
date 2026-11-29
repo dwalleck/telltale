@@ -56,8 +56,9 @@ public class SharedCommitCandidateRulesTests
     private static RawIssueCommitRead Read(string issueId, string state = LinkReadStates.Read, DateTimeOffset? issueUpdated = null) => new(issueId, state, issueUpdated ?? Updated);
 
     /// <summary>
-    /// The evidence of FAKE-1 over the given raw rows, as its candidates' numbers, how many of them are its
-    /// own pull requests, what the search came to and its reason. Jira lists the commit <see cref="Linked"/>
+    /// The evidence of FAKE-1 over the given raw rows, as its candidates' numbers, each marked when its row
+    /// says it is the issue's own, how many candidates and how many of its own the issue's row counts, what
+    /// the search came to and its reason. Jira lists the commit <see cref="Linked"/>
     /// for it unless the rows say otherwise; FAKE-2 is stored beside it.
     /// </summary>
     private static string EvidenceOf(RawData rows)
@@ -65,15 +66,20 @@ public class SharedCommitCandidateRulesTests
         var raw = rows with { Issues = [Issue("1", "FAKE-1"), Issue("2", "FAKE-2")] };
         IReadOnlyList<FirstCommitEvidence.DeliveredIssue> delivered = [new(raw.Issues[0], Delivered, Local(2026, 1, 8, 12))];
         var settings = new FirstCommitEvidenceSettings(new HashSet<string>());
-        var (issues, _) = FirstCommitEvidence.Of(raw, settings, Repositories, delivered);
-        var candidates = FirstCommitEvidence.Candidates(raw, settings, Repositories, delivered);
+        var (issues, _, candidates) = FirstCommitEvidence.WithCandidatesOf(raw, settings, Repositories, delivered);
         var issue = issues.Single();
-        return $"candidates {string.Join(',', candidates.Select(candidate => candidate.Number).Order())}; {issue.CandidatePullRequests} counted, {issue.CorroboratingPullRequests} its own; {issue.CandidateLookup ?? "no lookup"}; {issue.Reason ?? "no reason"}";
+        var found = candidates.OrderBy(candidate => candidate.Number).Select(candidate => candidate.Attributed ? $"{candidate.Number} (its own)" : $"{candidate.Number}");
+        return $"candidates {string.Join(',', found)}; {issue.CandidatePullRequests} counted, {issue.CorroboratingPullRequests} its own; {issue.CandidateLookup ?? "no lookup"}; {issue.Reason ?? "no reason"}";
     }
+
+    /// <summary>What the store holds of GitHub after a read that ended with the evidence on, went through the configured repository and had no start date.</summary>
+    private static readonly RawPullRequestHost HostReadWhole =
+        new(PullRequestHosts.GitHub, PullRequestHostStates.Read, PullRequestRosterStates.NotConfigured) { Repositories = [Repository], IssueKeysRead = true };
 
     private static RawData Rows(params RawPullRequest[] pullRequests) => new([], [], [], [])
     {
         PullRequests = pullRequests,
+        PullRequestHosts = [HostReadWhole],
         CommitLinks = [new RawCommitLink("1", Linked)],
         IssueCommitReads = [Read("1")],
     };
@@ -94,6 +100,30 @@ public class SharedCommitCandidateRulesTests
     public async Task A_commit_found_in_no_history_is_not_said_to_be_in_none_while_a_stored_history_is_not_whole(string state)
     {
         var evidence = EvidenceOf(Rows(PullRequest(1), PullRequest(2, state)) with { PullRequestCommits = [Commit(1, Other)] });
+
+        await Assert.That(evidence).IsEqualTo("candidates ; 0 counted, 0 its own; incomplete; no match in readable scope");
+    }
+
+    [Test]
+    [Arguments("the host's last read failed")]
+    [Arguments("the host was never read")]
+    [Arguments("a configured repository was not among those the last read went through")]
+    [Arguments("the host was last read without the evidence turned on")]
+    [Arguments("the host's pull requests are collected from a start date")]
+    public async Task A_commit_found_in_no_history_is_not_said_to_be_in_none_while_the_store_does_not_hold_every_pull_request_of_a_host(string why)
+    {
+        // Every history the store holds is whole and none has the commit. A start date counts whenever
+        // the issue was delivered: this one was delivered a week after the date.
+        RawPullRequestHost[] hosts = why switch
+        {
+            "the host's last read failed" => [HostReadWhole with { State = PullRequestHostStates.Failed }],
+            "the host was never read" => [],
+            "a configured repository was not among those the last read went through" => [HostReadWhole with { Repositories = [Removed] }],
+            "the host was last read without the evidence turned on" => [HostReadWhole with { IssueKeysRead = false }],
+            _ => [HostReadWhole with { CollectFrom = Local(2026, 1, 2, 0) }],
+        };
+
+        var evidence = EvidenceOf(Rows(PullRequest(1)) with { PullRequestCommits = [Commit(1, Other)], PullRequestHosts = hosts });
 
         await Assert.That(evidence).IsEqualTo("candidates ; 0 counted, 0 its own; incomplete; no match in readable scope");
     }
@@ -183,7 +213,7 @@ public class SharedCommitCandidateRulesTests
         };
 
         // Tied on the earliest opening with the same earliest author time, the issue's two give its first commit time: it has no reason.
-        await Assert.That(EvidenceOf(rows)).IsEqualTo("candidates 1,2,3; 3 counted, 2 its own; multiple candidates; no reason");
+        await Assert.That(EvidenceOf(rows)).IsEqualTo("candidates 1 (its own),2 (its own),3; 3 counted, 2 its own; multiple candidates; no reason");
     }
 
     [Test]

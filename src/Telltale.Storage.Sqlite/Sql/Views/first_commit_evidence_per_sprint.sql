@@ -61,12 +61,13 @@
 -- single_candidate_issue_count is how many issues have exactly one such pull request, and
 -- multiple_candidates_issue_count how many have more than one. no_candidate_issue_count is how many have a
 -- commit Jira lists that no pull request holds, after a search of everything that could hold it: the issue's
--- links are held as it is now, every stored history was read whole, and every pull request host was read
--- whole for the sprint (each host's row of first_commit_source is 'read', and its start date, if it has one,
--- is not after the sprint began; the CTE covered says so as hosts_complete). candidate_lookup_incomplete_issue_count
--- is how many issues the search could not be finished for: no pull request was found, and a stored history
--- was not read whole, or a host was not read whole for the sprint, or the commits Jira lists for the issue are
--- not held as it is now, so that it is not known which they are. An issue is in at most one of the four, and
+-- commits are held as it is now, every stored history was read whole, and every pull request host was read
+-- whole and has no start date. A start date counts whichever sprint the row is of: a pull request of any age
+-- can hold the commit (SharedCommitCandidates.cs decides all of it, for each issue).
+-- candidate_lookup_incomplete_issue_count is how many issues the search could not be finished for: no pull
+-- request was found, and a stored history was not read whole, or a host was not read whole or has a start
+-- date, or the commits Jira lists for the issue are not held as it is now, so that it is not known which they
+-- are. An issue is in at most one of the four, and
 -- in none when its commits are held as it is now and there are none. candidate_corroborates_issue_count is how
 -- many issues have a pull request attributed to them by a key or a link that holds such a commit as well:
 -- the commit agrees with that route, and the pull request is one pull request in every count above.
@@ -101,7 +102,6 @@ population AS (
 covered AS (
     SELECT w.sprint_id,
            COALESCE(MIN(s.source = 'jira commit links' OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS complete,
-           COALESCE(MIN(s.source IN ('jira development links', 'jira commit links') OR (s.state = 'read' AND (s.collect_from IS NULL OR (w.sprint_id IS NOT NULL AND w.started >= s.collect_from)))), 0) AS hosts_complete,
            COALESCE(MIN(s.source <> 'jira commit links' OR s.state = 'read'), 0) AS commits_complete
     FROM counted_in w
     LEFT JOIN first_commit_source s ON 1 = 1
@@ -109,12 +109,10 @@ covered AS (
 ),
 member AS (
     SELECT p.population, c.delivery_sprint_id AS sprint_id, e.attributed_pr_count, e.opened_by_delivery_pr_count, e.first_commit, e.commit_predates_creation,
-           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count,
-           CASE WHEN e.candidate_lookup = 'no candidate' AND COALESCE(d.hosts_complete, 0) = 0 THEN 'incomplete' ELSE e.candidate_lookup END AS candidate_lookup
+           e.commit_after_delivery, e.work_observed_by, e.offset_days, e.corroborating_pr_count, e.candidate_lookup
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     JOIN population p ON p.population = 'delivered' OR c.starts_with_brief_visit = 1
-    LEFT JOIN covered d ON d.sprint_id IS c.delivery_sprint_id
 ),
 counted AS (
     SELECT m.population,

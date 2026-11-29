@@ -128,7 +128,7 @@ public class DevelopmentLinkCollectionTests
                 StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}.")
                 + "Jira gave the development links of none of the 5 issues it was asked about, so the read of them failed. "
                 + "Each is stored without its links and is asked about again at the next sync. "
-                + "Until Jira gives the development links of an issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
+                + "Until Jira gives the development links of every issue it is asked about, a report says that the first commit evidence rests on sources that were not all read.\n");
             await Assert.That(pipeline.Error.ToString()).DoesNotContain("so the read was stopped");
             await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
             await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3 + (5 * (sync - 1)));

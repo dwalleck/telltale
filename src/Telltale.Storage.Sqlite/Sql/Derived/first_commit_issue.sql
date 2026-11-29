@@ -35,14 +35,15 @@
 -- candidate_lookup says what the search for those commits came to, in one of the words of CandidateLookups:
 --   'single candidate'    exactly one pull request holds such a commit;
 --   'multiple candidates' more than one does, and none is chosen over another;
---   'no candidate'        none does, the issue's links are held as the issue is now, and the history of every
---                         stored pull request of a configured repository was read whole;
+--   'no candidate'        none does, the commits Jira lists for the issue are held as the issue is now,
+--                         every configured host was read whole and has no start date, and the history of
+--                         every stored pull request of a configured repository was read whole;
 --   'incomplete'          none was found, and that does not say none holds one: a stored history could not be
---                         read, was not read or cannot be shown to be whole, or the issue's links are not
---                         held as it is now, so that it is not known which commits Jira lists for it.
--- It is null when the issue's links are held as it is now and list no commit. Whether the store holds every
--- pull request of the hosts is a matter of each host's read and start date and so of the sprint: the metric
--- view counts a 'no candidate' as a search that is not complete where it does not.
+--                         read, was not read or cannot be shown to be whole, or a host was not read whole or
+--                         has a start date (a pull request of any age can hold the commit, whichever sprint
+--                         the issue was delivered in), or the issue's commits are not held as it is now, so
+--                         that it is not known which commits Jira lists for it.
+-- It is null when the issue's commits are held as it is now and there are none.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,

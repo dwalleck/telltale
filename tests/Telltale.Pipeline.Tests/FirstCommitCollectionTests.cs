@@ -325,7 +325,7 @@ public class FirstCommitCollectionTests
     }
 
     [Test]
-    public async Task The_first_sync_with_the_setting_turned_on_reads_the_whole_list_though_its_first_page_has_nothing_new()
+    public async Task The_first_sync_with_the_setting_turned_on_reads_the_whole_list_finds_the_key_on_its_last_page_and_asks_for_every_stored_pull_requests_commits()
     {
         // Three pull requests, two a page, filled without the setting. The two updated last are on branches
         // without a key; the one with the issue's key is on the second page.
@@ -338,8 +338,9 @@ public class FirstCommitCollectionTests
         await pipeline.RunAllAsync(["sync"]);
         await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2" });
 
-        // Turned on. The first page is as stored and holds no key, which would end an ordinary sync there:
-        // the last read did not look at branch names, so this one goes on to the end of the list.
+        // Turned on. Every stored pull request lacks its commits, so every page has something new and the
+        // list is read to its end: the key on the second page is found. (That the list is read whole also
+        // where a page has nothing new is what records the start date: see the test after this one.)
         TurnOn(pipeline);
         await pipeline.RunAllAsync(["sync"]);
 
@@ -353,6 +354,77 @@ public class FirstCommitCollectionTests
         // Once a read with the setting on has ended, a sync stops at the first page with nothing new again.
         await pipeline.RunAllAsync(["sync"]);
         await Assert.That(github.PullRequestPagesAsked).IsEquivalentTo(new[] { "1", "2", "1", "2", "1" });
+    }
+
+    [Test]
+    [Arguments("2026-01-01")]
+    [Arguments(null)]
+    public async Task The_first_sync_with_the_setting_turned_on_reads_every_whole_list_so_a_start_date_moved_back_or_taken_out_counts_from_then_on(string? movedTo)
+    {
+        // The review's case (finding 2). Filled without the setting and from 20 January: pull request 2,
+        // opened on the 21st, is in the store, and pull request 1, last active on the 7th, is not.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        var github = FakeGitHub.For(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+        github.AddPullRequest(1, Accounts.AuthorOne, Local(2026, 1, 6, 12)).OnBranch("feature/FAKE-1-work").Commit(Sha(1), authored: Local(2026, 1, 6, 10)).Merged(Local(2026, 1, 7, 12));
+        github.AddPullRequest(2, Accounts.AuthorTwo, Local(2026, 1, 21, 12)).Commit(Sha(2), authored: Local(2026, 1, 21, 10));
+        pipeline.Config["github"]!["collectFrom"] = "2026-01-20";
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT (SELECT GROUP_CONCAT(pr_number) FROM pull_request) || ' from ' || SUBSTR(collect_from, 1, 10) FROM pull_request_host")).ToArray())
+            .IsEquivalentTo(new[] { "2 from 2026-01-20" });
+
+        // The setting is turned on, and the start date is moved back or taken out. The first sync with the
+        // setting on reads every whole list, as a backfill does, so everything from the configured date on
+        // is in the store afterwards, and that date is the one recorded: a sprint between the two dates
+        // then rests on a host read whole for it (owner decision D124). A sync that only stopped where
+        // nothing is new would have to keep the later date.
+        TurnOn(pipeline);
+        if (movedTo is null)
+        {
+            pipeline.Config["github"]!.AsObject().Remove("collectFrom");
+        }
+        else
+        {
+            pipeline.Config["github"]!["collectFrom"] = movedTo;
+        }
+
+        await pipeline.RunAllAsync(["sync"]);
+
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT (SELECT GROUP_CONCAT(pr_number) FROM (SELECT pr_number FROM pull_request ORDER BY pr_number)) || ' from ' || COALESCE(SUBSTR(collect_from, 1, 10), 'no date') FROM pull_request_host")).ToArray())
+            .IsEquivalentTo(new[] { $"1,2 from {movedTo ?? "no date"}" });
+        await Assert.That((await pipeline.QueryAsync<(long, string)>("SELECT pr_number, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (1L, "FAKE-1") });
+    }
+
+    [Test]
+    public async Task A_pull_request_without_a_key_whose_commits_could_not_be_read_is_asked_for_them_again_though_the_next_sync_stops_before_its_page()
+    {
+        // The review's finding 4. Three pull requests, two a page. The third is on a branch without a key
+        // and was updated first, so it is alone on the second page. GitHub refuses its commits at the first sync.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 3);
+        github.PageSize = 2;
+        github.PullRequests[2].OnBranch("synthetic-branch-without-a-key");
+        var refused = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeGitHub.CommitsPath(3), _ => refused, Answer("a refusal"));
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"GitHub: the commits of a pull request could not be read ({MessageOf("a refusal", 3)}). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: failed" });
+
+        // The next sync stops at the first page, on which nothing is new, and never lists the third pull
+        // request. Its commits are asked for all the same, as the message said, and it needs no key for that
+        // (owner decision D122): while its history is missing, no search for a commit can come to "none".
+        refused = false;
+        await pipeline.RunAllAsync(["sync"]);
+
+        await Assert.That(string.Join(", ", github.PullRequestPagesAsked)).IsEqualTo("1, 2, 1");
+        await Assert.That(string.Join(", ", github.CommitsAskedFor)).IsEqualTo("1, 2, 3, 3");
+        await Assert.That((await pipeline.QueryAsync<string>(Commits)).ToArray()).IsEquivalentTo(new[] { "1: read", "2: read", "3: read" });
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_commit WHERE pr_number = 3")).IsEquivalentTo(new[] { 1L });
     }
 
     [Test]
