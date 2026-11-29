@@ -446,4 +446,25 @@ public class DevelopmentLinkCollectionTests
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-2 -> 7402", "FAKE-3 -> 7403" });
         await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (3, 3, 3, "complete") });
     }
+
+    [Test]
+    public async Task When_Jiras_links_and_a_pull_request_host_both_cannot_be_read_the_command_says_what_each_said()
+    {
+        // Jira does not take the first request for development links, and GitHub refuses its list of pull requests.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 2);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => true, StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.Unauthorized));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, $"/api/v3/repos/{FakeGitHub.Repository}/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.NotFound));
+
+        var exit = await pipeline.RunAsync("sync");
+
+        // GitHub was still asked after the links failed, and both failures are said, the links' first.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
+            + "The development links of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
+            + "Until a read of Jira's development links finishes, a report says that the first commit evidence rests on sources that were not all read.\n"
+            + "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls?state=all&sort=updated&direction=desc&per_page=100.\n");
+        await Assert.That((await pipeline.QueryAsync<(string, string)>("SELECT (SELECT state FROM jira_link_source), (SELECT state FROM pull_request_host)")).ToArray()).IsEquivalentTo(new[] { ("failed", "failed") });
+    }
 }
