@@ -1,0 +1,67 @@
+# Runbook: does linking a pull request move a Jira issue's update time?
+
+The first-commit evidence reads an issue's development links from Jira again only when the issue's `updated` time has moved since they were last read, and for every issue after a `backfill` (owner decision D137). That is right if Jira moves `updated` when a pull request is linked to the issue. No document says whether it does. If it does not, a link made after an issue last changed is not seen until the next `backfill`, and the report's coverage reads `complete` meanwhile.
+
+This runbook finds out, on the work machine, against the real Jira. It is about Jira's behaviour, so no run of the tool is needed for the answer.
+
+**Rules for this run**
+
+- Results stay on the work machine. What comes back to the repository is the answer table at the end: yes, no, a number of minutes. No issue keys, project keys, repository names, people or dates.
+- Part 1 only reads. Part 2 has you open and close one draft pull request by hand; the tool writes nothing.
+- `<site>` is the Jira site's address and `<KEY>` an issue key. Read both from your own notes; write neither down here.
+
+## What "moved" means
+
+Open this address in a browser where you are signed in to Jira:
+
+```
+https://<site>/rest/api/3/issue/<KEY>?fields=updated,status&expand=changelog
+```
+
+- `fields.updated` is the time the tool compares.
+- `changelog.histories` lists the recorded changes, each with a `created` time. A comment or a work log also moves `updated` and is not in this list, so look at the issue's Comments and Work log tabs too.
+
+## 1. Look at issues you already have (reads only)
+
+Find two or three delivered issues whose development panel shows a pull request that was opened **after** the issue's last change of any kind: after its last history entry, its last comment and its last work log. The likeliest are issues that were closed first and got a follow-up pull request later.
+
+For each, compare three times: the pull request's opening time (from its page), the issue's last change of any kind, and `fields.updated`.
+
+- **Moved:** `updated` is at or after the pull request's opening time, and later than the issue's last change.
+- **Not moved:** `updated` equals the issue's last change and is earlier than the pull request's opening time.
+- **Cannot tell:** something else changed the issue after the pull request was opened.
+
+If every issue you find is "cannot tell", or you find none, go on to part 2. If you have at least two clear answers that agree, part 2 is optional.
+
+## 2. Try it (one draft pull request)
+
+Use an issue you may change freely and a repository that is connected to Jira. Do it once for an issue that is still open, and once for an issue in a done status, which is the case that matters most: a pull request linked after delivery.
+
+1. Read the issue's `updated` and note it on the work machine.
+2. Wait two minutes, so that the times cannot be confused.
+3. Open a draft pull request from a throwaway branch, with the issue's key in the pull request's title. Change nothing in Jira yourself.
+4. Reload the issue until its development panel shows the pull request. Note how many minutes that took.
+5. Read `updated` again, and look at `changelog.histories` for a new entry.
+6. Close the draft pull request and delete the branch.
+7. Read `updated` once more: does closing the pull request move it?
+
+If the repository is on Azure DevOps, or both hosts are connected, repeat steps 1 to 7 there: the two integrations need not behave alike.
+
+## Answer table
+
+Bring back only this table.
+
+| Question | GitHub | Azure DevOps |
+| --- | --- | --- |
+| Does `updated` move when a pull request is linked to an open issue? | | |
+| Does `updated` move when a pull request is linked to an issue in a done status? | | |
+| Is a history entry written for the link? | | |
+| Minutes until the development panel showed the pull request | | |
+| Does closing the pull request move `updated`? | | |
+| Which part gave the answer (1, 2 or both) | | |
+
+## What follows from the answers
+
+- **Yes for a done issue, on every connected host:** D137's rule is sound. Record the answer beside D137 in `docs/decisions.md`. Nothing changes in the tool.
+- **No for a done issue, on any connected host:** a link made after delivery waits for a `backfill`. Until the rule is changed, run `backfill` before any report whose first-commit figures matter. Open a ticket to ask about the delivered issues of the sprint being reported at every sync, which costs one request for each such issue.
+- **The panel takes long to show the pull request:** a `sync` that runs in that gap sees the issue without the link. If `updated` moves when the link appears, the next sync catches it; if it moved earlier and not again, treat it as a "no".
