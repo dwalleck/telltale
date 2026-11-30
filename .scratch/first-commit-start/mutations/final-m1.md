@@ -6,12 +6,12 @@ filter: '/*/*/(PullRequestCollectionTests|FirstCommitCollectionTests)/*'
 file: src/Telltale.Collectors/Http/HostClient.cs
 expectedMatches: 1
 find: |-
-              if (parts.Length < 2 || !parts.Skip(1).Any(part => part.Replace(" ", "", StringComparison.Ordinal) is "rel=\"next\"" or "rel=next"))
+  if (parts.Length < 2 || !parts.Skip(1).Any(part => part.Replace(" ", "", StringComparison.Ordinal) is "rel=\"next\"" or "rel=next"))
               {
                   continue;
               }
 replace: |-
-              if (parts.Length < 2 || !parts.Skip(1).Any(part => part.Replace(" ", "", StringComparison.Ordinal) is "rel=\"next\"" or "rel=next"))
+  if (parts.Length < 2 || !parts.Skip(1).Any(part => part.Replace(" ", "", StringComparison.Ordinal) is "rel=\"next\"" or "rel=next"))
               {
                   return null;
               }

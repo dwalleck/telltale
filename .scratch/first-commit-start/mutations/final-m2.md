@@ -6,14 +6,12 @@ filter: '/*/*/(PullRequestCollectionTests|FirstCommitCollectionTests)/*'
 file: src/Telltale.Collectors/Http/HostClient.cs
 expectedMatches: 1
 find: |-
-              throw new HostGaveUpException($"{_host} answered {call} with a next page that is not under the configured address, so it was not followed. Nothing was stored.");
-          }
-
+  }
+  
           return null;
 replace: |-
-              throw new HostGaveUpException($"{_host} answered {call} with a next page that is not under the configured address, so it was not followed. Nothing was stored.");
-          }
-
+  }
+  
           throw new HostGaveUpException("mutated: a Link header without a next page");
 ---
 # final-m2: a Link header that names no next page is not the end of the list
