@@ -226,6 +226,37 @@ public class IssueAttributionRoutesTests
     }
 
     [Test]
+    public async Task A_pull_request_the_store_does_not_hold_that_Jira_lists_for_two_issues_takes_no_first_commit_time_from_either_before_or_after_it_is_collected()
+    {
+        // Owner decision D149, the final review's finding 3. FAKE-1 has pull request 7401 of its own, from a
+        // branch with its key. Jira lists pull request 7488 of the configured repository for FAKE-1 and for
+        // FAKE-2, and the store does not hold it.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDeliveredIssues(pipeline, 2);
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 6, 12)).OnBranch("feature/FAKE-1-work").Commit(Sha(1), authored: Local(2026, 1, 6, 10));
+        pipeline.Jira.LinkPullRequest("FAKE-1", FakeGitHub.PullRequestWebUrl(7488));
+        pipeline.Jira.LinkPullRequest("FAKE-2", FakeGitHub.PullRequestWebUrl(7488));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // With two keys found for it, 7488 is neither issue's: FAKE-1 keeps its first commit time from 7401,
+        // and FAKE-2, with nothing else, is under "Conflicting attribution", not "History missing".
+        const string Reasons = "SELECT no_first_commit_issue_count || ' | ' || conflicting_attribution_issue_count || ' | ' || missing_history_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'";
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 1 ", "FAKE-2: 0 conflicting attribution" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "1 | 1 | 0" });
+
+        // Once 7488 is collected, without a key of its own, the same holds: both keys are found for it.
+        github.AddPullRequest(7488, Accounts.AuthorTwo, Local(2026, 1, 5, 12)).Commit(Sha(2), authored: Local(2026, 1, 5, 10));
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That((await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request WHERE pr_number = 7488")).ToArray()).IsEquivalentTo(new[] { 1L });
+        await Assert.That((await pipeline.QueryAsync<string>(Issues)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 1 ", "FAKE-2: 0 conflicting attribution" });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (2, 1, 1, "complete") });
+        await Assert.That((await pipeline.QueryAsync<string>(Reasons)).ToArray()).IsEquivalentTo(new[] { "1 | 1 | 0" });
+    }
+
+    [Test]
     public async Task A_branch_or_a_repository_that_Jira_lists_for_an_issue_is_no_link_to_a_pull_request_and_assigns_nothing()
     {
         // Jira lists a branch and a repository of the configured repository for the issue, and no pull

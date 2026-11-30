@@ -65,7 +65,8 @@ public sealed class PipelineSteps
     {
         // The store is this pipeline's alone (the host sees to it), so nothing changes it between the counts and the write.
         var before = await _store.CountRawAsync(cancellationToken);
-        await CollectFromJiraAsync(CollectionMode.Backfill, allowEmpty, cancellationToken);
+        using var jira = OpenJira();
+        await CollectFromJiraAsync(jira, CollectionMode.Backfill, allowEmpty, cancellationToken);
 
         // Said as soon as Jira's batch is committed, and before any pull request host is asked: a host that
         // then fails ends the command, and what the backfill replaced must not go unsaid with it.
@@ -73,7 +74,7 @@ public sealed class PipelineSteps
         await _environment.Out.WriteLineAsync(string.Create(
             CultureInfo.InvariantCulture,
             $"The store now holds what Jira returned. Issues: {before.Issues} before, {now.Issues} now. Sprints: {before.Sprints} before, {now.Sprints} now. Changes: {before.Changes} before, {now.Changes} now."));
-        await CollectBesideJiraAsync(CollectionMode.Backfill, cancellationToken);
+        await CollectBesideJiraAsync(jira, CollectionMode.Backfill, cancellationToken);
     }
 
     /// <summary>
@@ -92,15 +93,18 @@ public sealed class PipelineSteps
     public async Task RunAsync(long? sprintId, CancellationToken cancellationToken)
     {
         await RequireConfiguredPullRequestSourcesAsync(cancellationToken);
-        await CollectFromJiraAsync(CollectionMode.Incremental, allowEmpty: false, cancellationToken);
         UserFacingException? hostFailure = null;
-        try
+        using (var jira = OpenJira())
         {
-            await CollectBesideJiraAsync(CollectionMode.Incremental, cancellationToken);
-        }
-        catch (UserFacingException failure)
-        {
-            hostFailure = failure;
+            await CollectFromJiraAsync(jira, CollectionMode.Incremental, allowEmpty: false, cancellationToken);
+            try
+            {
+                await CollectBesideJiraAsync(jira, CollectionMode.Incremental, cancellationToken);
+            }
+            catch (UserFacingException failure)
+            {
+                hostFailure = failure;
+            }
         }
 
         try
@@ -124,8 +128,9 @@ public sealed class PipelineSteps
     public async Task SyncAsync(CancellationToken cancellationToken)
     {
         await RequireConfiguredPullRequestSourcesAsync(cancellationToken);
-        await CollectFromJiraAsync(CollectionMode.Incremental, allowEmpty: false, cancellationToken);
-        await CollectBesideJiraAsync(CollectionMode.Incremental, cancellationToken);
+        using var jira = OpenJira();
+        await CollectFromJiraAsync(jira, CollectionMode.Incremental, allowEmpty: false, cancellationToken);
+        await CollectBesideJiraAsync(jira, CollectionMode.Incremental, cancellationToken);
     }
 
     /// <summary>The secrets a collection needs, which a host that collects passes in.</summary>
@@ -133,11 +138,18 @@ public sealed class PipelineSteps
         _secrets ?? throw new InvalidOperationException("This command was started without the secrets a collection needs.");
 
     /// <summary>
+    /// The one client a command reads Jira through, for Jira's own data and for its development links alike:
+    /// what it learns of the site (that Jira has answered, owner decision D111) and the time it spends on
+    /// failures hold for the command, not for each read.
+    /// </summary>
+    private JiraConnection OpenJira() => new(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices);
+
+    /// <summary>
     /// Jira is read first, before any pull request host (<see cref="CollectPullRequestsAsync"/>): the sprints
     /// come from its board, and its batch settles which salt the store's people are hashed with.
     /// </summary>
-    private Task CollectFromJiraAsync(CollectionMode mode, bool allowEmpty, CancellationToken cancellationToken) =>
-        new JiraCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, keepsIssueKeys: _settings.FirstCommitEvidence is not null)
+    private Task CollectFromJiraAsync(JiraConnection jira, CollectionMode mode, bool allowEmpty, CancellationToken cancellationToken) =>
+        new JiraCollector(jira, _settings.Jira, SecretsOfACollection, keepsIssueKeys: _settings.FirstCommitEvidence is not null)
             .BringUpToDateAsync(_store, mode, allowEmpty, cancellationToken);
 
     /// <summary>
@@ -147,12 +159,12 @@ public sealed class PipelineSteps
     /// failure of the links' read loses nothing else (D121): the hosts are still read, and the command then
     /// fails with what each read that failed said.
     /// </summary>
-    private async Task CollectBesideJiraAsync(CollectionMode mode, CancellationToken cancellationToken)
+    private async Task CollectBesideJiraAsync(JiraConnection jira, CollectionMode mode, CancellationToken cancellationToken)
     {
         UserFacingException? linksFailure = null;
         try
         {
-            await CollectDevelopmentLinksAsync(cancellationToken);
+            await CollectDevelopmentLinksAsync(jira, cancellationToken);
         }
         catch (UserFacingException failure)
         {
@@ -181,14 +193,14 @@ public sealed class PipelineSteps
     /// What the read came to is stored either way: a read that stops stores the issues it had read by then
     /// and records itself as failed, and then fails this step with its message.
     /// </summary>
-    private async Task CollectDevelopmentLinksAsync(CancellationToken cancellationToken)
+    private async Task CollectDevelopmentLinksAsync(JiraConnection jira, CancellationToken cancellationToken)
     {
         if (_settings.PullRequestAddresses is not { } addresses)
         {
             return;
         }
 
-        var collector = new JiraDevelopmentLinkCollector(_environment.HttpHandler, _settings.Jira, SecretsOfACollection, _environment.Clock, _environment.Notices, addresses);
+        var collector = new JiraDevelopmentLinkCollector(jira, _environment.Notices, addresses);
         try
         {
             await _store.WriteDevelopmentLinksAsync(await collector.FetchAsync(await _store.ReadRawAsync(cancellationToken), cancellationToken), cancellationToken);

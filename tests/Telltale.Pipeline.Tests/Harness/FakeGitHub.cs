@@ -128,6 +128,16 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>What a test changes in the pull request's entry of the list, as served: a member left out or of another type.</summary>
+    public Action<JsonObject>? Served { get; private set; }
+
+    /// <summary>The list gives the pull request's entry changed by <paramref name="change"/>, for a test of an entry in another shape than the fake's own.</summary>
+    public FakePullRequest ServedAs(Action<JsonObject> change)
+    {
+        Served = change;
+        return this;
+    }
+
     /// <summary>The pull request's title is <paramref name="title"/>, for a test about what a title holds.</summary>
     public FakePullRequest Titled(string title)
     {
@@ -251,11 +261,14 @@ public sealed class FakeGitHub
     private const string MembersPath = Prefix + "/orgs/fake-org/teams/fake-ops/members";
 
     private readonly StubHttpHandler _handler;
+    private readonly Func<bool> _servesFirstCommitEvidence;
     private long _reviewId = 880000;
 
-    private FakeGitHub(StubHttpHandler handler)
+    /// <param name="servesFirstCommitEvidence">Whether the run asking has the evidence on: a pull request's commits are answered only then (owner decision D117).</param>
+    private FakeGitHub(StubHttpHandler handler, Func<bool> servesFirstCommitEvidence)
     {
         _handler = handler;
+        _servesFirstCommitEvidence = servesFirstCommitEvidence;
         handler.On(HttpMethod.Get, PullsPath, request => Page(request, Sorted(request).Where(pullRequest => !NotGivenByTheList.Contains(pullRequest.Number)).Select(PullRequestJson)));
         handler.On(HttpMethod.Get, MembersPath, request => Page(request, OpsMembers.Select(AccountJson)));
     }
@@ -269,7 +282,7 @@ public sealed class FakeGitHub
             ["repositories"] = new JsonArray(Repository),
             ["opsTeam"] = OpsTeam,
         };
-        return new FakeGitHub(pipeline.Jira.Handler);
+        return new FakeGitHub(pipeline.Jira.Handler, () => pipeline.FirstCommitEvidenceOn);
     }
 
     public List<FakePullRequest> PullRequests { get; } = [];
@@ -347,8 +360,9 @@ public sealed class FakeGitHub
         // empties PullRequests and adds the number again is another server's pull request with that number.
         _handler.On(HttpMethod.Get, $"{PullsPath}/{number}/reviews", request => Page(request, PullRequests.Last(listed => listed.Number == number).Reviews.Select(ReviewJson)));
 
-        // The commits, as GitHub lists them: never more than its cap, whatever the pull request has.
-        _handler.On(HttpMethod.Get, CommitsPath(number), request =>
+        // The commits, as GitHub lists them: never more than its cap, whatever the pull request has. Only
+        // the first-commit evidence asks for them, so without it the request has no route.
+        _handler.On(HttpMethod.Get, CommitsPath(number), _ => _servesFirstCommitEvidence(), request =>
         {
             var current = PullRequests.Last(listed => listed.Number == number);
             return Page(request, current.Commits.Take(MostCommitsListed).Select(commit => CommitJson(commit, current.Author)));
@@ -405,7 +419,16 @@ public sealed class FakeGitHub
         return request.Query.GetValueOrDefault("direction") == "asc" ? ascending : ascending.Reverse();
     }
 
-    /// <summary>One page of a list, with GitHub's <c>Link</c> header naming the next page while there is one.</summary>
+    /// <summary>
+    /// One page of a list, with GitHub's <c>Link</c> header as its REST documentation gives it ("Using
+    /// pagination in the REST API"): a list that fits on one page has none; otherwise the header names the
+    /// pages around this one, in GitHub's order, <c>prev</c>, <c>next</c>, <c>last</c> and <c>first</c>, each
+    /// only where it is another page: no <c>prev</c> or <c>first</c> on the first page, and no <c>next</c> or
+    /// <c>last</c> on the last. So from the second page on the header does not begin with <c>next</c>, and
+    /// the last page has a header without it. GitHub's own example names the repository by its ID in these
+    /// addresses (<c>/repositories/{id}/...</c>); the fake keeps the path asked for, which is under the same
+    /// configured address and is followed as given all the same.
+    /// </summary>
     private HttpResponseMessage Page(StubRequest request, IEnumerable<JsonObject> rows)
     {
         var all = rows.ToList();
@@ -415,10 +438,19 @@ public sealed class FakeGitHub
         {
             Content = new StringContent(new JsonArray([.. all.Skip((page - 1) * size).Take(size)]).ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        if (page * size < all.Count)
+        var last = Math.Max(1, (all.Count + size - 1) / size);
+        if (last > 1)
         {
-            var query = string.Join("&", request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}").Append($"page={page + 1}"));
-            response.Headers.TryAddWithoutValidation("Link", $"<https://github.example.invalid{request.Path}?{query}>; rel=\"next\", <https://github.example.invalid{request.Path}?{query}>; rel=\"last\"");
+            string To(int other) =>
+                $"<https://github.example.invalid{request.Path}?{string.Join("&", request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}").Append($"page={other.ToString(CultureInfo.InvariantCulture)}"))}>";
+            var links = new[]
+            {
+                page > 1 ? $"{To(page - 1)}; rel=\"prev\"" : null,
+                page < last ? $"{To(page + 1)}; rel=\"next\"" : null,
+                page < last ? $"{To(last)}; rel=\"last\"" : null,
+                page > 1 ? $"{To(1)}; rel=\"first\"" : null,
+            };
+            response.Headers.TryAddWithoutValidation("Link", string.Join(", ", links.OfType<string>()));
         }
 
         return response;
@@ -432,7 +464,14 @@ public sealed class FakeGitHub
         ["html_url"] = $"https://github.example.invalid/{account.Login}",
     };
 
-    private static JsonObject PullRequestJson(FakePullRequest pullRequest) => new()
+    private static JsonObject PullRequestJson(FakePullRequest pullRequest)
+    {
+        var entry = EntryOf(pullRequest);
+        pullRequest.Served?.Invoke(entry);
+        return entry;
+    }
+
+    private static JsonObject EntryOf(FakePullRequest pullRequest) => new()
     {
         ["number"] = pullRequest.Number,
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,

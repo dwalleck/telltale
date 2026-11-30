@@ -251,7 +251,9 @@ public sealed class SqliteStore : ITelltaleStore
         // What Jira's development links gave is of the issues the store holds. The links of an issue that is
         // gone (deleted, out of scope, or not fetched again by a backfill) go with it. After a backfill
         // every issue is to be asked about again, as a backfill asks for everything: the links read before
-        // stay until then, and their rows no longer say that they are current.
+        // stay until then, and their rows say that they were read before it, keeping the issue's update
+        // time they were read at, so that a read that gives up at the issue can tell whether it has changed
+        // since (owner decision D154).
         await connection.ExecuteAsync(Command(
             cancellationToken,
             """
@@ -263,7 +265,10 @@ public sealed class SqliteStore : ITelltaleStore
             transaction: transaction));
         if (replaceAll)
         {
-            await connection.ExecuteAsync(Command(cancellationToken, "UPDATE jira_link_read SET issue_updated = NULL WHERE issue_updated IS NOT NULL; UPDATE jira_commit_read SET issue_updated = NULL WHERE issue_updated IS NOT NULL;", transaction: transaction));
+            await connection.ExecuteAsync(Command(
+                cancellationToken,
+                "UPDATE jira_link_read SET state = 'read before backfill' WHERE state IN ('read', 'kept'); UPDATE jira_commit_read SET state = 'read before backfill' WHERE state IN ('read', 'kept');",
+                transaction: transaction));
         }
 
         // Set, not raised: a batch that reaches less far (a backfill starting over) leaves a watermark that

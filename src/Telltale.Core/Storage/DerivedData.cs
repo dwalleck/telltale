@@ -448,7 +448,7 @@ public sealed record FirstCommitIssue(
 
     /// <summary>
     /// The store does not hold the pull requests Jira lists for the issue as the issue is now
-    /// (<see cref="RawIssueLinkRead.IsCurrentFor"/>): they could not be read for it, or they were not asked
+    /// (<see cref="RawIssueLinkRead.IsHeldFor"/>): they could not be read for it, or they were not asked
     /// for since it was fetched or last changed. A pull request that only such a link would name is not
     /// among the issue's, so the rows of the sprint the issue was delivered in are read in part, and no
     /// other sprint's (owner decision D138).
@@ -456,7 +456,7 @@ public sealed record FirstCommitIssue(
     public bool LinksNotHeld { get; init; }
 
     /// <summary>
-    /// The same of the commits Jira lists for the issue (<see cref="RawIssueCommitRead.IsCurrentFor"/>), which
+    /// The same of the commits Jira lists for the issue (<see cref="RawIssueCommitRead.IsHeldFor"/>), which
     /// are read on their own (owner decision D142): only the numbers that rest on those commits are read in
     /// part for it, and only in the rows of the sprint the issue was delivered in.
     /// </summary>
@@ -549,8 +549,8 @@ public static class FirstCommitReasons
 
     /// <summary>
     /// The commit history of the first pull request was not read, could not be read, or cannot be shown to be
-    /// whole. Also when Jira lists for the issue a pull request that the store does not hold: it may be the
-    /// first, and nothing of it is known (owner decision D136).
+    /// whole. Also when Jira lists for the issue, and for no other, a pull request that the store does not
+    /// hold: it may be the first, and nothing of it is known (owner decisions D136 and D149).
     /// </summary>
     public const string MissingHistory = "missing history";
 

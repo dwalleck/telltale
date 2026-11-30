@@ -120,7 +120,7 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             "firstCommitEvidence in the configuration file changed since the derived data was built. Run derive first. "
-            + "Before derive, run backfill: 2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until a backfill has fetched them.\n");
+            + "Before derive, run backfill: 2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until they are fetched again, as a backfill fetches every issue.\n");
         pipeline.Error.GetStringBuilder().Clear();
 
         // A sync fetches again only what changed lately, which is the defining case's issue: the older one
@@ -134,7 +134,7 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             "The raw data changed since the derived data was built. Run derive first. "
-            + "Before derive, run backfill: 1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until a backfill has fetched it.\n");
+            + "Before derive, run backfill: 1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until it is fetched again, as a backfill fetches every issue.\n");
 
         // The sync of that run did read the pull requests anew: the last read had not looked at branch names,
         // so it went through the whole list, though nothing in it had changed, and asked for the commits of
@@ -147,6 +147,32 @@ public class FirstCommitEvidenceSettingTests
 
         await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (2L, 2L, 2L, 4L, 1L) });
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged });
+        await Assert.That((await pipeline.QueryAsync<double?>(OffsetOfSprint41)).ToArray()).IsEquivalentTo(new double?[] { -72d });
+    }
+
+    [Test]
+    public async Task Turned_off_for_one_run_and_on_again_an_issue_fetched_without_its_key_meanwhile_gets_it_from_a_sync_that_fetches_it_again()
+    {
+        // Filled with the setting on. Then a run with the setting off fetches the defining case's issue again,
+        // since it changed within two days of the newest change the store holds (owner decision D26), and
+        // stores it without its key. The setting is turned on again.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningCase(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        TurnOn(pipeline);
+
+        // The refusal names the backfill, which fetches every issue, and does not say that only a backfill can help.
+        await Assert.That(await pipeline.RunAsync("report", "--sprint", "41")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            "firstCommitEvidence in the configuration file changed since the derived data was built. Run derive first. "
+            + "Before derive, run backfill: 1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until it is fetched again, as a backfill fetches every issue.\n");
+        pipeline.Error.GetStringBuilder().Clear();
+
+        // A sync fetches the issue again, as the run before did, with its key: derive goes through without a backfill.
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
         await Assert.That((await pipeline.QueryAsync<double?>(OffsetOfSprint41)).ToArray()).IsEquivalentTo(new double?[] { -72d });
     }
 
@@ -209,6 +235,43 @@ public class FirstCommitEvidenceSettingTests
         await Assert.That((await pipeline.QueryAsync<(long, long, long, long, long)>(Stored)).ToArray()).IsEquivalentTo(new[] { (1L, 2L, 2L, 4L, 1L) });
         await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { FirstAttempt, Merged, FirstAttempt, Merged });
         await Assert.That(await pipeline.ReadReportAsync(41)).IsEqualTo(withTheEvidence);
+    }
+
+    [Test]
+    public async Task The_first_sync_with_the_setting_off_reads_the_whole_list_once_and_removes_every_listed_pull_requests_keys_and_commits()
+    {
+        // Final review, finding 20; owner decision D128 as its words are: what was stored stays until its row
+        // is next written. The defining case's two pull requests and three more, read with the setting on, on
+        // pages of two: three pages. A sync with nothing new reads the first page only.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        github.PageSize = 2;
+        foreach (var number in new[] { 7501, 7502, 7503 })
+        {
+            github.AddPullRequest(number, Accounts.AuthorTwo, Local(2025, 12, 1, 9)).Commit(Sha(number), authored: Local(2025, 12, 1, 8));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"], ["sync"]);
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_commit")).IsEquivalentTo(new[] { 7L });
+        static int ListPages(FakeGitHub github) => github.Requests.Count(request => request.Path.EndsWith("/pulls", StringComparison.Ordinal));
+        var before = ListPages(github);
+
+        // Turned off. Every stored pull request with keys or commits differs from what a read without the
+        // setting gives, so the first sync writes every one the list gives again, and reads the list to its
+        // end to do it: the keys and commits of all five are gone. The sync after it reads one page again.
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(ListPages(github) - before).IsEqualTo(3);
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT (SELECT COUNT(*) FROM pull_request_issue_key) + (SELECT COUNT(*) FROM pull_request_commit)")).IsEquivalentTo(new[] { 0L });
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(ListPages(github) - before).IsEqualTo(4);
+
+        // Turned on again: every pull request's commits are asked for, as over any store filled without the
+        // setting (a history of three commits on pages of two is two requests).
+        TurnOn(pipeline);
+        var asked = github.CommitsAskedFor.Count;
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.CommitsAskedFor.Skip(asked).Distinct().Order().ToArray()).IsEquivalentTo(new[] { FirstAttempt, Merged, 7501, 7502, 7503 });
     }
 
     [Test]
@@ -323,8 +386,8 @@ public class FirstCommitEvidenceSettingTests
         }
 
         var missing = state == "the raw data changed too"
-            ? "1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until a backfill has fetched it."
-            : "2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until a backfill has fetched them.";
+            ? "1 issue in the store was fetched before firstCommitEvidence was turned on, so its key is not stored, and derive stops until it is fetched again, as a backfill fetches every issue."
+            : "2 issues in the store were fetched before firstCommitEvidence was turned on, so their keys are not stored, and derive stops until they are fetched again, as a backfill fetches every issue.";
         foreach (var command in new[] { new[] { "report", "--sprint", "41" }, ["query", "SELECT * FROM delivered_per_sprint"] })
         {
             pipeline.Error.GetStringBuilder().Clear();

@@ -243,7 +243,7 @@ public class FirstCommitEligibilityTests
         await Assert.That(section).Contains(
             "- Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns \"History missing\" and \"No usable date\" of the fifth and the sixth table), "
             + "and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: "
-            + "another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. "
+            + "another than its first pull request or, where Jira lists for it alone a pull request that the store does not hold, any that the store holds. "
             + "That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n");
 
         // The fifth table has the issue under the column the note names for it.

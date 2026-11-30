@@ -21,8 +21,9 @@
 -- earliest author times (first_commit_pr.earliest_commit, which a history gives only when it was read whole and
 -- every commit in it has an author time) of the issue's other pull requests opened by the delivery, when it is
 -- not after the delivery. It never stands in for first_commit and gives no offset; it is null in every other case.
--- An issue for which Jira lists a pull request of a configured repository that the store does not hold has
--- reason 'missing history' too (owner decision D136): that pull request may be the first, and neither its opening nor its history
+-- An issue for which Jira lists, for it alone, a pull request of a configured repository that the store does
+-- not hold has reason 'missing history' too (owner decisions D136 and D149; one listed for two issues or more
+-- is attributed to none of them): that pull request may be the first, and neither its opening nor its history
 -- is known. No row of first_commit_pr is selected for such an issue, and each of its collected pull requests
 -- opened by the delivery can give work_observed_by.
 -- offset_days is first_commit minus first_work_entry in elapsed days (the difference divided by 24 hours),

@@ -224,7 +224,7 @@ public class WhereCoverageStopsOnBothHostsTests
         await Assert.That(section).Contains(WhatWasRead.ReplaceLineEndings("\n"));
 
         // Everything was read, on both hosts: no number is short or unknown, and no line says one may be.
-        await Assert.That(section).DoesNotContain("not known").And.DoesNotContain("were not all read").And.DoesNotContain("may be short").And.DoesNotContain("more pull requests may hold");
+        await Assert.That(section).DoesNotContain("not known", StringComparison.OrdinalIgnoreCase).And.DoesNotContain("were not all read").And.DoesNotContain("may be short").And.DoesNotContain("more pull requests may hold");
     }
 
     [Test]

@@ -11,9 +11,10 @@ namespace Telltale.Core.Storage;
 /// <param name="State">One of <see cref="LinkReadStates"/>.</param>
 /// <param name="IssueUpdated">
 /// The issue's own update time (<see cref="RawIssue.Updated"/>) when its links were read. An issue that
-/// changed since is asked about again. Null after a backfill, which has every issue asked about again
-/// (owner decision D137). So the stored links are as of each issue's last change: a link made without
-/// moving that time is seen at the next backfill.
+/// changed since is asked about again, and so is every issue after a backfill (owner decision D137), whose
+/// rows a backfill marks <see cref="LinkReadStates.ReadBeforeBackfill"/> and keeps with this time. So the
+/// stored links are as of each issue's last change: a link made without moving that time is seen at the
+/// next backfill. Null for a row a backfill of an earlier build cleared.
 /// </param>
 /// <param name="PullRequestOutsideScope">
 /// Jira lists for the issue a pull request that is of no configured repository. Nothing of such a pull
@@ -34,8 +35,22 @@ public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffs
     [JsonIgnore]
     public long Attempt { get; init; }
 
-    /// <summary>Whether the store holds the issue's links as Jira listed them for the issue as it is now: read, and not changed since.</summary>
+    /// <summary>Whether the issue need not be asked about its links: the store holds them as Jira listed them for the issue as it is now, read and not changed since.</summary>
     public bool IsCurrentFor(RawIssue issue) => State == LinkReadStates.Read && IssueUpdated == issue.Updated;
+
+    /// <summary>
+    /// Whether what the store holds of the issue's links is as of its last change, which is what the numbers
+    /// rest on: read and not changed since, or kept by a read that gave up at the issue while it had not
+    /// changed since (owner decision D154). Such an issue is asked about again all the same.
+    /// </summary>
+    public bool IsHeldFor(RawIssue issue) => State is (LinkReadStates.Read or LinkReadStates.Kept) && IssueUpdated == issue.Updated;
+
+    /// <summary>
+    /// Whether the store holds a read of the issue's links that the issue has not changed since: what a read
+    /// that gives up at the issue keeps (owner decision D154). A failed read holds nothing.
+    /// </summary>
+    public bool UnchangedSinceRead(RawIssue issue) =>
+        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill) && IssueUpdated == issue.Updated;
 }
 
 /// <summary>
@@ -44,16 +59,23 @@ public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffs
 /// is a read of its own beside <see cref="RawIssueLinkRead"/>: either can fail without the other, each keeps
 /// what it read, and each is asked for again by its own state.
 /// </summary>
-/// <param name="State"><see cref="LinkReadStates.Read"/> or <see cref="LinkReadStates.Failed"/>.</param>
-/// <param name="IssueUpdated">The issue's own update time when its commits were read; null after a backfill (as <see cref="RawIssueLinkRead.IssueUpdated"/>).</param>
+/// <param name="State">One of <see cref="LinkReadStates"/>, as of <see cref="RawIssueLinkRead.State"/>.</param>
+/// <param name="IssueUpdated">The issue's own update time when its commits were read (as <see cref="RawIssueLinkRead.IssueUpdated"/>).</param>
 public sealed record RawIssueCommitRead(string IssueId, string State, DateTimeOffset? IssueUpdated)
 {
     /// <summary>The place of this read among all reads of an issue's links (<see cref="RawIssueLinkRead.Attempt"/>); left out of what identifies the raw data.</summary>
     [JsonIgnore]
     public long Attempt { get; init; }
 
-    /// <summary>Whether the store holds the issue's commits as Jira listed them for the issue as it is now: read, and not changed since.</summary>
+    /// <summary>Whether the issue need not be asked about its commits: the store holds them as Jira listed them for the issue as it is now, read and not changed since.</summary>
     public bool IsCurrentFor(RawIssue issue) => State == LinkReadStates.Read && IssueUpdated == issue.Updated;
+
+    /// <summary>Whether what the store holds of the issue's commits is as of its last change (as <see cref="RawIssueLinkRead.IsHeldFor"/>).</summary>
+    public bool IsHeldFor(RawIssue issue) => State is (LinkReadStates.Read or LinkReadStates.Kept) && IssueUpdated == issue.Updated;
+
+    /// <summary>Whether the store holds a read of the issue's commits that the issue has not changed since (as <see cref="RawIssueLinkRead.UnchangedSinceRead"/>).</summary>
+    public bool UnchangedSinceRead(RawIssue issue) =>
+        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill) && IssueUpdated == issue.Updated;
 }
 
 /// <summary>
@@ -75,6 +97,21 @@ public static class LinkReadStates
 
     /// <summary>Of the commits as a source only: the store was written before commits were read at all.</summary>
     public const string NotRead = "not read";
+
+    /// <summary>
+    /// Of an issue only: read, and a backfill has been run since, which has every issue asked about again
+    /// (owner decision D137). What the store holds stays until the issue is read again; it is not what the
+    /// numbers rest on until then.
+    /// </summary>
+    public const string ReadBeforeBackfill = "read before backfill";
+
+    /// <summary>
+    /// Of an issue only: the client gave up at the issue in a read, and the issue had not changed in Jira since
+    /// what the store holds of it was read (owner decision D154). That is kept, is as of the issue's last
+    /// change, and is what the numbers rest on; the issue is asked about again at the next read, after the
+    /// others, as an issue whose read failed is.
+    /// </summary>
+    public const string Kept = "kept";
 }
 
 /// <summary>

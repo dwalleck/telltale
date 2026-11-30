@@ -52,7 +52,7 @@ public class FirstCommitEvidenceTests
         - Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. A pull request linked to an issue without moving that time is seen at the next backfill.
         - A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.
         - A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.
-        - Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns "History missing" and "No usable date" of the fifth and the sixth table), and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. That time says work existed by then. It is not the first commit time, and such an issue is in no offset.
+        - Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns "History missing" and "No usable date" of the fifth and the sixth table), and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: another than its first pull request or, where Jira lists for it alone a pull request that the store does not hold, any that the store holds. That time says work existed by then. It is not the first commit time, and such an issue is in no offset.
         - This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.
         - A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.
 
@@ -68,7 +68,7 @@ public class FirstCommitEvidenceTests
         | All issues | 0 | 0 | 0 | 0 | 0 |
         | Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 |
 
-        - The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. An issue is counted once: under one pull request when one of those histories holds such a commit, under several when more than one does, and under none when none does and everything that could hold one was read whole. The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. An issue for which Jira lists no commit is in none of the four. "Not known" stands in these tables as in the first two: it is not a count of zero.
+        - The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. An issue is counted once: under one pull request when one of those histories holds such a commit, under several when more than one does, and under none when none does and everything that could hold one was read whole. The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. An issue whose commits Jira lists are held, as the issue is now, and for which Jira lists none is in none of the four.
         - A pull request that holds such a commit is a candidate for the issue and no more: a commit two things share does not say that the pull request is the issue's. Holding the commit does not put it among the issue's pull requests in the first two tables, gives the issue no first commit time and no offset, and never makes it the issue's first pull request; and it takes no pull request from an issue that has one by its key or by a link. The last column counts the issues of which a pull request that is the issue's own, by a key or a link, holds such a commit: there the commit agrees with the key or the link, and the pull request is still counted once.
         - The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. A commit that names an issue without moving that time is seen at the next backfill.
 
@@ -92,7 +92,7 @@ public class FirstCommitEvidenceTests
         - Conflicting attribution: every pull request of the configured repositories that names the issue has another issue's key found for it as well, so none is attributed to it.
         - Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.
         - First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.
-        - History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.
+        - History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. An issue for which Jira lists a pull request of a configured repository that the store does not hold, and lists it for no other issue, is counted here too, whatever else holds of it: that pull request may be its first. One Jira lists for two issues or more is attributed to none of them, as a pull request with two keys found for it is.
         - No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.
 
         ### By which route a pull request names an issue
@@ -108,7 +108,7 @@ public class FirstCommitEvidenceTests
         | Cycle starts with a brief visit | 0 | 0 | 0 | 0 |
 
         - The seventh and the eighth table count the issues that a pull request of the configured repositories names, by the route that names them: the issue's key is in the pull request's source branch name, or in its title, or Jira lists the pull request among the issue's development links. The routes overlap: an issue named by two of them is in both columns, and once under "By any route", so the three need not add up to it.
-        - An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: such an issue is under "Conflicting attribution" or "History missing" in the fifth and the sixth table.
+        - An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: such an issue is under "Conflicting attribution" or "History missing" in the fifth and the sixth table. The other way round, an issue under either of those need not be named by a route: a key that two stored issues have names neither of them, by any route, and a pull request or a link with that key can still put either of them under one of the two.
 
         ### What was read
 
@@ -348,5 +348,33 @@ public class FirstCommitEvidenceTests
         // The view keeps the offset as it is, negative; the report rounds it to one decimal and prints zero as zero.
         await Assert.That((await pipeline.QueryAsync<double>("SELECT median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'")).Single()).IsEqualTo(-2d / 60).Within(1e-9);
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("1 has one, and the median offset is 0.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0.");
+    }
+
+    [Test]
+    [Arguments(27, "0.5")]
+    [Arguments(-27, "-0.5")]
+    [Arguments(9, "0.2")]
+    [Arguments(-9, "-0.2")]
+    public async Task An_offset_half_way_between_two_tenths_of_an_hour_is_rounded_away_from_zero(int minutes, string shown)
+    {
+        // One issue whose cycle starts with a brief visit, on Thursday at noon; its pull request's one commit
+        // was written that many minutes after it, or before it. 27 minutes is 0.45 hours and 9 minutes 0.15
+        // hours, each half way between two tenths, which a binary number holds only nearly: the report rounds
+        // the decimal value, half away from zero, so neither rests on which side of it the binary value fell.
+        // One that rounds to zero is still 0.0 (owner decision D129), as the test above pins.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
+            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
+        FakeGitHub.For(pipeline).AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 8, 13)).OnBranch("feature/FAKE-1-work")
+            .Commit(Sha(1), authored: Local(2026, 1, 8, 12).AddMinutes(minutes));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains($"1 has one, and the median offset is {shown} hours.");
     }
 }

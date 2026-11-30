@@ -98,6 +98,41 @@ public class FirstCommitCollectionTests
     }
 
     [Test]
+    [Arguments("a null title", "branch")]
+    [Arguments("no title", "branch")]
+    [Arguments("a title that is a number", "branch")]
+    [Arguments("a null source branch", "title")]
+    [Arguments("no source branch", "title")]
+    public async Task A_list_entry_without_a_text_title_or_source_branch_gives_no_key_by_it_and_is_read_like_any_other(string given, string routeLeft)
+    {
+        // GitHub's schema gives both as text, and without the evidence neither is read. This entry has one of
+        // them in another shape, and the other holds the issue's key: it is read as Azure DevOps reads such an
+        // entry (AdoFirstCommitCollectionTests), and fails nothing else of the read.
+        await using var pipeline = new PipelineHarness();
+        var github = AddIssuesEachWithAPullRequest(pipeline, 1);
+        var pullRequest = github.PullRequests.Single().Titled("FAKE-1: synthetic work");
+        pullRequest.ServedAs(given switch
+        {
+            "a null title" => entry => entry["title"] = null,
+            "no title" => entry => entry.Remove("title"),
+            "a title that is a number" => entry => entry["title"] = 7401,
+            "a null source branch" => entry => entry["head"]!["ref"] = null,
+            _ => entry => entry.Remove("head"),
+        });
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // The read ends, the pull request is stored with its reviews and its commits, and the member that is there gives its key.
+        await Assert.That(pipeline.Error.ToString()).IsEmpty();
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+        await Assert.That((await pipeline.QueryAsync<string>("SELECT pr_number || ': ' || history || ', ' || commits FROM pull_request")).ToArray()).IsEquivalentTo(new[] { "1: read, read" });
+        await Assert.That((await pipeline.QueryAsync<(long, string, string)>("SELECT pr_number, route, issue_key FROM pull_request_issue_key")).ToArray()).IsEquivalentTo(new[] { (1L, routeLeft, "FAKE-1") });
+        await Assert.That(github.CommitsAskedFor).IsEquivalentTo(new[] { 1 });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
     [Arguments("a refusal")]
     [Arguments("an unknown shape")]
     [Arguments("a SHA that is none")]

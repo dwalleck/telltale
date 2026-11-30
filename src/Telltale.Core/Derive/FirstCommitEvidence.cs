@@ -43,10 +43,12 @@ public static class FirstCommitEvidence
     /// <summary>
     /// What a command that tells the owner to run derive adds while <paramref name="withoutKey"/> issues have
     /// no key and the evidence is on: derive would stop, so the backfill comes first. It follows a refusal
-    /// that ends by naming derive, and makes that advice true on this path.
+    /// that ends by naming derive, and makes that advice true on this path. It does not say that only a
+    /// backfill helps: an issue fetched without its key while the setting was off, within the days a sync
+    /// goes back over (owner decision D26), is fetched again with it by the next sync.
     /// </summary>
     public static string BackfillBeforeDerive(int withoutKey) =>
-        $"Before derive, run backfill: {FetchedWithoutKey(withoutKey)}, and derive stops until a backfill has fetched {(withoutKey == 1 ? "it" : "them")}.";
+        $"Before derive, run backfill: {FetchedWithoutKey(withoutKey)}, and derive stops until {(withoutKey == 1 ? "it is" : "they are")} fetched again, as a backfill fetches every issue.";
 
     /// <summary>The start of both messages: how many issues have no key and why.</summary>
     private static string FetchedWithoutKey(int withoutKey) => withoutKey == 1
@@ -74,9 +76,10 @@ public static class FirstCommitEvidence
         RawData raw,
         FirstCommitEvidenceSettings settings,
         IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
-        IReadOnlyList<DeliveredIssue> delivered)
+        IReadOnlyList<DeliveredIssue> delivered,
+        string? linkScope = null)
     {
-        var evidence = WithCandidatesOf(raw, settings, repositoriesByHost, delivered);
+        var evidence = WithCandidatesOf(raw, settings, repositoriesByHost, delivered, linkScope);
         return (evidence.Issues, evidence.PullRequests);
     }
 
@@ -85,12 +88,21 @@ public static class FirstCommitEvidence
     /// <paramref name="settings"/> leaves out, of every pull request attributed to one of them, and of every
     /// pull request that is a candidate for one of them.
     /// </summary>
+    /// <param name="linkScope">
+    /// What a pull request's address is matched against now: the configured hosts and repositories
+    /// (<c>PullRequestAddresses.Scope</c>). While the stored links of Jira were matched against another, a
+    /// link into a repository configured since may have been taken for one outside the configured
+    /// repositories, so they are held for no issue until they are read again (<see cref="MatchedElsewhere"/>).
+    /// Null takes them as matched against the scope there is.
+    /// </param>
     public static Evidence WithCandidatesOf(
         RawData raw,
         FirstCommitEvidenceSettings settings,
         IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
-        IReadOnlyList<DeliveredIssue> delivered)
+        IReadOnlyList<DeliveredIssue> delivered,
+        string? linkScope = null)
     {
+        var linksMatchedElsewhere = MatchedElsewhere(raw, linkScope);
         var attributed = IssueAttribution.Of(raw, repositoriesByHost);
         var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
@@ -126,7 +138,8 @@ public static class FirstCommitEvidence
             var tiedEarliest = firstOpened.Select(pullRequest => EarliestCommit(pullRequest, commits)).Distinct().ToList();
             var tiedAgree = firstOpened.Count > 1 && tiedEarliest is [not null];
 
-            // Jira lists for the issue a pull request that the store does not hold (owner decision D136). When it was opened is not known, so it may be the one opened first, and its history
+            // Jira lists for the issue alone a pull request that the store does not hold (owner decisions D136
+            // and D149: one it lists for two issues or more is no one's). When it was opened is not known, so it may be the one opened first, and its history
             // is not known either: no collected pull request is the issue's first one then, and none can
             // supply the first commit time (GLOSSARY: First attributed PR commit). The collected ones can
             // still show work observed by a date, by the rule below.
@@ -212,7 +225,7 @@ public static class FirstCommitEvidence
 
                 // What Jira lists for the issue is held for it or not, each kind for itself (owner
                 // decisions D138 and D142): the view makes of it what the issue's own sprint rests on.
-                LinksNotHeld = !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsCurrentFor(issue)),
+                LinksNotHeld = linksMatchedElsewhere || !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsHeldFor(issue)),
                 CommitsNotHeld = !sharedCommits.CommitsCurrentFor(issue),
             });
             issueRoutes.AddRange(attributed.RoutesNaming(issue.IssueId).Select(route => new FirstCommitIssueRoute(issue.IssueId, route)));
@@ -232,6 +245,15 @@ public static class FirstCommitEvidence
 
         return new Evidence(issues, pullRequests, candidateRows) { IssueRoutes = issueRoutes };
     }
+
+    /// <summary>
+    /// Whether the store's links of Jira were matched against another scope than <paramref name="linkScope"/>:
+    /// the configured repositories, or a host's address, changed since they were read. A sync then reads them
+    /// all again (<c>JiraDevelopmentLinkCollector</c>), and until it has, none of them says what Jira lists for
+    /// an issue under the configuration as it is.
+    /// </summary>
+    private static bool MatchedElsewhere(RawData raw, string? linkScope) =>
+        linkScope is not null && raw.DevelopmentLinkSource is { } source && source.Scope != linkScope;
 
     /// <summary>
     /// The earliest author time of a pull request's commits, or null when its history does not give one: it
@@ -258,13 +280,14 @@ public static class FirstCommitEvidence
     /// requests were collected under, which is a matter of the sprint and is applied by the view.
     /// <para>
     /// Jira's links are likewise never read, or failed at their last read; and read in part while the store
-    /// does not hold some issue's links as they are now (<see cref="RawIssueLinkRead.IsCurrentFor"/>): they
+    /// does not hold some issue's links as they are now (<see cref="RawIssueLinkRead.IsHeldFor"/>): they
     /// could not be read for that issue, or the issue was fetched or changed since they were. The commits
     /// Jira lists have the same four states by their own rows (<see cref="RawIssueCommitRead"/>,
     /// <see cref="RawDevelopmentLinkSource.Commits"/>), whatever became of the pull request links.
     /// </para>
     /// </summary>
-    public static IReadOnlyList<FirstCommitSource> Sources(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost)
+    /// <param name="linkScope">What a pull request's address is matched against now, as for <see cref="WithCandidatesOf"/>: Jira's links matched against another are read in part.</param>
+    public static IReadOnlyList<FirstCommitSource> Sources(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost, string? linkScope = null)
     {
         var hosts = raw.PullRequestHosts.ToDictionary(host => host.Host, StringComparer.Ordinal);
         var linkReads = raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
@@ -290,7 +313,8 @@ public static class FirstCommitEvidence
                 {
                     null => PullRequestCoverageStates.NotRead,
                     { State: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
-                    _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
+                    _ when MatchedElsewhere(raw, linkScope) => PullRequestCoverageStates.Partial,
+                    _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsHeldFor(issue)) => PullRequestCoverageStates.Partial,
                     _ => PullRequestCoverageStates.Read,
                 },
                 CollectFrom: null),
@@ -301,7 +325,7 @@ public static class FirstCommitEvidence
                 {
                     null or { Commits: LinkReadStates.NotRead } => PullRequestCoverageStates.NotRead,
                     { Commits: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
-                    _ when raw.Issues.Any(issue => !commitReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
+                    _ when raw.Issues.Any(issue => !commitReads.TryGetValue(issue.IssueId, out var read) || !read.IsHeldFor(issue)) => PullRequestCoverageStates.Partial,
                     _ => PullRequestCoverageStates.Read,
                 },
                 CollectFrom: null),

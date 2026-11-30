@@ -62,7 +62,7 @@ public class WhereCoverageStopsTests
         + "- Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.\n"
         + "- First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.\n"
         + "- History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. "
-        + "An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.\n"
+        + "An issue for which Jira lists a pull request of a configured repository that the store does not hold, and lists it for no other issue, is counted here too, whatever else holds of it: that pull request may be its first. One Jira lists for two issues or more is attributed to none of them, as a pull request with two keys found for it is.\n"
         + "- No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.\n";
 
     /// <summary>The line under the fifth and the sixth table while a row with issues does not rest on sources that were all read.</summary>
@@ -95,13 +95,13 @@ public class WhereCoverageStopsTests
         + "the issue's key is in the pull request's source branch name, or in its title, or Jira lists the pull request among the issue's development links. "
         + "The routes overlap: an issue named by two of them is in both columns, and once under \"By any route\", so the three need not add up to it.\n"
         + "- An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: "
-        + "such an issue is under \"Conflicting attribution\" or \"History missing\" in the fifth and the sixth table.\n";
+        + "such an issue is under \"Conflicting attribution\" or \"History missing\" in the fifth and the sixth table. The other way round, an issue under either of those need not be named by a route: a key that two stored issues have names neither of them, by any route, and a pull request or a link with that key can still put either of them under one of the two.\n";
 
-    /// <summary>The line under the fifth and the sixth table while the hosts and the pull request links were read for every row with issues, and the commits Jira lists are not held for an issue of one.</summary>
+    /// <summary>The line under the fifth and the sixth table while the hosts and the pull request links were read for every row with issues, and the commits Jira lists are not held for an issue of one that a commit could move.</summary>
     private const string TheFirstFourReasonsByWhatTheStoreHolds =
         "- Where the commits Jira lists are not held for every issue (the table under \"What was read\"), the first four reasons are by what the store holds: "
-        + "with those commits held, an issue under \"No match, search not complete\" or \"Outside scope\" could be under \"No match\" or \"Candidate only\". "
-        + "\"Not known\" stands under those two where the store holds none and such an issue could be one: that is not a count of zero.\n";
+        + "with those commits held, an issue under \"No match, search not complete\" or \"Outside scope\" could be under \"No match\" or \"Candidate only\", and one under \"Candidate only\" under another of the first four. "
+        + "\"Not known\" stands under \"No match\" and \"Candidate only\" where the store holds none and such an issue could be one: that is not a count of zero.\n";
 
     /// <summary>An issue delivered in sprint 41 after two days in Development: its cycle does not start with a brief visit.</summary>
     private static FakeIssue AddIssueWithAnOrdinaryStart(PipelineHarness pipeline, string key) =>
@@ -333,6 +333,79 @@ public class WhereCoverageStopsTests
 
         // No issue of the sprint is under a reason a commit could change, so no line says one could be.
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("by what the store holds").And.Contains("- The commits Jira lists are not held for every issue as the issue is now: ");
+    }
+
+    [Test]
+    public async Task While_only_an_issue_with_a_first_commit_time_has_commits_that_are_not_held_no_line_says_a_reason_could_be_another()
+    {
+        // Known before the final review, item 1. FAKE-1 has a pull request from a branch with its key, and
+        // so a first commit time; what Jira says of its commits cannot be read. Jira lists for FAKE-2 a pull
+        // request outside the configured repositories, and a commit, which is read and is in no history.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningIssue(pipeline);
+        AddIssueWithAnOrdinaryStart(pipeline, "FAKE-2");
+        github.AddPullRequest(7401, Accounts.AuthorOne, Local(2026, 1, 7, 10)).OnBranch("feature/FAKE-1-work").Commit(Sha(1), authored: Local(2026, 1, 7, 9));
+        pipeline.Jira.LinkCommit("FAKE-1", Sha(8));
+        pipeline.Jira.LinkPullRequest("FAKE-2", "https://github.example.invalid/fake-org/fake-unapproved/pull/7499");
+        pipeline.Jira.LinkCommit("FAKE-2", Sha(9));
+        RefuseTheCommitsOf(pipeline, "FAKE-1");
+
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(0);
+
+        // The commits are not held for one issue of the row, and that issue has a first commit time, which
+        // no commit takes away. The issue outside the repositories has its commits held: nothing can move
+        // it either. So every reason is a count, and no line says that one could be another.
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT commit_link_coverage, commits_could_change_reason_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered';"))
+            .IsEqualTo("| commit_link_coverage | commits_could_change_reason_issue_count |\n| --- | --- |\n| partial | 0 |\n");
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(ReasonsTableHead + "| All issues | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |\n");
+        await Assert.That(section).DoesNotContain(TheFirstFourReasonsByWhatTheStoreHolds).And.DoesNotContain(ReasonsByWhatTheStoreHolds).And.Contains(ReasonsExplained + "\n### By which route");
+    }
+
+    [Test]
+    public async Task An_issue_with_a_candidate_only_from_commits_read_before_it_changed_could_be_without_a_match_and_that_number_is_not_known()
+    {
+        // Known before the final review, item 2. FAKE-1 to FAKE-4 each have a pull request from a branch with
+        // their key and a commit Jira lists that no history holds. Jira lists for FAKE-5 the commit of FAKE-1's
+        // pull request, so FAKE-5 has a candidate only. All five then change in Jira, and the next read of the
+        // commits stops at its third refusal in a row, of FAKE-2 to FAKE-4 (owner decision D145): it never
+        // comes to FAKE-5. Its links are read; its commits are held as they were before it changed.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningIssue(pipeline);
+        foreach (var number in new[] { 2, 3, 4, 5 })
+        {
+            AddIssueWithAnOrdinaryStart(pipeline, $"FAKE-{number}");
+        }
+
+        foreach (var number in new[] { 1, 2, 3, 4 })
+        {
+            github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 7, 10)).OnBranch($"feature/FAKE-{number}-work").Commit(Sha(number), authored: Local(2026, 1, 7, 9));
+            pipeline.Jira.LinkCommit($"FAKE-{number}", Sha(80 + number));
+        }
+
+        pipeline.Jira.LinkCommit("FAKE-5", Sha(1));
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, ReasonsOfAllIssues)).IsEqualTo(ReasonsHead + "| delivered | 5 | 1 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |\n");
+
+        foreach (var number in new[] { 2, 3, 4, 5 })
+        {
+            pipeline.Jira.Issues.Single(issue => issue.Key == $"FAKE-{number}").Reestimated(Local(2026, 1, 25, 9), 3);
+        }
+
+        foreach (var number in new[] { 2, 3, 4 })
+        {
+            RefuseTheCommitsOf(pipeline, $"FAKE-{number}");
+        }
+
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
+
+        // With its commits held as it is now, FAKE-5 could have no candidate and be without a match: how many
+        // are without one is not known, and the line under the tables says that a candidate only could be another reason.
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, "SELECT coverage, commit_link_coverage, commits_could_change_reason_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered';"))
+            .IsEqualTo("| coverage | commit_link_coverage | commits_could_change_reason_issue_count |\n| --- | --- | --- |\n| complete | partial | 1 |\n");
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, ReasonsOfAllIssues)).IsEqualTo(ReasonsHead + "| delivered | 5 | 1 | NULL | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |\n");
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
+            ReasonsTableHead + "| All issues | 1 | not known | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 |\n").And.Contains(TheFirstFourReasonsByWhatTheStoreHolds);
     }
 
     /// <summary>Jira refuses the commits it lists for one issue, and answers for everything else.</summary>

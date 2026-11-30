@@ -80,7 +80,7 @@ public class FirstCommitCoverageTests
             + "| GitHub | last read failed | last read failed |\n"
             + "| Pull requests Jira lists | held for every issue | held for every issue |\n"
             + "| Commits Jira lists | held for every issue | held for every issue |\n").And.EndsWith(
-            "- GitHub's last read failed: GitHub could not be read when pull requests were last collected. The store holds what earlier reads brought in, and what that read had read whole before it stopped.\n");
+            "- GitHub's last read failed: GitHub could not be read when pull requests were last collected. The store holds what that read had read whole before it stopped and, of the pull requests it did not write, what earlier reads brought in; a pull request it stored as one whose commits could not be read is held without them, also when an earlier read had them.\n");
     }
 
     [Test]

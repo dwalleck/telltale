@@ -46,7 +46,7 @@ public sealed class SharedCommitCandidates
     /// (<see cref="SearchWasOfEverythingFor"/>).</item>
     /// <item>None found says that no pull request holds the commit only when everything that could was looked
     /// at: the commits Jira lists for the issue are held as the issue is now
-    /// (<see cref="RawIssueCommitRead.IsCurrentFor"/>), every configured host was read whole and has no start
+    /// (<see cref="RawIssueCommitRead.IsHeldFor"/>), every configured host was read whole and has no start
     /// date, and the history of every stored pull request of a configured repository was read whole
     /// (<see cref="PullRequestCommitStates.Read"/>). Otherwise the lookup is incomplete: a history that
     /// could not be read, was not read or cannot be shown to be whole may hold the commit, a pull request
@@ -82,7 +82,7 @@ public sealed class SharedCommitCandidates
     public bool SearchWasOfEverythingFor(RawIssue issue) => CommitsCurrentFor(issue) && _everythingHeldWhole;
 
     /// <summary>Whether the store holds the commits Jira lists for the issue as the issue is now: read, and not changed since.</summary>
-    public bool CommitsCurrentFor(RawIssue issue) => _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue);
+    public bool CommitsCurrentFor(RawIssue issue) => _commitReads.TryGetValue(issue.IssueId, out var read) && read.IsHeldFor(issue);
 
     /// <summary>
     /// Whether the store holds every pull request of every configured host: each host's last read ended,

@@ -178,7 +178,7 @@ public static class Derivation
         // The first-commit evidence is FirstCommitEvidence's, whole, and is built only while the setting is
         // there: it reads the issues delivered above and their pull requests, and nothing above reads it.
         var firstCommit = settings.FirstCommitEvidence is { } evidence
-            ? FirstCommitEvidence.WithCandidatesOf(raw, evidence, settings.PullRequestRepositories, deliveredIssues)
+            ? FirstCommitEvidence.WithCandidatesOf(raw, evidence, settings.PullRequestRepositories, deliveredIssues, settings.DevelopmentLinkScope)
             : new FirstCommitEvidence.Evidence([], [], []);
 
         return new DerivedData(
@@ -202,7 +202,7 @@ public static class Derivation
             PullRequestCoverage = PullRequestTiming.Coverage(raw, settings.PullRequestRepositories),
             FirstCommitIssues = firstCommit.Issues,
             FirstCommitPullRequests = firstCommit.PullRequests,
-            FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories),
+            FirstCommitSources = settings.FirstCommitEvidence is null ? [] : FirstCommitEvidence.Sources(raw, settings.PullRequestRepositories, settings.DevelopmentLinkScope),
             FirstCommitCandidates = firstCommit.Candidates,
             FirstCommitIssueRoutes = firstCommit.IssueRoutes,
         };
@@ -252,4 +252,11 @@ public sealed record DerivationSettings(DeliveryRules Delivery, BusinessCalendar
 
     /// <summary>The first-commit evidence setting (owner decision D117), or null when it is left out: then no evidence is derived and no issue key is asked for.</summary>
     public FirstCommitEvidenceSettings? FirstCommitEvidence { get; init; }
+
+    /// <summary>
+    /// What a pull request's address is matched against with the evidence on: the configured hosts and
+    /// repositories (<c>PullRequestAddresses.Scope</c>). Jira's links stored under another scope are held for
+    /// no issue (<see cref="FirstCommitEvidence.WithCandidatesOf"/>). Null without the evidence.
+    /// </summary>
+    public string? DevelopmentLinkScope { get; init; }
 }

@@ -250,12 +250,15 @@ public sealed class FakeAdo
 
     private readonly StubHttpHandler _handler;
     private readonly JsonObject _setting;
+    private readonly Func<bool> _servesFirstCommitEvidence;
     private int _threadId = 4400;
 
-    private FakeAdo(StubHttpHandler handler, JsonObject setting)
+    /// <param name="servesFirstCommitEvidence">Whether the run asking has the evidence on: a pull request's commits are answered only then (owner decision D117).</param>
+    private FakeAdo(StubHttpHandler handler, JsonObject setting, Func<bool> servesFirstCommitEvidence)
     {
         _handler = handler;
         _setting = setting;
+        _servesFirstCommitEvidence = servesFirstCommitEvidence;
         ServeListOf(Repository);
     }
 
@@ -280,7 +283,7 @@ public sealed class FakeAdo
             ["automationIdentities"] = new JsonArray(AdoIdentities.Scanner.Id.ToUpperInvariant()),
         };
         pipeline.Config["ado"] = setting;
-        return new FakeAdo(pipeline.Jira.Handler, setting);
+        return new FakeAdo(pipeline.Jira.Handler, setting, () => pipeline.FirstCommitEvidenceOn);
     }
 
     /// <summary>
@@ -379,7 +382,8 @@ public sealed class FakeAdo
 
         // The commits: as many to an answer as $top asks for, and never more than the host gives. While
         // there are more, the answer carries a continuation token, unless the host is one that gives none.
-        _handler.On(HttpMethod.Get, CommitsPath(number, repository), request =>
+        // Only the first-commit evidence asks for them, so without it the request has no route.
+        _handler.On(HttpMethod.Get, CommitsPath(number, repository), _ => _servesFirstCommitEvidence(), request =>
         {
             var commits = Current().Commits;
             var from = int.Parse(request.Query.GetValueOrDefault("continuationToken", "0"), CultureInfo.InvariantCulture);

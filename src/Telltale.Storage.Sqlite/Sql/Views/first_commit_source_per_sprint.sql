@@ -30,7 +30,9 @@
 --             (first_commit_issue.links_not_held, .commits_not_held), whatever became of the last read;
 --   'partial' for an issue in the sprint's rows they are not held as the issue is now: they could not be
 --             read for it, or were not asked for since it was fetched or last changed, which is also so of an
---             issue that a read which stopped never came to, and of every issue while they were never read.
+--             issue that a read which stopped never came to, and of every issue while they were never read;
+--             and the pull requests Jira lists are held for no issue while the configured repositories or a
+--             host's address differ from those they were matched against (FirstCommitEvidence.WithCandidatesOf).
 -- Such an issue makes read in part the rows of the sprint it was delivered in, or the rows with no sprint,
 -- and those of no other sprint. So a failed read of what Jira lists does not by itself make any sprint's rows
 -- read in part: a sprint whose issues are all held from an earlier read rests on them as before, and stays

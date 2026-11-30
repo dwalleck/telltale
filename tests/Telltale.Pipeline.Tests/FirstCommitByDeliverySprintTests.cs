@@ -298,7 +298,7 @@ public class FirstCommitByDeliverySprintTests
             "- Offset for the issues whose cycle starts with a brief visit: none has one, so there is no median. " + OffsetExplained
             + "- Offset for the issues delivered between sprints whose cycle starts with a brief visit: none has one, so there is no median.\n"
             + "- An issue's pull requests are");
-        await Assert.That(section).DoesNotContain("not known");
+        await Assert.That(section).DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
     }
 
     [Test]
@@ -382,7 +382,7 @@ public class FirstCommitByDeliverySprintTests
             + "| All issues but the types left out | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n| Cycle starts with a brief visit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n"
             + "\n"
             + "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
-            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n"
+            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above, the footer's number of issues delivered between sprints and its number of delivered issues whose cycle starts with a brief visit can be larger than the tables' for that reason.\n"
             + "- The second table is of the issues delivered between sprint windows, in the whole store, but for the types left out: they are in no sprint's rows, and the table is the same in every sprint's report.\n"
             + "- Offset for the issues whose cycle starts with a brief visit: ");
 
@@ -427,6 +427,29 @@ public class FirstCommitByDeliverySprintTests
     }
 
     [Test]
+    public async Task Without_a_row_of_brief_starts_the_line_on_types_left_out_names_no_number_of_brief_starts()
+    {
+        // No status is listed for brief visits, so neither the tables nor the footer have brief starts. A
+        // Spike is delivered in sprint 41 beside a story.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline, FakeIssueType.Spike.Id);
+        FakeGitHub.For(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+        AddIssueOfAnExcludedType(pipeline, "FAKE-2", firstWorkEntry: Local(2026, 1, 7, 12), delivered: Local(2026, 1, 9, 14));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        var report = await pipeline.ReadReportAsync(41);
+        await Assert.That(report).DoesNotContain("whose cycle starts with a brief visit");
+        await Assert.That(SectionOf(report)).Contains(
+            "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: "
+            + "the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+    }
+
+    [Test]
     public async Task With_two_issue_types_left_out_the_line_on_them_says_two()
     {
         // No issue here is of either type: the line is about what the setting lists, not about what was found.
@@ -461,7 +484,7 @@ public class FirstCommitByDeliverySprintTests
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(
             "| All issues but the types left out | 1 | 1 | 1 | 1 | 1 | 0 | 0 |\n").And.Contains(
             "- Issues of the 1 issue type listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. "
-            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+            + "Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above, the footer's number of issues delivered between sprints and its number of delivered issues whose cycle starts with a brief visit can be larger than the tables' for that reason.\n");
     }
 
     [Test]

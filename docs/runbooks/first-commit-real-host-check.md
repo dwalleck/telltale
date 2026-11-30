@@ -2,7 +2,7 @@
 
 First-commit evidence (branch `spec/first-commit-start`) was built and tested against synthetic hosts only. Every answer it reads from GitHub, Azure DevOps and Jira's development panel is in a shape taken from documentation, and for Jira Cloud partly from a document written for Data Center (owner decisions D121 and D141). This runbook is the first run against the real hosts, on the work machine. Two rules of the feature rest on what it finds: what counts as a commit history that cannot be shown to be whole (D126), and what Jira's answers for an issue's pull requests and commits look like.
 
-It follows `pr-timing-real-host-check.md` and `pr-timing-reopening-host-check.md`, whose checks passed. `first-commit-jira-link-update-check.md` is a separate check and can be done before or after this one.
+It follows `pr-timing-real-host-check.md`, whose checks passed. Run `pr-timing-reopening-host-check.md` before this one, unless its answers have already been brought back to the repository: step 1 needs a build with migrations `0012` to `0014` and the read of issue events (how the tool learns that a pull request was reopened), which that runbook checks against the real hosts first. `first-commit-jira-link-update-check.md` is a separate check and can be done before or after this one.
 
 **Rules for this run**
 
@@ -118,7 +118,7 @@ https://<site>/rest/dev-status/latest/issue/detail?issueId=<id>&applicationType=
 **Pass, all of these:**
 
 - The answer has `detail`, a list; each entry has `pullRequests`, a list; each pull request has `url`.
-- `url` is the pull request's web address. **Record its form** for each host, with the names replaced: for GitHub the tool expects `https://<server>/<owner>/<name>/pull/<n>`, and for Azure DevOps the organization's address, the project, `_git`, the repository, `pullrequest` and the number.
+- `url` is the pull request's web address. **Record its form** for each host, with the names replaced: for GitHub the tool expects `https://<server>/<owner>/<name>/pull/<n>`, and for Azure DevOps the organization's address (or its older address on `visualstudio.com`), the project, `_git`, the repository, `pullrequest` and the number. Any other form on a configured server fails the read of that issue's links, and the console says that the development detail answered in a shape the tool does not understand.
 - The issue whose pull request is in an unconfigured repository lists it the same way.
 
 **4c. The commits (D141).** For each name under `summary.repository.byInstanceType`:
@@ -133,7 +133,7 @@ https://<site>/rest/dev-status/latest/issue/detail?issueId=<id>&applicationType=
 - `id` is the whole SHA: 40 characters (or 64), not the short `displayId`.
 - **Record:** for an issue you know has many commits, whether every one is listed or the list stops at some number, and what `summary.repository.overall.count` counts (commits or repositories). The tool would take a cut list for all of them.
 
-If 4c fails and 4b passes, the tool still works for pull request links: every `sync` and `run` then ends with an error for the commits alone (owner decisions D142 and D145), `run` still writes its report, and the commit candidates are not to be relied on until the tool reads the real shape.
+If 4c fails and 4b passes, the tool still works for pull request links: once three or more issues have commits, every `sync` and `run` then ends with an error for the commits alone, whatever other issues it asks about (owner decisions D142, D145 and D153; with one or two such issues they end without one and those issues' sprints are marked as read in part), `run` still writes its report, and the commit candidates are not to be relied on until the tool reads the real shape.
 
 **4d. An unknown issue.** Ask the summary for an ID that does not exist. **Record:** the status code and whether the body is JSON.
 

@@ -12,7 +12,8 @@ public class UserFacingException : Exception
     {
     }
 
-    public UserFacingException(string message, Exception innerException)
+    /// <param name="innerException">What led to it, or null when nothing did: a read that failed with no request failing, for one.</param>
+    public UserFacingException(string message, Exception? innerException)
         : base(message, innerException)
     {
     }

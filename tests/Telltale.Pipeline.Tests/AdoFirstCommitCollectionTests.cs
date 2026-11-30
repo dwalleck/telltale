@@ -427,18 +427,21 @@ public class AdoFirstCommitCollectionTests
         var exit = await pipeline.RunAsync("sync");
 
         // The third failure in a row is the host failing: the read stops, and what was read before it is
-        // kept, the two stored without what could not be read among it. The fifth is not stored, and
-        // nothing is said of it but that the read stopped at it.
+        // kept, the two stored without what could not be read among it. The fifth, whose commits were the
+        // third failure, is stored too, with its threads and as one whose commits could not be read, though
+        // it is new to the store (owner decision D148).
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Azure DevOps: the threads of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {ThreadsCall(3)}.). "
             + "It is stored without them and counted as a pull request whose history was not read; its threads are asked for again at the next sync.\n"
             + $"Azure DevOps: the commits of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {CommitsCall(4)}.). "
             + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n"
+            + $"Azure DevOps: the commits of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {CommitsCall(5)}.). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n"
             + $"Azure DevOps answered 404 (NotFound) to {CommitsCall(5)}. "
             + "It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
-            + "The threads of 3 pull requests and the commits of 3 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
-        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, read", "4: read, failed" });
+            + "The threads of 4 pull requests and the commits of 3 pull requests were read before that and are stored, and the next sync reads the rest. Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, read", "2: read, read", "3: failed, read", "4: read, failed", "5: read, failed" });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
 
         // At the next sync the two stored as failed fail again, which says nothing new about the host: only
@@ -712,7 +715,7 @@ public class AdoFirstCommitCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3)
             + $"Azure DevOps answered 404 (NotFound) to {CommitsCall(3)}. It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
-            + "No pull request was read whole before that. 3 pull requests that the store already held and whose commits could not be read are stored without them, so that the next sync does not stop at them again; nothing else of this read is stored. "
+            + "No pull request was read whole before that. 3 pull requests whose commits could not be read are stored with what was read of them and without those, so that the next sync does not stop at them again; nothing else of this read is stored. "
             + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray())
             .IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, failed", "4: read, not read", "5: read, not read", "6: read, not read" });
@@ -817,7 +820,7 @@ public class AdoFirstCommitCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             StoredWithoutCommits(1) + StoredWithoutCommits(2)
             + $"Azure DevOps answered 404 (NotFound) to {ThreadsCall(3)}. It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
-            + "No pull request was read whole before that. 2 pull requests that the store already held and whose commits could not be read are stored without them, so that the next sync does not stop at them again; nothing else of this read is stored. "
+            + "No pull request was read whole before that. 2 pull requests whose commits could not be read are stored with what was read of them and without those, so that the next sync does not stop at them again; nothing else of this read is stored. "
             + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, not read" });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
@@ -830,6 +833,59 @@ public class AdoFirstCommitCollectionTests
         await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 1, 2, 3 });
         await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: failed, read" });
         await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+    }
+
+    [Test]
+    public async Task A_first_read_whose_first_three_pull_requests_give_no_commits_stores_them_and_the_next_sync_gets_past_them()
+    {
+        // Owner decision D148, the final review's finding 1. Five completed pull requests new to the store;
+        // their threads can be read, and Azure DevOps refuses the commits of the three lowest numbers.
+        await using var pipeline = new PipelineHarness();
+        var ado = AddIssuesEachWithACompletedPullRequest(pipeline, 5);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeAdo.CommitsPath(number), _ => true, Answer("a refusal"));
+        }
+
+        static string StoredWithoutCommits(int number) =>
+            $"Azure DevOps: the commits of a pull request could not be read (Azure DevOps answered 404 (NotFound) to {CommitsCall(number)}.). "
+            + "It is stored without them, so it gives no first commit time; its commits are asked for again at the next sync.\n";
+        const string Events = "SELECT pr_number || ': ' || COUNT(*) FROM pull_request_event WHERE host = 'ado' GROUP BY pr_number ORDER BY pr_number";
+
+        // Sync 1: the third refusal in a row stops the read. The three are stored all the same, each with
+        // its threads and as one whose commits could not be read, and the host as one whose last read failed.
+        var exit = await pipeline.RunAsync("sync");
+
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3)
+            + $"Azure DevOps answered 404 (NotFound) to {CommitsCall(3)}. It was the third pull request in a row whose threads or commits could not be read, so the read was stopped. "
+            + "No pull request was read whole before that. 3 pull requests whose commits could not be read are stored with what was read of them and without those, so that the next sync does not stop at them again; nothing else of this read is stored. "
+            + "Until a read of Azure DevOps finishes, a report says that Azure DevOps's figures rest on a read that failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray()).IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, failed" });
+        var eventsAfterTheFirst = (await pipeline.QueryAsync<string>(Events)).ToArray();
+        await Assert.That(eventsAfterTheFirst.Select(line => line.Split(':')[0])).IsEquivalentTo(new[] { "1", "2", "3" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "failed, keys 0" });
+
+        // Sync 2: the three fail as before, which does not count, and the read goes on to the other two and ends.
+        pipeline.Error.GetStringBuilder().Clear();
+        exit = await pipeline.RunAsync("sync");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(1) + StoredWithoutCommits(2) + StoredWithoutCommits(3));
+        await Assert.That((await pipeline.QueryAsync<string>(Histories)).ToArray())
+            .IsEquivalentTo(new[] { "1: read, failed", "2: read, failed", "3: read, failed", "4: read, read", "5: read, read" });
+        await Assert.That((await pipeline.QueryAsync<string>(HostState)).ToArray()).IsEquivalentTo(new[] { "read, keys 1" });
+
+        // Sync 3, a run: the commits of the three are asked for again, their threads are not, and the events
+        // read at the first sync are what PR timing counts.
+        exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(ado.ThreadsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 4, 5 });
+        await Assert.That(ado.CommitsAskedFor).IsEquivalentTo(new[] { 1, 2, 3, 1, 2, 3, 4, 5, 1, 2, 3 });
+        await Assert.That((await pipeline.QueryAsync<string>(Events)).Take(3).ToArray()).IsEquivalentTo(eventsAfterTheFirst);
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (5, 5, 2, "complete") });
     }
 
     [Test]
