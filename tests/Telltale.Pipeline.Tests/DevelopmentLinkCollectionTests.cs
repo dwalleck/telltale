@@ -1013,4 +1013,29 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked).ToArray()).IsEquivalentTo(new[] { fake2 });
         await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { "complete, pairs 2" });
     }
+
+    [Test]
+    public async Task An_issue_whose_links_a_read_kept_when_the_client_gave_up_there_is_asked_about_after_the_others_at_the_next_read()
+    {
+        // Owner decision D154, and the order that keeps an issue that stops every read from starving the
+        // others. Three issues, read whole. At a backfill the client gives up at FAKE-1, which has not
+        // changed: its links are kept, and FAKE-2 and FAKE-3 are not asked about.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 3);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var first = pipeline.Jira.IdOf("FAKE-1");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == first,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.Unauthorized));
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: kept, outside 0", "FAKE-2: read before backfill, outside 0", "FAKE-3: read before backfill, outside 0" });
+
+        // The next sync asks about the two the backfill did not come to first, and about FAKE-1 last, where
+        // the client gives up again. In the store's own order FAKE-1 would stop the read before either.
+        var asked = pipeline.Jira.DevelopmentSummariesAskedFor.Count;
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+        await Assert.That(string.Join(", then ", pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked)))
+            .IsEqualTo($"{pipeline.Jira.IdOf("FAKE-2")}, then {pipeline.Jira.IdOf("FAKE-3")}, then {first}");
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-2 -> 7402", "FAKE-3 -> 7403" });
+    }
 }
