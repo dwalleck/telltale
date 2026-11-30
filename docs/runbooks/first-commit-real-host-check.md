@@ -1,8 +1,8 @@
 # Runbook: checking first-commit evidence against the real hosts
 
-First-commit evidence (branch `spec/first-commit-start`) was built and tested against synthetic hosts only. Every answer it reads from GitHub, Azure DevOps and Jira's development panel is in a shape taken from documentation, and for Jira Cloud partly from a document written for Data Center (owner decisions D121 and D141). This runbook is the first run against the real hosts, on the work machine. Two rules of the feature rest on what it finds: what counts as a commit history that cannot be shown to be whole (D126), and what Jira's answers for an issue's pull requests and commits look like.
+First-commit evidence (merged to `main` in pull request 9) was built and tested against synthetic hosts only. Every answer it reads from GitHub, Azure DevOps and Jira's development panel is in a shape taken from documentation, and for Jira Cloud partly from a document written for Data Center (owner decisions D121 and D141). This runbook is the first run against the real hosts, on the work machine. Two rules of the feature rest on what it finds: what counts as a commit history that cannot be shown to be whole (D126), and what Jira's answers for an issue's pull requests and commits look like.
 
-It follows `pr-timing-real-host-check.md`, whose checks passed. Run `pr-timing-reopening-host-check.md` before this one, unless its answers have already been brought back to the repository: step 1 needs a build with migrations `0012` to `0014` and the read of issue events (how the tool learns that a pull request was reopened), which that runbook checks against the real hosts first. `first-commit-jira-link-update-check.md` is a separate check and can be done before or after this one.
+It follows `pr-timing-real-host-check.md`, whose checks passed. Start from `work-laptop-checklist.md`: its step 0 upgrades once to the current `main` and does this runbook's step 1, and its step 1 runs `pr-timing-reopening-host-check.md` before this one.
 
 **Rules for this run**
 
@@ -16,7 +16,7 @@ It follows `pr-timing-real-host-check.md`, whose checks passed. Run `pr-timing-r
 
 1. Copy the store: `Copy-Item data\telltale.db data\telltale.before-first-commit.db`.
 2. With the build you have now, write a reference report for a completed sprint and keep it: `telltale report --sprint <id>`, then copy `reports\sprint-<id>.md` to `reports\sprint-<id>.before.md`.
-3. Publish the branch into a **new** install folder, so the old build stays usable.
+3. Publish `main` into a **new** install folder, so the old build stays usable.
 
 Rollback at any point: restore the copied store and go back to the old install folder. The branch adds migrations `0015` to `0018`.
 
