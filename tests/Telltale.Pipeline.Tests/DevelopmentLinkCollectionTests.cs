@@ -743,6 +743,59 @@ public class DevelopmentLinkCollectionTests
     }
 
     [Test]
+    [Arguments("https://fake-ado-org@ado.example.invalid/fake-ado-org/Fake%20Project/_git/fake-ado-sample/pullrequest/7401")]
+    [Arguments("https://ado.example.invalid/fake-ado-org/Fake%20Project/_Git/fake-ado-sample/PullRequest/7401")]
+    [Arguments("http://ado.example.invalid/fake-ado-org/Fake%20Project/_git/fake-ado-sample/pullrequest/7401")]
+    public async Task On_Azure_DevOps_a_link_in_another_valid_form_of_a_configured_repositorys_address_is_that_pull_request(string address)
+    {
+        // The defining case's issue, and Azure DevOps alone. Jira lists the issue's one pull request, which no
+        // key names, in another form than the fake's own (FakeAdo.PullRequestWebUrl): with the user name
+        // Azure DevOps writes before the server, with steps in another case, or under the other scheme.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningIssueWithoutAHost(pipeline);
+        var ado = FakeAdo.For(pipeline);
+        ado.AddPullRequest(7401, AdoIdentities.AuthorOne, Local(2026, 1, 6, 10)).Commit(Sha(1), authored: Local(2026, 1, 5, 12)).Completed(Local(2026, 1, 8, 17));
+        pipeline.Jira.LinkPullRequest("FAKE-1", address, "fake-azure-devops.synthetic");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // It is the configured repository's pull request, and never one outside the configured repositories.
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0" });
+        await Assert.That((await pipeline.QueryAsync<(string, string, long)>("SELECT host, repository, pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { ("ado", FakeAdo.RepositoryKey, 7401L) });
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, 1, 1, "complete") });
+    }
+
+    [Test]
+    [Arguments("https://ado.example.invalid/fake-ado-org/_git/fake-ado-sample/pullrequest/7401")]
+    [Arguments("https://ado.example.invalid/fake-ado-org/Fake%20Project/_workitems/edit/7401")]
+    [Arguments("https://github.example.invalid/fake-org/fake-unapproved/pull/7401/files")]
+    public async Task A_link_on_a_configured_server_that_the_tool_cannot_read_as_any_repositorys_pull_request_fails_the_read_of_its_issue_and_says_so(string address)
+    {
+        // Both hosts. Jira lists for the issue an address on a configured server that is no pull request's in
+        // a form the tool reads: it could be a configured repository's pull request in a form the tool does not
+        // know, so it is never taken for a pull request outside the configured repositories.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningIssueWithoutAHost(pipeline);
+        FakeGitHub.For(pipeline);
+        var ado = FakeAdo.For(pipeline);
+        ado.AddPullRequest(7401, AdoIdentities.AuthorOne, Local(2026, 1, 6, 10)).Commit(Sha(1), authored: Local(2026, 1, 5, 12)).Completed(Local(2026, 1, 8, 17));
+        pipeline.Jira.LinkPullRequest("FAKE-1", address, "fake-azure-devops.synthetic");
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // One issue is that issue's failure, not the source's (owner decision D140): the command succeeds and
+        // says so, the issue is stored without its links, and its sprint's rows are read in part.
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString()).Contains(
+            "Jira: the pull requests among the development links of an issue could not be read (Jira's development detail answered in a shape this tool does not understand (FormatException).). "
+            + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.");
+        await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: failed, outside 0" });
+        await Assert.That(await pipeline.QueryAsync<string>(Links)).IsEmpty();
+        await Assert.That((await pipeline.QueryAsync<(long, long?, long?, string)>(Coverage)).ToArray()).IsEquivalentTo(new (long, long?, long?, string)[] { (1, null, null, "partial") });
+        await Assert.That((await pipeline.QueryAsync<long?>("SELECT outside_scope_issue_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray()).IsEquivalentTo(new long?[] { null });
+    }
+
+    [Test]
     public async Task On_Azure_DevOps_turned_off_a_link_the_store_still_holds_has_no_commit_asked_for()
     {
         // Filled with the setting on, Azure DevOps alone: an open pull request without any key that Jira

@@ -118,7 +118,7 @@ https://<site>/rest/dev-status/latest/issue/detail?issueId=<id>&applicationType=
 **Pass, all of these:**
 
 - The answer has `detail`, a list; each entry has `pullRequests`, a list; each pull request has `url`.
-- `url` is the pull request's web address. **Record its form** for each host, with the names replaced: for GitHub the tool expects `https://<server>/<owner>/<name>/pull/<n>`, and for Azure DevOps the organization's address, the project, `_git`, the repository, `pullrequest` and the number.
+- `url` is the pull request's web address. **Record its form** for each host, with the names replaced: for GitHub the tool expects `https://<server>/<owner>/<name>/pull/<n>`, and for Azure DevOps the organization's address (or its older address on `visualstudio.com`), the project, `_git`, the repository, `pullrequest` and the number. Any other form on a configured server fails the read of that issue's links, and the console says that the development detail answered in a shape the tool does not understand.
 - The issue whose pull request is in an unconfigured repository lists it the same way.
 
 **4c. The commits (D141).** For each name under `summary.repository.byInstanceType`:
