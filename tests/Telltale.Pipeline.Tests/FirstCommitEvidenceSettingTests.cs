@@ -238,6 +238,43 @@ public class FirstCommitEvidenceSettingTests
     }
 
     [Test]
+    public async Task The_first_sync_with_the_setting_off_reads_the_whole_list_once_and_removes_every_listed_pull_requests_keys_and_commits()
+    {
+        // Final review, finding 20; owner decision D128 as its words are: what was stored stays until its row
+        // is next written. The defining case's two pull requests and three more, read with the setting on, on
+        // pages of two: three pages. A sync with nothing new reads the first page only.
+        await using var pipeline = new PipelineHarness();
+        var github = AddDefiningCase(pipeline);
+        github.PageSize = 2;
+        foreach (var number in new[] { 7501, 7502, 7503 })
+        {
+            github.AddPullRequest(number, Accounts.AuthorTwo, Local(2025, 12, 1, 9)).Commit(Sha(number), authored: Local(2025, 12, 1, 8));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"], ["sync"]);
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM pull_request_commit")).IsEquivalentTo(new[] { 7L });
+        static int ListPages(FakeGitHub github) => github.Requests.Count(request => request.Path.EndsWith("/pulls", StringComparison.Ordinal));
+        var before = ListPages(github);
+
+        // Turned off. Every stored pull request with keys or commits differs from what a read without the
+        // setting gives, so the first sync writes every one the list gives again, and reads the list to its
+        // end to do it: the keys and commits of all five are gone. The sync after it reads one page again.
+        pipeline.Config.Remove("firstCommitEvidence");
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(ListPages(github) - before).IsEqualTo(3);
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT (SELECT COUNT(*) FROM pull_request_issue_key) + (SELECT COUNT(*) FROM pull_request_commit)")).IsEquivalentTo(new[] { 0L });
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(ListPages(github) - before).IsEqualTo(4);
+
+        // Turned on again: every pull request's commits are asked for, as over any store filled without the
+        // setting (a history of three commits on pages of two is two requests).
+        TurnOn(pipeline);
+        var asked = github.CommitsAskedFor.Count;
+        await pipeline.RunAllAsync(["sync"]);
+        await Assert.That(github.CommitsAskedFor.Skip(asked).Distinct().Order().ToArray()).IsEquivalentTo(new[] { FirstAttempt, Merged, 7501, 7502, 7503 });
+    }
+
+    [Test]
     public async Task A_rerun_of_discover_keeps_the_setting_as_the_file_has_it()
     {
         await using var pipeline = new PipelineHarness();
