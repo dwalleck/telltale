@@ -20,7 +20,7 @@ namespace Telltale.Collectors.Jira;
 public sealed class DevelopmentLinksReadStoppedException : UserFacingException
 {
     public DevelopmentLinksReadStoppedException(string message, DevelopmentLinkBatch read, Exception? innerException = null)
-        : base(message, innerException!)
+        : base(message, innerException)
     {
         if (read.Source.State != LinkReadStates.Failed && read.Source.Commits != LinkReadStates.Failed)
         {
