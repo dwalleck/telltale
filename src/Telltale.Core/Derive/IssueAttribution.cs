@@ -68,7 +68,8 @@ public sealed class IssueAttribution
     /// a pull request of which neither the opening nor the commit history is known, and it may be the one
     /// opened first. Through a key in a branch name or a title the store cannot know of such a pull request;
     /// through a link it does, since it holds the row that names it. Such an issue has no first commit time
-    /// (owner decision D136).
+    /// (owner decision D136). Only a pull request Jira lists for this issue alone counts: one it lists for two
+    /// or more issues is attributed to none of them and is no one's first (owner decision D149).
     /// </summary>
     public bool LinkedToAPullRequestNotHeld(string issueId) => _linkedToOneNotHeld.Contains(issueId);
 
@@ -111,10 +112,24 @@ public sealed class IssueAttribution
             .Where(one => one.Issues.Count == 1)
             .ToLookup(one => one.Issues[0], one => one.PullRequest, StringComparer.Ordinal);
 
+        // Jira lists for an issue a pull request of a configured repository, and the store has no such pull
+        // request. Listed for one issue, it is that issue's, and its opening and its history are not known
+        // (owner decision D136). Listed for two or more, the keys found for it disagree, as they would if the
+        // store held it: it is attributed to none of them (owner decisions D119 and D149), so it is no one's
+        // first pull request, and each issue it is listed for is named in a conflict.
+        var held = raw.PullRequests.Select(pullRequest => (pullRequest.Host, pullRequest.Repository, pullRequest.Number)).ToHashSet();
+        var notHeld = raw.PullRequestLinks
+            .Where(link => Configured(link.Host, link.Repository) && !held.Contains((link.Host, link.Repository, link.Number)))
+            .GroupBy(link => (link.Host, link.Repository, link.Number), link => link.IssueId)
+            .Select(listed => listed.Distinct(StringComparer.Ordinal).ToList())
+            .ToList();
+        var linkedToOneNotHeld = notHeld.Where(issues => issues.Count == 1).SelectMany(issues => issues).ToHashSet(StringComparer.Ordinal);
+
         // More than one key: the routes disagree. Every stored issue one of the keys names is named in a conflict.
         var namedInAConflict = named
             .Where(one => one.Keys.Count > 1)
             .SelectMany(one => one.Keys.SelectMany(key => issuesByKey[key]))
+            .Concat(notHeld.Where(issues => issues.Count > 1).SelectMany(issues => issues))
             .ToHashSet(StringComparer.Ordinal);
 
         // Jira lists for the issue a pull request of no configured repository: the read of the links found
@@ -123,12 +138,6 @@ public sealed class IssueAttribution
             .Concat(raw.PullRequestLinks.Where(link => !Configured(link.Host, link.Repository)).Select(link => link.IssueId))
             .ToHashSet(StringComparer.Ordinal);
 
-        // Jira lists for the issue a pull request of a configured repository, and the store has no such pull request.
-        var held = raw.PullRequests.Select(pullRequest => (pullRequest.Host, pullRequest.Repository, pullRequest.Number)).ToHashSet();
-        var linkedToOneNotHeld = raw.PullRequestLinks
-            .Where(link => Configured(link.Host, link.Repository) && !held.Contains((link.Host, link.Repository, link.Number)))
-            .Select(link => link.IssueId)
-            .ToHashSet(StringComparer.Ordinal);
 
         // Which routes name which issue, attributed or not. A key names an issue when it is one stored
         // issue's key: by every route that found it for a stored pull request of a configured repository.

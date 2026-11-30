@@ -62,7 +62,7 @@ public class WhereCoverageStopsTests
         + "- Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.\n"
         + "- First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.\n"
         + "- History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. "
-        + "An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.\n"
+        + "An issue for which Jira lists a pull request of a configured repository that the store does not hold, and lists it for no other issue, is counted here too, whatever else holds of it: that pull request may be its first. One Jira lists for two issues or more is attributed to none of them, as a pull request with two keys found for it is.\n"
         + "- No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.\n";
 
     /// <summary>The line under the fifth and the sixth table while a row with issues does not rest on sources that were all read.</summary>

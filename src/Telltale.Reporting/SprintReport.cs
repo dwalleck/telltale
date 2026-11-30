@@ -919,7 +919,7 @@ public static class SprintReport
             .Append("- Opened after the delivery only: every pull request attributed to the issue was opened after the issue was delivered. Such a pull request is kept and never gives the first commit time.\n")
             .Append("- First pull request ambiguous: of the pull requests attributed to the issue, several were opened at the same moment, the earliest of those opened by its delivery, and their commit histories do not all give the same earliest author time.\n")
             .Append("- History missing: the commit history of the issue's first pull request was not read, could not be read or cannot be shown to be whole. ")
-            .Append("An issue for which Jira lists a pull request of a configured repository that the store does not hold is counted here too, whatever else holds of it: that pull request may be its first.\n")
+            .Append("An issue for which Jira lists a pull request of a configured repository that the store does not hold, and lists it for no other issue, is counted here too, whatever else holds of it: that pull request may be its first. One Jira lists for two issues or more is attributed to none of them, as a pull request with two keys found for it is.\n")
             .Append("- No usable date: the commit history of the issue's first pull request was read whole and gives no earliest author time: it lists no commit, or a commit in it has no author time.\n");
 
         // Every column but "No match" says what was found, so it holds whatever was read; what a read in
@@ -1155,7 +1155,7 @@ public static class SprintReport
             .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")
             .Append("- Work observed by a known date: the issue has no first commit time for want of a history or of a usable date (the columns \"History missing\" and \"No usable date\" of the fifth and the sixth table), ")
             .Append("and the commit history of another pull request of the issue, opened by the delivery, gives an earliest author time that is not after the delivery: ")
-            .Append("another than its first pull request or, where Jira lists a pull request for it that the store does not hold, any that the store holds. ")
+            .Append("another than its first pull request or, where Jira lists for it alone a pull request that the store does not hold, any that the store holds. ")
             .Append("That time says work existed by then. It is not the first commit time, and such an issue is in no offset.\n")
             .Append("- This stands beside the Jira figures above and changes none of them. The first entry into a work status is the one Jira recorded, also for an issue whose cycle time is left out because its cycle starts with a brief visit.\n")
             .Append("- A commit time says that work existed by that moment, not how much effort it took. No figure here is reported per person.\n");

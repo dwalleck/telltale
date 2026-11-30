@@ -138,7 +138,8 @@ public static class FirstCommitEvidence
             var tiedEarliest = firstOpened.Select(pullRequest => EarliestCommit(pullRequest, commits)).Distinct().ToList();
             var tiedAgree = firstOpened.Count > 1 && tiedEarliest is [not null];
 
-            // Jira lists for the issue a pull request that the store does not hold (owner decision D136). When it was opened is not known, so it may be the one opened first, and its history
+            // Jira lists for the issue alone a pull request that the store does not hold (owner decisions D136
+            // and D149: one it lists for two issues or more is no one's). When it was opened is not known, so it may be the one opened first, and its history
             // is not known either: no collected pull request is the issue's first one then, and none can
             // supply the first commit time (GLOSSARY: First attributed PR commit). The collected ones can
             // still show work observed by a date, by the rule below.

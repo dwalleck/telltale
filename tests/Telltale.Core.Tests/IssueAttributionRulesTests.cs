@@ -137,6 +137,31 @@ public class IssueAttributionRulesTests
     }
 
     [Test]
+    public async Task A_pull_request_the_store_does_not_hold_that_Jira_lists_for_two_issues_is_neither_issues_and_takes_no_first_commit_time_from_either()
+    {
+        // Owner decision D149, the final review's finding 3. FAKE-1 has pull request 1 of its own, from a branch
+        // with its key, with a commit of Monday noon. Jira lists pull request 40 of the configured repository
+        // for FAKE-1 and for FAKE-2, and the store does not hold 40. With two keys found for it, it is
+        // attributed to neither (owner decision D119), so it can be neither issue's first pull request.
+        var notHeld = Rows([PullRequest(1)]) with
+        {
+            PullRequestIssueKeys = [Key(1, IssueKeyRoutes.Branch, "FAKE-1")],
+            PullRequestLinks = [Link("1", 40), Link("2", 40)],
+            PullRequestCommits = [new(PullRequestHosts.GitHub, Repository, 1, "5ad0", Local(2026, 1, 5, 12))],
+            IssueLinkReads = [Read("1"), Read("2")],
+        };
+
+        // FAKE-1 keeps the first commit time of its own pull request; FAKE-2 has nothing else, and its evidence conflicts.
+        var (issues, pullRequests) = EvidenceOf(notHeld);
+        await Assert.That(issues).IsEquivalentTo(new[] { "1: 1 ", "2:  conflicting attribution" });
+        await Assert.That(pullRequests.Single().Selected).IsTrue();
+
+        // Once the store holds 40, the same holds: both keys are found for it.
+        var held = EvidenceOf(notHeld with { PullRequests = [PullRequest(1), PullRequest(40)] });
+        await Assert.That(held.Issues).IsEquivalentTo(new[] { "1: 1 ", "2:  conflicting attribution" });
+    }
+
+    [Test]
     public async Task A_collected_pull_request_never_gives_the_first_commit_time_of_an_issue_that_Jira_lists_another_pull_request_for_which_the_store_does_not_hold()
     {
         // Jira lists pull requests 40 and 1 for FAKE-1. The store holds 1 alone, opened on Tuesday the 6th
