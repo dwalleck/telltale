@@ -281,7 +281,7 @@ public class SharedCommitCandidateTests
             "SELECT single_candidate_issue_count, multiple_candidates_issue_count, candidate_lookup_incomplete_issue_count, more_candidates_possible_issue_count, coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray())
             .IsEquivalentTo(new (long?, long?, long?, long?, string)[] { (1, 1, 0, 2, "complete") });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 1 | 1 | 0 | 0 | 0 |\n").And.Contains("That is not a search that found none. " + "An issue for which Jira lists no commit is in none of the four.");
+        await Assert.That(section).Contains(CandidatesTableHead + "| All issues | 1 | 1 | 0 | 0 | 0 |\n").And.Contains("That is not a search that found none. " + "An issue whose commits Jira lists are held, as the issue is now, and for which Jira lists none is in none of the four.");
         await Assert.That(section).Contains(MoreMayHoldIt + "- A pull request that holds such a commit is a candidate");
         await Assert.That(new[] { "exactly one", "only one", "only pull request" }.Where(claim => section.Contains(claim, StringComparison.OrdinalIgnoreCase))).IsEmpty();
     }

@@ -704,7 +704,7 @@ public class DevelopmentLinkCollectionTests
             .IsEquivalentTo(new[] { "41: complete, complete", "42: complete, complete", "none: complete, complete" });
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains(BetweenSprintsTableHead + (theOther == "of a type left out" ? "| All issues but the types left out" : "| All issues") + " | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
-        await Assert.That(section).DoesNotContain("were not all read").And.DoesNotContain("not known").And.DoesNotContain("not held for every issue");
+        await Assert.That(section).DoesNotContain("were not all read").And.DoesNotContain("not known", StringComparison.OrdinalIgnoreCase).And.DoesNotContain("not held for every issue");
         await Assert.That(section).Contains("| Pull requests Jira lists | held for every issue | held for every issue |\n| Commits Jira lists | held for every issue | held for every issue |\n");
     }
 

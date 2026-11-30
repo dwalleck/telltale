@@ -103,13 +103,19 @@
 -- post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count and
 -- unusable_date_issue_count count the issues of the other seven reasons, by what the store holds. They
 -- follow the rule for a count of nothing by coverage. no_match_issue_count and candidate_only_issue_count
--- rest on the commits Jira lists as well, but only on those of an issue that could still come under them: one
--- nothing was found for (or, for a candidate only, one with nothing but a pull request outside the configured
--- repositories) whose commits are not held. An issue with a first commit time, or with another reason, can
--- come under neither whatever its commits are. So under 'complete' coverage the two are counts, 0 too, unless
+-- rest on the commits Jira lists as well, but only on those of an issue that could still come under them, whose
+-- commits are not held: for no match, one nothing was found for or one with a candidate only, whose candidate
+-- may be gone with its commits as the issue is now; for a candidate only, one nothing was found for or one
+-- with nothing but a pull request outside the configured repositories. An issue with a first commit time, or
+-- with another reason, can come under neither whatever its commits are. So under 'complete' coverage the two are counts, 0 too, unless
 -- the row has such an issue, and then a count of none is null; where no issue of the row is without a first
 -- commit time every reason is 0 (owner decision D131: a count over no issues is 0). Under 'partial' coverage a
 -- row with issues has null in no_match_issue_count, whatever the store holds.
+-- commits_could_change_reason_issue_count is how many issues of the row could be under another of the first
+-- four reasons with the commits Jira lists for them held: those under no match (searched whole or not),
+-- outside scope or candidate only whose commits are not held. It is a count the store can always give, so it
+-- is a number in every row; a report says that the first four reasons are by what the store holds only where
+-- it is not 0.
 --
 -- The last four counts are of the routes by which a pull request of a configured repository names an issue
 -- (first_commit_issue_route): key_in_branch_issue_count, key_in_title_issue_count and jira_link_issue_count
@@ -189,8 +195,9 @@ counted AS (
            SUM(COALESCE(m.reason = 'first PR ambiguous', 0))                                      AS ambiguous_first_pr_issue_count,
            SUM(COALESCE(m.reason = 'missing history', 0))                                         AS missing_history_issue_count,
            SUM(COALESCE(m.reason = 'unusable date', 0))                                           AS unusable_date_issue_count,
-           SUM(COALESCE(m.reason = 'no match in readable scope' AND m.commits_not_held = 1, 0))   AS could_be_no_match,
+           SUM(COALESCE(m.reason IN ('no match in readable scope', 'candidate only') AND m.commits_not_held = 1, 0)) AS could_be_no_match,
            SUM(COALESCE(m.reason IN ('no match in readable scope', 'outside scope') AND m.commits_not_held = 1, 0)) AS could_be_candidate_only,
+           SUM(COALESCE(m.reason IN ('no match in readable scope', 'outside scope', 'candidate only') AND m.commits_not_held = 1, 0)) AS commits_could_change_reason,
            SUM(m.key_in_branch)                                                                   AS key_in_branch_issue_count,
            SUM(m.key_in_title)                                                                    AS key_in_title_issue_count,
            SUM(m.jira_link)                                                                       AS jira_link_issue_count,
@@ -242,6 +249,7 @@ SELECT w.sprint_id,
        CASE WHEN v.complete = 1 THEN COALESCE(c.ambiguous_first_pr_issue_count, 0) ELSE NULLIF(COALESCE(c.ambiguous_first_pr_issue_count, 0), 0) END AS ambiguous_first_pr_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.missing_history_issue_count, 0) ELSE NULLIF(COALESCE(c.missing_history_issue_count, 0), 0) END AS missing_history_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.unusable_date_issue_count, 0) ELSE NULLIF(COALESCE(c.unusable_date_issue_count, 0), 0) END AS unusable_date_issue_count,
+       COALESCE(c.commits_could_change_reason, 0) AS commits_could_change_reason_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_branch_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_branch_issue_count, 0), 0) END AS key_in_branch_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.key_in_title_issue_count, 0) ELSE NULLIF(COALESCE(c.key_in_title_issue_count, 0), 0) END AS key_in_title_issue_count,
        CASE WHEN v.complete = 1 THEN COALESCE(c.jira_link_issue_count, 0) ELSE NULLIF(COALESCE(c.jira_link_issue_count, 0), 0) END AS jira_link_issue_count,

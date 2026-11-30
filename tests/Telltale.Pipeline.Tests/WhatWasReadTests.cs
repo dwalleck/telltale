@@ -205,7 +205,7 @@ public class WhatWasReadTests
         // Sprint 42's report says nothing of it: every count there is a count, and both notes are there.
         var of42 = SectionOf(await pipeline.ReadReportAsync(42));
         await Assert.That(of42).Contains("| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n\n" + BetweenSprintsTableHead + "| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n");
-        await Assert.That(of42).DoesNotContain("were not all read").And.DoesNotContain("not known");
+        await Assert.That(of42).DoesNotContain("were not all read").And.DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
         await Assert.That(of42).Contains(LinksAsOfTheLastChange).And.Contains(CommitsAsOfTheLastChange);
         await Assert.That(of42).EndsWith(
             "| Pull requests Jira lists | held for every issue | held for every issue |\n"
@@ -464,7 +464,7 @@ public class WhatWasReadTests
             // are counts, whatever became of the last read. Sprint 42 has the issues that are not held.
             await Assert.That(await HarnessSteps.QueryAsync(pipeline, Coverages)).IsEqualTo(CoveragesHead + "| 41 | complete | complete |\n| 42 | partial | complete |\n| NULL | complete | complete |\n");
             var of41 = SectionOf(await pipeline.ReadReportAsync(41));
-            await Assert.That(of41).Contains("| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n").And.DoesNotContain("were not all read").And.DoesNotContain("not known").And.DoesNotContain("| not held for every issue");
+            await Assert.That(of41).Contains("| All issues | 1 | 1 | 1 | 1 | 0 | 0 | 0 |\n").And.DoesNotContain("were not all read").And.DoesNotContain("not known", StringComparison.OrdinalIgnoreCase).And.DoesNotContain("| not held for every issue");
             await Assert.That(of41).Contains(LinksAsOfTheLastChange);
 
             // The report still says that the last read failed, while it did, and says of what: the whole
@@ -542,7 +542,7 @@ public class WhatWasReadTests
         // GitHub's last read ran without the evidence. No row has an issue: every count is 0, and no line
         // says a number may be short.
         var section = SectionOf(await pipeline.ReadReportAsync(41));
-        await Assert.That(section).Contains("| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n").And.DoesNotContain("were not all read").And.DoesNotContain("not known");
+        await Assert.That(section).Contains("| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n").And.DoesNotContain("were not all read").And.DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
         await Assert.That(section).EndsWith(
             SourcesTableHead
             + "| GitHub | read in part | read in part |\n"
@@ -625,5 +625,47 @@ public class WhatWasReadTests
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains("| All issues | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n").And.Contains(TheLastReadOfThePullRequestsFailed);
         await Assert.That(section).DoesNotContain(LinksAsOfTheLastChange).And.DoesNotContain(CommitsAsOfTheLastChange);
+    }
+
+    private const string BothCommitTablesMayBeShort = "So a number in the third and the fourth table may be short of what Jira has, and \"not known\" stands in them where the store holds nothing: that is not a count of zero. The first two tables do not rest on those commits.\n";
+
+    [Test]
+    public async Task While_the_commits_are_not_held_for_an_issue_of_the_sprint_and_one_delivered_between_sprints_the_line_names_both_tables()
+    {
+        // Known before the final review, item 3. Jira refuses the commits it lists for FAKE-1, delivered in
+        // sprint 41, and for FAKE-3, delivered between the sprints; two issues are those issues' failure.
+        await using var pipeline = new PipelineHarness();
+        AddAnIssueInEachSprintAndOneBetween(pipeline);
+        RefuseTheDetailOf(pipeline, "FAKE-1", "repository");
+        RefuseTheDetailOf(pipeline, "FAKE-3", "repository");
+
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(0);
+
+        await Assert.That(await HarnessSteps.QueryAsync(pipeline, Coverages)).IsEqualTo(CoveragesHead + "| 41 | complete | partial |\n| 42 | complete | complete |\n| NULL | complete | partial |\n");
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains(CommitsNotHeld + BothCommitTablesMayBeShort);
+        await Assert.That(section).DoesNotContain(TheThirdTableMayBeShort).And.DoesNotContain(TheFourthTableMayBeShort);
+    }
+
+    private const string TheCommitTablesRestOnTheHostsToo =
+        "- Where a host or the pull requests Jira lists were not read in full (the table under \"What was read\"), a number in the third and the fourth table may be short of what the sources have too, and \"not known\" stands where the store holds nothing: that is not a count of zero.\n";
+
+    [Test]
+    public async Task While_a_host_was_not_read_in_full_the_commit_tables_say_that_not_known_may_stand_in_them_and_otherwise_nothing_says_not_known()
+    {
+        // Final review, finding 10. Everything is read at first: no line under the third and the fourth table
+        // speaks of a number that is not known. Then GitHub's next read fails: the rows of sprint 41 are read
+        // in part, and so are the numbers of the commits, which rest on the hosts as well.
+        await using var pipeline = new PipelineHarness();
+        AddAnIssueInEachSprintAndOneBetween(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
+
+        pipeline.Jira.Handler.Override(HttpMethod.Get, "/api/v3/repos/fake-org/fake-sample/pulls", _ => true, StubHttpHandler.Json("""{"message":"Synthetic refusal"}""", HttpStatusCode.BadRequest));
+        await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
+
+        var section = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(section).Contains("| GitHub | last read failed | last read failed |\n").And.Contains(TheCommitTablesRestOnTheHostsToo);
+        await Assert.That(section).DoesNotContain(CommitsNotHeld);
     }
 }

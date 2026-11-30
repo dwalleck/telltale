@@ -118,7 +118,7 @@ public static class SprintReport
                 cancellationToken);
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
                 "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count, "
-                + "no_first_commit_issue_count, no_match_issue_count, no_match_search_incomplete_issue_count, outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count, post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count, unusable_date_issue_count, "
+                + "no_first_commit_issue_count, no_match_issue_count, no_match_search_incomplete_issue_count, outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count, post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count, unusable_date_issue_count, commits_could_change_reason_issue_count, "
                 + "key_in_branch_issue_count, key_in_title_issue_count, jira_link_issue_count, any_route_issue_count "
                 + "FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
@@ -686,7 +686,13 @@ public static class SprintReport
         {
             report.Append("- Issues of the ").Append(issueTypesLeftOut.ToString(CultureInfo.InvariantCulture)).Append(issueTypesLeftOut == 1 ? " issue type" : " issue types")
                 .Append(" listed under excludedIssueTypeIds of firstCommitEvidence are in no table and in no number of this section. ")
-                .Append("Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
+                .Append("Jira's own figures count them where the tool collects the type, which it does not for a sub-task, an epic or a type above epics: ")
+
+                // The footer's line on brief starts is there exactly when the rows of the brief starts are: a
+                // status listed for brief visits has the work role (cycle_starts_with_brief_visit_per_sprint).
+                .Append(sprintRows.Any(row => row.Population == FirstCommitPopulations.BriefStart)
+                    ? "the number of delivered issues above, the footer's number of issues delivered between sprints and its number of delivered issues whose cycle starts with a brief visit can be larger than the tables' for that reason.\n"
+                    : "the number of delivered issues above and the footer's number of issues delivered between sprints can be larger than the tables' for that reason.\n");
         }
 
         report.Append("- The second table is of the issues delivered between sprint windows, in the whole store").Append(issueTypesLeftOut > 0 ? ", but for the types left out" : "")
@@ -802,7 +808,8 @@ public static class SprintReport
                 .Append(!states.Contains(PullRequestCoverageStates.Partial) ? "" :
                     $"- {name} is read in part: its last read ran without this evidence turned on, or did not go through a repository that is configured now. Run sync to read what is missing.\n")
                 .Append(!states.Contains(PullRequestCoverageStates.FailedRead) ? "" :
-                    $"- {name}'s last read failed: {name} could not be read when pull requests were last collected. The store holds what earlier reads brought in, and what that read had read whole before it stopped.\n")
+                    $"- {name}'s last read failed: {name} could not be read when pull requests were last collected. The store holds what that read had read whole before it stopped and, of the pull requests it did not write, what earlier reads brought in; "
+                    + "a pull request it stored as one whose commits could not be read is held without them, also when an earlier read had them.\n")
                 .Append(!states.Contains(PullRequestCoverageStates.NotRead) ? "" :
                     $"- {name} is not read yet: it is configured, and no read of it has ended or failed.\n");
         }
@@ -841,7 +848,8 @@ public static class SprintReport
             .Append("the issue's key is in the pull request's source branch name, or in its title, or Jira lists the pull request among the issue's development links. ")
             .Append("The routes overlap: an issue named by two of them is in both columns, and once under \"By any route\", so the three need not add up to it.\n")
             .Append("- An issue named by a route has an attributed pull request in the first two tables unless every pull request that names it has another issue's key found for it as well, or is one Jira lists that the store does not hold: ")
-            .Append("such an issue is under \"Conflicting attribution\" or \"History missing\" in the fifth and the sixth table.\n");
+            .Append("such an issue is under \"Conflicting attribution\" or \"History missing\" in the fifth and the sixth table. ")
+            .Append("The other way round, an issue under either of those need not be named by a route: a key that two stored issues have names neither of them, by any route, and a pull request or a link with that key can still put either of them under one of the two.\n");
 
         // These counts rest on the hosts and on the pull request links, as the first two tables do, and
         // not on the commits Jira lists. Nothing is said of rows with no issue (owner decision D131).
@@ -919,21 +927,22 @@ public static class SprintReport
         // something that was not read (owner decision D131), and in the words that are true of what was
         // not read. Where the hosts or the pull request links were not all read, an issue could be under
         // any other reason, or have a first commit time. Where only the commits Jira lists are not held,
-        // a commit can make an issue nothing else was found for one with a candidate only, or leave it
-        // without a match, and nothing more: it gives no first commit time (owner decision D142). So that
-        // is said only where such a row has an issue a commit could move, which is also the only place
-        // where "not known" stands under one of the two columns.
+        // a commit can move an issue among the first four reasons, and nothing more: it gives no first
+        // commit time (owner decision D142). So that is said only where such a row has an issue whose
+        // commits are not held and that a commit could move (the view's
+        // commits_could_change_reason_issue_count), which is also the only place where "not known" stands
+        // under one of the two columns that rest on the commits.
         var withIssues = sprintRows.Concat(betweenSprints).Where(row => row.IssueCount > 0).ToList();
         if (withIssues.Any(row => row.Coverage == PullRequestCoverageStates.Partial))
         {
             report.Append("- Where a source was not read in full (the table under \"What was read\"), these are the reasons by what the store holds: with everything read an issue could be under another reason, or have a first commit time. ")
                 .Append("\"Not known\" stands where the store holds nothing for a number that rests on what was not read: that is not a count of zero.\n");
         }
-        else if (withIssues.Any(row => row.CommitLinkCoverage == PullRequestCoverageStates.Partial && (row.NoMatchSearchIncompleteIssueCount > 0 || row.OutsideScopeIssueCount > 0)))
+        else if (withIssues.Any(row => row.CommitsCouldChangeReasonIssueCount > 0))
         {
             report.Append("- Where the commits Jira lists are not held for every issue (the table under \"What was read\"), the first four reasons are by what the store holds: ")
-                .Append("with those commits held, an issue under \"No match, search not complete\" or \"Outside scope\" could be under \"No match\" or \"Candidate only\". ")
-                .Append("\"Not known\" stands under those two where the store holds none and such an issue could be one: that is not a count of zero.\n");
+                .Append("with those commits held, an issue under \"No match, search not complete\" or \"Outside scope\" could be under \"No match\" or \"Candidate only\", and one under \"Candidate only\" under another of the first four. ")
+                .Append("\"Not known\" stands under \"No match\" and \"Candidate only\" where the store holds none and such an issue could be one: that is not a count of zero.\n");
         }
     }
 
@@ -996,6 +1005,14 @@ public static class SprintReport
                 .Append("The first two tables do not rest on those commits.\n");
         }
 
+        // These counts rest on the hosts and on the pull request links as well: a pull request a host was not
+        // read for can hold a commit Jira lists. Said only where a row with issues rests on one not read in
+        // full (owner decision D131), as under the first two tables; never in a note that is always written.
+        if (sprintRows.Concat(betweenSprints).Any(ReadInPartWithIssues))
+        {
+            report.Append("- Where a host or the pull requests Jira lists were not read in full (the table under \"What was read\"), a number in the third and the fourth table may be short of what the sources have too, and \"not known\" stands where the store holds nothing: that is not a count of zero.\n");
+        }
+
         report
             .Append("- The third and the fourth table are of the commits Jira lists among an issue's development links. Each is looked for by its SHA in the commit history of every collected pull request of the configured repositories, ")
             .Append("whatever the pull request's branch name and title, and whether it was merged, closed without a merge or is still open. ")
@@ -1003,7 +1020,7 @@ public static class SprintReport
             .Append("The search is not complete when no pull request was found and a commit history was not read whole, or a host was not read in full, ")
             .Append("or a host's pull requests are collected from a start date (collectFrom), whenever the issue was delivered: a pull request of any age can hold the commit; ")
             .Append("or when the commits Jira lists for the issue are not held as the issue is now. That is not a search that found none. ")
-            .Append("An issue for which Jira lists no commit is in none of the four. \"Not known\" stands in these tables as in the first two: it is not a count of zero.\n")
+            .Append("An issue whose commits Jira lists are held, as the issue is now, and for which Jira lists none is in none of the four.\n")
 
             // A commit that was found was found in the histories the store holds (owner decision D144). Where the search for it
             // was not of everything, that says nothing of the pull requests that were not read: so the
@@ -1578,6 +1595,8 @@ public static class SprintReport
         public long? AmbiguousFirstPrIssueCount { get; init; }
         public long? MissingHistoryIssueCount { get; init; }
         public long? UnusableDateIssueCount { get; init; }
+        /// <summary>How many issues without a first commit time could be under another of the first four reasons with the commits Jira lists for them held: always a number.</summary>
+        public long? CommitsCouldChangeReasonIssueCount { get; init; }
         /// <summary>How many issues a pull request names by each route, and by any of them. The routes overlap, so the last is not the sum of the others. Null as the other counts are.</summary>
         public long? KeyInBranchIssueCount { get; init; }
         public long? KeyInTitleIssueCount { get; init; }
