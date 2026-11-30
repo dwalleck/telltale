@@ -21,6 +21,7 @@ A later attributed pull request can still show that work had started by a known 
 If the selected commit predates Jira issue creation, keep its author timestamp in the comparison and flag it as “commit predates issue creation.”
 If the selected commit author timestamp is after Jira delivery, retain it as evidence, flag it as “commit after delivery,” and exclude it from the comparison.
 This is evidence alongside Jira cycle time, not a replacement for its start.
+Reports and metric views call the selected author timestamp the issue's *first commit time*, and its difference from the issue's first entry into a work status the *offset*: the commit minus the entry, in elapsed hours, negative when the commit is earlier.
 
 **Status interval**:
 A continuous period an issue spent in one status, identified by status ID.

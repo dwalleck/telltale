@@ -58,6 +58,9 @@ public sealed record FakeIssueType(string Id, string Name, bool Subtask, int? Hi
     public static readonly FakeIssueType Story = new(FakeJira.IssueTypeStoryId, "Fake Story", Subtask: false, HierarchyLevel: 0);
     public static readonly FakeIssueType SubTask = new("800002", "Fake Sub-task", Subtask: true, HierarchyLevel: -1);
     public static readonly FakeIssueType Epic = new("800003", "Fake Epic", Subtask: false, HierarchyLevel: 1);
+
+    /// <summary>A standard type like <see cref="Story"/>, which a team files work without code under. Nothing tells it from a story but its ID.</summary>
+    public static readonly FakeIssueType Spike = new("800004", "Fake Spike", Subtask: false, HierarchyLevel: 0);
 }
 
 /// <summary>
@@ -293,6 +296,7 @@ public sealed partial class FakeJira
             .On(HttpMethod.Post, "/rest/api/3/search/jql", request => Respond(Search(request)))
             .On(HttpMethod.Post, "/rest/api/3/changelog/bulkfetch", request => Respond(Changelogs(request)));
         AddDiscoverRoutes();
+        AddDevelopmentRoutes();
     }
 
     public StubHttpHandler Handler { get; }
@@ -394,9 +398,9 @@ public sealed partial class FakeJira
 
     /// <summary>
     /// Every piece of personal or free text the site can serve: account IDs, display names and emails
-    /// (assignees and changelog authors alike), issue summaries and descriptions, sprint goals, and the
-    /// resolution and status descriptions. None of it may appear in the database,
-    /// a report or the console output.
+    /// (assignees and changelog authors alike), issue summaries and descriptions, sprint goals, the
+    /// resolution and status descriptions, and of a development link its address, its title, its branch names,
+    /// the name of the repository it is in, and the people it names with the addresses of their pictures. None of it may appear in the database, a report or the console output.
     /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
@@ -405,6 +409,14 @@ public sealed partial class FakeJira
         .. SprintList().Select(sprint => sprint.Goal),
         ResolutionDescription,
         StatusDescription,
+
+        // What a development link's records hold besides the address and the SHA the tool reads: people and
+        // the addresses of their pictures, a title, branch names, the name of a repository, a commit's message
+        // and the path of a file it changed.
+        .. DevelopmentLinks.SelectMany(link => new[] { link.Title, link.BranchName, link.Url }),
+        .. DevelopmentLinks.Count > 0
+            ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName, FakeDevelopmentLink.AuthorAvatar, FakeDevelopmentLink.ReviewerAvatar, FakeDevelopmentLink.RepositoryName, FakeDevelopmentLink.CommitMessage, FakeDevelopmentLink.CommitFilePath]
+            : Array.Empty<string>(),
     ];
 
     /// <summary>

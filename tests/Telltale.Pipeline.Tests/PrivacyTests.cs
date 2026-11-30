@@ -86,21 +86,25 @@ public class PrivacyTests
             .Append((Where: "standard error", Text: pipeline.Error.ToString()));
         var leaks = written.Where(place => place.Text.Contains(FakeJira.ProjectKey + "-", StringComparison.OrdinalIgnoreCase)).Select(place => place.Where).ToList();
         await Assert.That(leaks).IsEmpty();
-        await Assert.That(await pipeline.QueryAsync<string>("SELECT name FROM pragma_table_info('issue') WHERE name LIKE '%key%';")).IsEmpty();
+
+        // The column for the key is there again for the first-commit evidence (owner decision D118), and
+        // without that setting no issue has a key in it: D52 stands for a store without the setting.
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM issue WHERE issue_key IS NOT NULL;")).IsEquivalentTo(new[] { 0L });
     }
 
     [Test]
     public async Task A_store_that_held_issue_keys_holds_none_in_its_tables_or_its_bytes_after_the_next_command_nor_what_was_deleted_before()
     {
-        // A store as the version before owner decision D52 left it: the issue table has the key column.
+        // A store as the version before owner decision D52 left it: the issue table has the key column, with
+        // a key in every row, and neither the script that drops the column nor the later one that adds it
+        // again for the first-commit evidence (owner decision D118) has run.
         await using var pipeline = new PipelineHarness();
         AddScenario(pipeline.Jira);
         await pipeline.RunAllAsync(["backfill"]);
         await pipeline.ExecuteAsync(
             """
-            ALTER TABLE issue ADD COLUMN issue_key TEXT NULL;
             UPDATE issue SET issue_key = 'FAKE-' || substr(issue_id, -1);
-            DELETE FROM schema_migration WHERE name = '0007_drop_issue_key.sql';
+            DELETE FROM schema_migration WHERE name IN ('0007_drop_issue_key.sql', '0015_issue_key.sql');
             """);
 
         // And a row that version deleted without overwriting it, as it deleted the rows of a converted issue
@@ -118,7 +122,9 @@ public class PrivacyTests
         await Assert.That(bytesBefore).Contains("FAKE-1");
         await Assert.That(bytesBefore).Contains("of a row deleted before the migration ran");
         await Assert.That(await pipeline.ReadDatabaseBytesAsync()).DoesNotContain("of a row deleted before the migration ran");
-        await Assert.That(await pipeline.QueryAsync<string>("SELECT name FROM pragma_table_info('issue') WHERE name LIKE '%key%';")).IsEmpty();
+
+        // The old keys went with the old column. The column that is there now is the later script's, and is empty.
+        await Assert.That(await pipeline.QueryAsync<long>("SELECT COUNT(*) FROM issue WHERE issue_key IS NOT NULL;")).IsEquivalentTo(new[] { 0L });
         await Assert.That(await pipeline.ReadDatabaseBytesAsync()).DoesNotContain("FAKE-");
     }
 

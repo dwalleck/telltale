@@ -2,8 +2,10 @@ namespace Telltale.Core.Storage;
 
 /// <summary>
 /// The fields kept from a Jira issue (ADR-0002): no summary, description or comment, the
-/// assignee only as a salted hash (ADR-0003), and the Jira issue ID but not the issue key, which
-/// anyone can look up an assignee by (owner decision D52). <see cref="SprintIds"/> is what the Sprint field lists now:
+/// assignee only as a salted hash (ADR-0003), and the Jira issue ID. The issue key, which anyone can look up
+/// an assignee by, is not kept (owner decision D52) unless the first-commit evidence is turned on, which
+/// matches pull requests to issues by it (<see cref="IssueKey"/>; owner decisions D113 and D118).
+/// <see cref="SprintIds"/> is what the Sprint field lists now:
 /// sprint IDs with a comma between them (<c>41,42</c>), the form a Sprint change has, and empty when the issue is in no sprint. It is
 /// null only for an issue stored before the field was fetched, whose sprints are therefore unknown.
 /// </summary>
@@ -32,6 +34,15 @@ public sealed record RawIssue
 
     /// <summary>What the Sprint field lists now; see the summary.</summary>
     public required string? SprintIds { get; init; }
+
+    /// <summary>
+    /// The issue's key (<c>PAY-12</c>), as Jira spells it, kept only by a collection that ran with the
+    /// first-commit evidence turned on (owner decision D118); null for an issue fetched without it. With the
+    /// evidence on, derive refuses a store in which an issue has none, and a backfill fetches them (D123).
+    /// The key is what a pull request's branch name is matched by and goes nowhere else: no metric view,
+    /// report, message or anomaly line holds it.
+    /// </summary>
+    public required string? IssueKey { get; init; }
 }
 
 /// <summary>
@@ -84,6 +95,27 @@ public sealed record RawData(
 
     /// <summary>What the last collection from each pull request host came to.</summary>
     public IReadOnlyList<RawPullRequestHost> PullRequestHosts { get; init; } = [];
+
+    /// <summary>The issue keys found for pull requests, by where each was found. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawPullRequestIssueKey> PullRequestIssueKeys { get; init; } = [];
+
+    /// <summary>The commits of the pull requests whose commit history was read. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawPullRequestCommit> PullRequestCommits { get; init; } = [];
+
+    /// <summary>What the last read of each issue's development links in Jira came to. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawIssueLinkRead> IssueLinkReads { get; init; } = [];
+
+    /// <summary>The pull requests of configured repositories that Jira lists among issues' development links.</summary>
+    public IReadOnlyList<RawPullRequestLink> PullRequestLinks { get; init; } = [];
+
+    /// <summary>What the last read of the commits Jira lists for each issue came to. Empty while the first-commit evidence was never on.</summary>
+    public IReadOnlyList<RawIssueCommitRead> IssueCommitReads { get; init; } = [];
+
+    /// <summary>The commits Jira lists among issues' development links, each as the issue's ID and the SHA.</summary>
+    public IReadOnlyList<RawCommitLink> CommitLinks { get; init; } = [];
+
+    /// <summary>What the last read of Jira's development links came to; null while they were never read.</summary>
+    public RawDevelopmentLinkSource? DevelopmentLinkSource { get; init; }
 }
 
 /// <summary>
@@ -113,6 +145,19 @@ public sealed record RawBatch(RawData Rows, Watermark Reached, string SaltFinger
     /// source no longer lists.
     /// </summary>
     public bool ReplacesEverything { get; init; }
+
+    /// <summary>
+    /// Destructive: the batch is a backfill's and was fetched with the first-commit evidence turned off, so
+    /// nothing of that evidence may be left in the store (owner decision D128). With the issues, which the
+    /// batch replaces without their keys, go the issue keys found for pull requests and the commits of every
+    /// pull request, of every host, and everything read of Jira's development links, the commits Jira lists
+    /// for an issue included; each pull request is
+    /// then one whose commits were not read, and no host one whose branch names were looked at. The pull
+    /// requests themselves stay, as after any backfill.
+    /// A pull request host's own batch cannot do this: it writes only the pull requests the host lists, and
+    /// a host that is no longer configured writes none.
+    /// </summary>
+    public bool RemovesFirstCommitEvidence { get; init; }
 }
 
 /// <summary>How many issues, sprints and changes the raw tables hold.</summary>

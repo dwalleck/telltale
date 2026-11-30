@@ -48,7 +48,83 @@ public sealed record RawPullRequest
     /// store. A collector sets it only for a row it writes without having read the pull request's events.
     /// </summary>
     public string History { get; init; } = PullRequestHistoryStates.Read;
+
+    /// <summary>
+    /// One of <see cref="PullRequestCommitStates"/>: what the store holds of the pull request's commit
+    /// history (<see cref="RawPullRequestCommit"/>). A collector sets it only for a pull request whose commits
+    /// it asked for or holds; every other row says they were not read.
+    /// </summary>
+    public string Commits { get; init; } = PullRequestCommitStates.NotRead;
 }
+
+/// <summary>The values of <see cref="RawPullRequest.Commits"/>. Only under <see cref="Read"/> is the earliest stored author time the earliest of the pull request.</summary>
+public static class PullRequestCommitStates
+{
+    /// <summary>The store holds every commit the host listed for the pull request when its row was written, however few.</summary>
+    public const string Read = "read";
+
+    /// <summary>
+    /// The host's list cannot be shown to be whole, so a commit may be missing and the earliest one is not
+    /// known (owner decision D126): on GitHub a list of exactly 250 commits, the most it gives. The commits
+    /// that were listed are stored.
+    /// </summary>
+    public const string Truncated = "truncated";
+
+    /// <summary>
+    /// The commits were asked for and the host did not give them: it refused or failed the request, its
+    /// answer was not understood, or its list did not come to an end. None is stored, and they are asked for
+    /// again at the next sync.
+    /// </summary>
+    public const string Failed = "failed";
+
+    /// <summary>
+    /// The commits were not asked for: the first-commit evidence was off when the row was written, or
+    /// nothing named an issue for the pull request (owner decision D122), or the read stopped before it
+    /// came to them. None is stored.
+    /// </summary>
+    public const string NotRead = "not read";
+}
+
+/// <summary>
+/// An issue key found for a pull request, and where (owner decision D119): this is all that is kept of a
+/// branch name or a title, which are read in memory and never stored. A pull request has one row for each
+/// distinct key and route. A key is kept whether or not the store holds an issue with it: one that names no
+/// stored issue still counts against the attribution.
+/// </summary>
+/// <param name="Route">One of <see cref="IssueKeyRoutes"/>: where the key was found.</param>
+/// <param name="IssueKey">The key as Jira spells it, in upper case (<c>PAY-12</c>).</param>
+public sealed record RawPullRequestIssueKey(string Host, string Repository, long Number, string Route, string IssueKey);
+
+/// <summary>
+/// The routes by which an issue is named for a pull request. <see cref="Branch"/> and <see cref="Title"/> are
+/// the values of <see cref="RawPullRequestIssueKey.Route"/>: where a host's collector found an issue key.
+/// <see cref="JiraLink"/> is the route of a <see cref="RawPullRequestLink"/>, which has a table of its own.
+/// A route is added by its value here.
+/// </summary>
+public static class IssueKeyRoutes
+{
+    /// <summary>The pull request's source branch name.</summary>
+    public const string Branch = "branch";
+
+    /// <summary>The pull request's title.</summary>
+    public const string Title = "title";
+
+    /// <summary>A link to the pull request among an issue's development links in Jira: it stands for that issue's key.</summary>
+    public const string JiraLink = "jira link";
+}
+
+/// <summary>
+/// One commit of a pull request's commit history (owner decision D120): its SHA and when it was written, and
+/// nothing else. Nothing of who wrote or committed it is kept, hashed or not, and no message.
+/// </summary>
+/// <param name="Sha">The commit's SHA. It is in no metric view and no report.</param>
+/// <param name="Authored">
+/// The commit's author time: when the change was written, never the committer time, which a rebase moves.
+/// Null when the host gave the commit without one; a history with such a commit has no earliest author time
+/// (owner decision D127). It is what the commit claims, not a time a host vouches for: it can lie before the
+/// issue or in the future, and it never moves the as-of time.
+/// </param>
+public sealed record RawPullRequestCommit(string Host, string Repository, long Number, string Sha, DateTimeOffset? Authored);
 
 /// <summary>The values of <see cref="RawPullRequest.History"/>.</summary>
 public static class PullRequestHistoryStates
@@ -218,6 +294,16 @@ public sealed record RawPullRequestHost(string Host, string State, string Roster
     /// configured one, and the next read of the host records it.
     /// </summary>
     public string? Source { get; init; }
+
+    /// <summary>
+    /// Whether the last read of the host that ended looked at every pull request it listed for issue keys, in
+    /// its branch name and in its title: it ran with the first-commit evidence
+    /// turned on. A read that failed leaves it as it was. While it is false the store's pull requests may lack
+    /// keys that their branches or titles hold (they were stored before the evidence was turned on, or while
+    /// it was off), so the next read with the evidence on goes through every whole list, and the evidence
+    /// counts the host as read in part.
+    /// </summary>
+    public bool IssueKeysRead { get; init; }
 }
 
 /// <summary>
@@ -283,7 +369,8 @@ public static class PullRequestRosterStates
 /// One write of pull request rows: what a host's collector fetched, and what the read came to, in one
 /// transaction. Rows are added to the stored ones and replace those of the same pull request; an event already
 /// stored is left as it is, so its classification stays the first one. Nothing is deleted by a batch, unless it replaces
-/// its host's rows (<see cref="ReplacesHost"/>).
+/// its host's rows (<see cref="ReplacesHost"/>), apart from the issue keys and the commits of the batch's own
+/// pull requests, which are replaced with the batch's (<see cref="IssueKeys"/>, <see cref="Commits"/>).
 /// A stored closing time that a row of the batch no longer has is kept as a <see cref="RawPullRequestPastClosure"/>.
 /// </summary>
 /// <param name="SaltFingerprint">The fingerprint of the salt the authors were hashed with; a batch under another salt than the store's people were hashed with is refused.</param>
@@ -300,8 +387,8 @@ public sealed record PullRequestBatch(
 {
     /// <summary>
     /// Destructive: the stored rows of the batch's host were read from another source
-    /// (<see cref="PullRequestSource"/>), so the host's pull requests, events and past closures are removed
-    /// and the batch is written in their place, in the same transaction. Only a backfill under a changed
+    /// (<see cref="PullRequestSource"/>), so the host's pull requests, events, past closures, issue keys and
+    /// commits are removed and the batch is written in their place, in the same transaction. Only a backfill under a changed
     /// source writes such a batch; the rows of other hosts are not touched.
     /// </summary>
     public bool ReplacesHost { get; init; }
@@ -314,4 +401,19 @@ public sealed record PullRequestBatch(
     /// from here: it is this batch's <see cref="CollectedAt"/>.
     /// </summary>
     public IReadOnlyList<RawPullRequestPastClosure> PastClosures { get; init; } = [];
+
+    /// <summary>
+    /// The issue keys found for the pull requests of this batch (<see cref="RawPullRequestIssueKey"/>). They
+    /// replace what the store holds for each pull request in <see cref="PullRequests"/>: a pull request of
+    /// the batch that has none here is stored with none.
+    /// </summary>
+    public IReadOnlyList<RawPullRequestIssueKey> IssueKeys { get; init; } = [];
+
+    /// <summary>
+    /// The commits of the pull requests of this batch (<see cref="RawPullRequestCommit"/>). They replace what
+    /// the store holds for each pull request in <see cref="PullRequests"/>, as the keys do: a collector that
+    /// writes a pull request without reading its commits again gives the stored ones back here, and a row
+    /// whose <see cref="RawPullRequest.Commits"/> says they were not read or could not be read has none.
+    /// </summary>
+    public IReadOnlyList<RawPullRequestCommit> Commits { get; init; } = [];
 }

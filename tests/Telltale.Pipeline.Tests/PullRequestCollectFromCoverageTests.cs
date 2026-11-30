@@ -80,7 +80,7 @@ public class PullRequestCollectFromCoverageTests
         var sprint42 = await pipeline.ReadReportAsync(42);
         await Assert.That(sprint42).Contains("| First code approval | 0 | none | none | none | none |\n| Merge | 1 | 14.0 | 14.0 | 10.0 | 10.0 |\n\n- These are");
         await Assert.That(sprint42).DoesNotContain("collectFrom");
-        await Assert.That(sprint42).DoesNotContain("not known");
+        await Assert.That(sprint42).DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
     }
 
     [Test]

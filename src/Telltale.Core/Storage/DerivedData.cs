@@ -164,6 +164,7 @@ public sealed record IssueAnomaly(string IssueId, ChangelogAnomalyKind Kind)
 /// <param name="BriefVisitThresholds">The brief visit thresholds (GLOSSARY: Brief visit) as a JSON object of status ID to minutes, the IDs in order, e.g. <c>{"10001":5,"10005":0.5}</c>; <c>{}</c> when no status is checked. The metric view <c>brief_visits_per_sprint</c> reads the listed statuses and their thresholds from the rebuild's record.</param>
 /// <param name="PullRequestRepositories">The repositories whose pull requests the rebuild counted, as a JSON object of host to repository names, both in order, e.g. <c>{"github":["owner/name"]}</c>; <see cref="NoPullRequestRepositories"/> when no pull request host is configured. Left out, it is that.</param>
 /// <param name="BriefVisitTreatment">The treatment of brief visits (GLOSSARY: Treatment) as a JSON object of each part and its label, the parts in order, e.g. <c>{"cycleTime":"count","timeInStatus":"exclude"}</c>. Left out, it is <see cref="BriefVisitsCounted"/>: a record made without it is of a rebuild that counted brief visits and changed nothing.</param>
+/// <param name="FirstCommitEvidence">The first-commit evidence the rebuild was made with (owner decision D117): <see cref="NoFirstCommitEvidence"/> when the setting was left out, and otherwise a JSON object with the issue type IDs left out, in order, e.g. <c>{"excludedIssueTypeIds":["10010"]}</c>. Left out, it is <see cref="NoFirstCommitEvidence"/>.</param>
 public sealed record DerivedSource(
     string RawDigest,
     string TimeZone,
@@ -173,8 +174,43 @@ public sealed record DerivedSource(
     string AbandonedResolutionIds,
     string BriefVisitThresholds,
     string BriefVisitTreatment = DerivedSource.BriefVisitsCounted,
-    string PullRequestRepositories = DerivedSource.NoPullRequestRepositories)
+    string PullRequestRepositories = DerivedSource.NoPullRequestRepositories,
+    string FirstCommitEvidence = DerivedSource.NoFirstCommitEvidence)
 {
+    /// <summary><see cref="FirstCommitEvidence"/> when the setting is left out. The one place that spells it; the metric view reads it from the rebuild's record.</summary>
+    public const string NoFirstCommitEvidence = "off";
+
+    /// <summary>Whether the rebuild built the first-commit evidence: the setting was there. A report has the section only then.</summary>
+    public bool FirstCommitEvidenceBuilt => FirstCommitEvidence != NoFirstCommitEvidence;
+
+    /// <summary>
+    /// How many issue types the rebuild left out of the first-commit evidence (owner decision D117): the
+    /// length of the list in <see cref="FirstCommitEvidence"/>, and 0 when the setting was left out. A report
+    /// says that types are left out only when this is not 0.
+    /// </summary>
+    public int IssueTypesLeftOutOfFirstCommitEvidence
+    {
+        get
+        {
+            if (!FirstCommitEvidenceBuilt)
+            {
+                return 0;
+            }
+
+            using var evidence = System.Text.Json.JsonDocument.Parse(FirstCommitEvidence);
+            return evidence.RootElement.GetProperty(ExcludedIssueTypeIdsName).GetArrayLength();
+        }
+    }
+
+    /// <summary>The name of the list of issue types in <see cref="FirstCommitEvidence"/>. The one place that spells it.</summary>
+    private const string ExcludedIssueTypeIdsName = "excludedIssueTypeIds";
+
+    /// <summary><see cref="FirstCommitEvidence"/> for the setting as derive applies it: the form the store keeps.</summary>
+    public static string FirstCommitEvidenceOf(FirstCommitEvidenceSettings? evidence) =>
+        evidence is null
+            ? NoFirstCommitEvidence
+            : System.Text.Json.JsonSerializer.Serialize(new SortedDictionary<string, string[]>(StringComparer.Ordinal) { [ExcludedIssueTypeIdsName] = [.. evidence.ExcludedIssueTypeIds.Order(StringComparer.Ordinal)] });
+
     /// <summary><see cref="PullRequestRepositories"/> when no pull request host is configured. The one place that spells it.</summary>
     public const string NoPullRequestRepositories = "{}";
 
@@ -269,7 +305,7 @@ public sealed record DerivedSource(
             || label.ValueKind != System.Text.Json.JsonValueKind.String
             || !BriefVisitTreatments.TryParse(label.GetString(), out var treatment))
         {
-            throw new UserFacingException("The derived data in the store records a treatment of brief visits this version of the tool does not know. Run derive first.");
+            throw new DeriveFirstException("The derived data in the store records a treatment of brief visits this version of the tool does not know.");
         }
 
         return BriefVisitTreatments.LeavesOut(treatment);
@@ -315,6 +351,303 @@ public sealed record DerivedData(
 
     /// <summary>What the store holds of each configured pull request host for each measure: one row per host and measure. Empty when no pull request host is configured.</summary>
     public IReadOnlyList<PullRequestHostCoverage> PullRequestCoverage { get; init; } = [];
+
+    /// <summary>The first-commit evidence of each delivered issue that is not of a type left out: one row per issue. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitIssue> FirstCommitIssues { get; init; } = [];
+
+    /// <summary>The pull requests attributed to those issues, each with what its commit history gives: one row per pull request, selected or not. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitPullRequest> FirstCommitPullRequests { get; init; } = [];
+
+    /// <summary>What the store holds of each source the evidence is read from: one row per source. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitSource> FirstCommitSources { get; init; } = [];
+
+    /// <summary>The pull requests that hold a commit Jira lists for one of those issues: one row per issue and pull request. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitCandidate> FirstCommitCandidates { get; init; } = [];
+
+    /// <summary>The routes by which a pull request names one of those issues: one row per issue and route, attributed or not. Empty when the evidence is off.</summary>
+    public IReadOnlyList<FirstCommitIssueRoute> FirstCommitIssueRoutes { get; init; } = [];
+}
+
+/// <summary>
+/// What the first-commit evidence says of one delivered issue (GLOSSARY: First attributed PR commit; see
+/// <c>FirstCommitEvidence</c>). It stands beside the issue's <see cref="IssueCycle"/> and changes nothing in it.
+/// </summary>
+/// <param name="FirstWorkEntry">
+/// The issue's first entry into a work-role status as Jira recorded it: the start of its cycle before any
+/// treatment of brief visits. <see cref="IssueCycle.Cycle"/> has no start for a cycle the treatment leaves
+/// out, and this is the one place that keeps it then. Null when the issue never entered a work status.
+/// </param>
+/// <param name="AttributedPullRequests">How many pull requests are attributed to the issue.</param>
+/// <param name="OpenedByDelivery">How many of them were opened by the delivery moment; one opened exactly then counts.</param>
+/// <param name="FirstCommit">
+/// The first commit time: the earliest author time of the pull request opened first among those opened by
+/// the delivery, or the one earliest author time of several opened at that same moment when all their
+/// histories give the same. Null when the evidence does not give one; <paramref name="Reason"/> then says why.
+/// </param>
+/// <param name="Reason">One of <see cref="FirstCommitReasons"/> when there is no <paramref name="FirstCommit"/>; null when there is one.</param>
+/// <param name="CommitPredatesCreation">The first commit time is before the issue was created. The time is kept as it is.</param>
+/// <param name="OffsetDays">
+/// The first commit time minus <paramref name="FirstWorkEntry"/>, in elapsed days (divided by 24 hours):
+/// negative when the commit is the earlier. Null unless the issue has both, and null when the first commit
+/// time is after the delivery (<see cref="CommitAfterDelivery"/>); it is never filled from board time.
+/// </param>
+public sealed record FirstCommitIssue(
+    string IssueId,
+    DateTimeOffset? FirstWorkEntry,
+    int AttributedPullRequests,
+    int OpenedByDelivery,
+    DateTimeOffset? FirstCommit,
+    string? Reason,
+    bool CommitPredatesCreation,
+    double? OffsetDays)
+{
+    /// <summary>
+    /// The first commit time is after the issue's delivery moment; at that very moment is not after it. The
+    /// time is kept as it is, as evidence, and is compared with nothing: the issue has no <see cref="OffsetDays"/>.
+    /// </summary>
+    public bool CommitAfterDelivery { get; init; }
+
+    /// <summary>
+    /// The moment by which work on the issue is known to have existed, when its first pull request gives no
+    /// first commit time (<see cref="Reason"/> is <see cref="FirstCommitReasons.MissingHistory"/> or
+    /// <see cref="FirstCommitReasons.UnusableDate"/>): the earliest of the earliest author times
+    /// (<see cref="FirstCommitPullRequest.EarliestCommit"/>, which a history gives only when it was read whole
+    /// and every commit in it has an author time) of its other pull requests opened by the delivery, when it is
+    /// not after the delivery. It is weaker than a first commit time and never stands in for one: it gives no
+    /// offset. Null in every other case.
+    /// </summary>
+    public DateTimeOffset? WorkObservedBy { get; init; }
+
+    /// <summary>How many commits the store holds as listed by Jira among the issue's development links.</summary>
+    public int LinkedCommits { get; init; }
+
+    /// <summary>
+    /// How many pull requests hold one of those commits in their commit history (<see cref="FirstCommitCandidate"/>):
+    /// the candidates. One of them may be a pull request of the issue's; none of them is the issue's for
+    /// holding the commit.
+    /// </summary>
+    public int CandidatePullRequests { get; init; }
+
+    /// <summary>
+    /// How many of the candidates are pull requests attributed to the issue by a key or a link
+    /// (<see cref="FirstCommitCandidate.Attributed"/>): the commit agrees with that route. Each is counted
+    /// once among the issue's pull requests, as before.
+    /// </summary>
+    public int CorroboratingPullRequests { get; init; }
+
+    /// <summary>One of <see cref="CandidateLookups"/>: what the search for the issue's commits came to. Null when the commits Jira lists for the issue are held as it is now and there are none.</summary>
+    public string? CandidateLookup { get; init; }
+
+    /// <summary>
+    /// The search was of everything that could hold one of the issue's commits: its commits are held as it
+    /// is now, every configured host is held whole with no start date, and every stored history was read
+    /// whole. Where it is false and a pull request was found, more pull requests may hold the commit than
+    /// were found; where it is false and none was found, that is why the lookup is incomplete.
+    /// </summary>
+    public bool CandidateSearchWhole { get; init; }
+
+    /// <summary>
+    /// The store does not hold the pull requests Jira lists for the issue as the issue is now
+    /// (<see cref="RawIssueLinkRead.IsHeldFor"/>): they could not be read for it, or they were not asked
+    /// for since it was fetched or last changed. A pull request that only such a link would name is not
+    /// among the issue's, so the rows of the sprint the issue was delivered in are read in part, and no
+    /// other sprint's (owner decision D138).
+    /// </summary>
+    public bool LinksNotHeld { get; init; }
+
+    /// <summary>
+    /// The same of the commits Jira lists for the issue (<see cref="RawIssueCommitRead.IsHeldFor"/>), which
+    /// are read on their own (owner decision D142): only the numbers that rest on those commits are read in
+    /// part for it, and only in the rows of the sprint the issue was delivered in.
+    /// </summary>
+    public bool CommitsNotHeld { get; init; }
+}
+
+/// <summary>
+/// The values of <see cref="FirstCommitIssue.CandidateLookup"/>: what looking for the commits Jira lists for
+/// an issue, in the commit histories the store holds, came to.
+/// </summary>
+public static class CandidateLookups
+{
+    /// <summary>
+    /// One of the commit histories the store holds has such a commit. That no other pull request holds it
+    /// is known only when the search was of everything (<see cref="FirstCommitIssue.CandidateSearchWhole"/>).
+    /// </summary>
+    public const string SingleCandidate = "single candidate";
+
+    /// <summary>More than one of the commit histories the store holds has such a commit. None is chosen over another, and still more pull requests may hold it unless the search was of everything.</summary>
+    public const string MultipleCandidates = "multiple candidates";
+
+    /// <summary>No pull request holds such a commit, and every history that could was read whole: a search that came to its end and found nothing.</summary>
+    public const string NoCandidate = "no candidate";
+
+    /// <summary>
+    /// No pull request was found, and that does not say none holds such a commit: a pull request's history
+    /// could not be read, was not read or cannot be shown to be whole, or the commits Jira lists for the
+    /// issue could not be read, so that it is not known which they are.
+    /// </summary>
+    public const string Incomplete = "incomplete";
+}
+
+/// <summary>
+/// A pull request that holds, in its commit history, a commit Jira lists among an issue's development links
+/// (the spec's "Shared SHA"): a candidate for the issue. One row per issue and pull request, however many
+/// such commits the pull request holds. A pull request can be a candidate for several issues.
+/// </summary>
+/// <param name="Attributed">
+/// The pull request is attributed to this issue by a key or a link (<see cref="FirstCommitPullRequest"/>):
+/// the shared commit agrees with that. Where it is false the pull request is a candidate only: it is not the
+/// issue's, and nothing of it is the issue's evidence.
+/// </param>
+public sealed record FirstCommitCandidate(string IssueId, string Host, string Repository, long Number, bool Attributed);
+
+/// <summary>
+/// A route by which a pull request of a configured repository names a delivered issue (the spec's "Report":
+/// distinct issues per route): one row per issue and route, however many pull requests name the issue by it.
+/// The issue's key is in a stored pull request's source branch name (<see cref="IssueKeyRoutes.Branch"/>) or
+/// in its title (<see cref="IssueKeyRoutes.Title"/>), or Jira lists a pull request of a configured repository
+/// among the issue's development links (<see cref="IssueKeyRoutes.JiraLink"/>), whether or not the store
+/// holds that pull request. A route that names an issue does not attribute by itself: the pull request may
+/// hold another issue's key as well (<see cref="FirstCommitReasons.ConflictingAttribution"/>), or may be one
+/// the store does not hold (owner decision D136). So an issue can have a row here and no attributed pull
+/// request; an issue with an attributed pull request always has a row. A commit Jira lists is no route: it
+/// makes a candidate (<see cref="FirstCommitCandidate"/>).
+/// </summary>
+/// <param name="Route">One of <see cref="IssueKeyRoutes"/>.</param>
+public sealed record FirstCommitIssueRoute(string IssueId, string Route);
+
+/// <summary>
+/// The values of <see cref="FirstCommitIssue.Reason"/>: why an issue's evidence stops short of a first commit
+/// time. The list is the spec's and is closed; each value is given by the rule that finds its case.
+/// </summary>
+public static class FirstCommitReasons
+{
+    /// <summary>No pull request the store holds is attributed to the issue. It does not say the issue involved no code.</summary>
+    public const string NoMatch = "no match in readable scope";
+
+    /// <summary>The issue is linked to a pull request outside the configured repositories.</summary>
+    public const string OutsideScope = "outside scope";
+
+    /// <summary>
+    /// No pull request is attributed to the issue, and a pull request holds a commit Jira lists for it
+    /// (<see cref="FirstCommitCandidate"/>): a shared commit alone attributes nothing.
+    /// </summary>
+    public const string CandidateOnly = "candidate only";
+
+    /// <summary>The routes that name an issue for a pull request disagree, so it is attributed to no issue.</summary>
+    public const string ConflictingAttribution = "conflicting attribution";
+
+    /// <summary>Every attributed pull request was opened after the delivery, and none of those can give the first commit time.</summary>
+    public const string PostDeliveryOnly = "post-delivery PR only";
+
+    /// <summary>
+    /// More than one pull request was opened at the earliest moment, and their histories do not all give the
+    /// same earliest author time: one of them is not whole or has no usable date, or they differ. The tie is
+    /// never broken by pull request number.
+    /// </summary>
+    public const string AmbiguousFirstPullRequest = "first PR ambiguous";
+
+    /// <summary>
+    /// The commit history of the first pull request was not read, could not be read, or cannot be shown to be
+    /// whole. Also when Jira lists for the issue, and for no other, a pull request that the store does not
+    /// hold: it may be the first, and nothing of it is known (owner decisions D136 and D149).
+    /// </summary>
+    public const string MissingHistory = "missing history";
+
+    /// <summary>The commit history of the first pull request was read and gives no earliest author time: it lists no commit, or one without an author time.</summary>
+    public const string UnusableDate = "unusable date";
+}
+
+/// <summary>The values of <c>population</c> in the metric view <c>first_commit_evidence_per_sprint</c>: which delivered issues a row is of.</summary>
+public static class FirstCommitPopulations
+{
+    /// <summary>Every delivered issue whose type the setting does not leave out.</summary>
+    public const string Delivered = "delivered";
+
+    /// <summary>Those of them whose cycle starts with a brief visit, whatever the treatment for cycle time.</summary>
+    public const string BriefStart = "brief start";
+}
+
+/// <summary>
+/// One pull request attributed to a delivered issue, with what it gives as evidence. Every attributed pull
+/// request has a row, whatever became of it: merged, closed without a merge, still open, opened after the
+/// delivery. Exactly one of an issue's rows is <paramref name="Selected"/> when the issue has a first pull
+/// request, and every row of those tied on the earliest opening when their histories agree.
+/// </summary>
+/// <param name="OpenedAfterDelivery">It was opened after the issue's delivery moment: it is kept as evidence and never selected.</param>
+/// <param name="Commits">One of <see cref="PullRequestCommitStates"/>: what the store holds of its commit history.</param>
+/// <param name="EarliestCommit">The earliest author time of its commits; null unless the history was read whole and every commit has one.</param>
+/// <param name="Selected">
+/// It is the issue's first pull request: the one opened first among those opened by the delivery, or one of
+/// several opened at that same moment whose histories all give the same earliest author time.
+/// </param>
+public sealed record FirstCommitPullRequest(
+    string Host,
+    string Repository,
+    long Number,
+    string IssueId,
+    DateTimeOffset Opened,
+    bool OpenedAfterDelivery,
+    string Commits,
+    DateTimeOffset? EarliestCommit,
+    bool Selected)
+{
+    /// <summary>The routes that name the issue for the pull request. Several routes to one pull request agree about it: it is one pull request.</summary>
+    public PullRequestRoutes Routes { get; init; } = new(KeyInBranch: false, KeyInTitle: false, JiraLink: false);
+}
+
+/// <summary>
+/// By which routes an attributed pull request names its issue (<see cref="IssueKeyRoutes"/>): at least one of
+/// them, and every one that does names the same issue.
+/// </summary>
+/// <param name="KeyInBranch">The issue's key is in the pull request's source branch name.</param>
+/// <param name="KeyInTitle">The issue's key is in the pull request's title.</param>
+/// <param name="JiraLink">The issue's development links in Jira name the pull request.</param>
+public sealed record PullRequestRoutes(bool KeyInBranch, bool KeyInTitle, bool JiraLink);
+
+/// <summary>
+/// What the store holds of one source the first-commit evidence is read from. Only when every source is
+/// <see cref="PullRequestCoverageStates.Read"/> is an issue without a match an issue the sources were searched for.
+/// </summary>
+/// <param name="Source">The source: a pull request host (<see cref="PullRequestHosts"/>), or one of <see cref="FirstCommitSources"/>.</param>
+/// <param name="Position">The source's place among the sources, from 1.</param>
+/// <param name="State">
+/// One of <see cref="PullRequestCoverageStates.Read"/>, <see cref="PullRequestCoverageStates.FailedRead"/>,
+/// <see cref="PullRequestCoverageStates.NotRead"/> and <see cref="PullRequestCoverageStates.Partial"/>.
+/// </param>
+/// <param name="CollectFrom">The start date the host's stored pull requests were collected under, or null (<see cref="RawPullRequestHost.CollectFrom"/>).</param>
+public sealed record FirstCommitSource(string Source, long Position, string State, DateTimeOffset? CollectFrom);
+
+/// <summary>The values of <see cref="FirstCommitSource.Source"/> that are not a pull request host.</summary>
+public static class FirstCommitSources
+{
+    /// <summary>The pull requests Jira lists among each issue's development links (owner decision D121).</summary>
+    public const string JiraDevelopmentLinks = "jira development links";
+
+    /// <summary>
+    /// The commits Jira lists among each issue's development links: a source of its own, read beside the
+    /// pull request links and judged apart from them (owner decision D142). Only the numbers of what the
+    /// search for those commits came to rest on it; which pull requests are an issue's does not.
+    /// </summary>
+    public const string JiraCommitLinks = "jira commit links";
+}
+
+/// <summary>
+/// The values of <c>state</c> in the metric view <c>first_commit_source_per_sprint</c>: what one sprint's
+/// rows rest on of a source of the first-commit evidence. For a host they are <see cref="FirstCommitSource.State"/>'s
+/// four, and a host that was read is <see cref="FromAStartDate"/> for a sprint its start date counts
+/// against (owner decision D124). What Jira lists is <see cref="PullRequestCoverageStates.Read"/> for a sprint
+/// whose issues it is all held for and <see cref="PullRequestCoverageStates.Partial"/> for the sprint in which
+/// an issue it is not held for was delivered, whatever became of its last read (owner decision D138).
+/// </summary>
+public static class FirstCommitSourceStates
+{
+    /// <summary>
+    /// A host that was read, whose pull requests are collected from a start date, for a sprint that began
+    /// before that date and for the issues delivered between sprints: a pull request last active before the
+    /// date is not in the store.
+    /// </summary>
+    public const string FromAStartDate = "from a start date";
 }
 
 /// <summary>

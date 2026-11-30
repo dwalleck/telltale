@@ -197,7 +197,7 @@ public class PullRequestHostCoverageTests
             + "| Merge | Azure DevOps | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n"
             + "| Merge | Combined | 1 | 2.0 | 2.0 | 2.0 | 2.0 |\n"
             + "\n" + CombinedRowsExplained);
-        await Assert.That(report).DoesNotContain("not known");
+        await Assert.That(report).DoesNotContain("not known", StringComparison.OrdinalIgnoreCase);
         await Assert.That(report).DoesNotContain("partial");
     }
 
