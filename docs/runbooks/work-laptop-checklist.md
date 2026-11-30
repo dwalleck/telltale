@@ -10,7 +10,7 @@ What is waiting to be checked on the work machine, in the order to do it, and wh
 | --- | --- | --- |
 | Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`): `discover`, secrets, a backfill and a report worked through the corporate proxy. The second session (2026-11-30) answered 16 of the edge checks and found the cause of the Sprint-history warning: Jira wrote one Sprint move twice | 6 checks in that ticket: throttling without `Retry-After`, the tool's first-call messages, the three Windows secret store items, and a store's refusal under other settings |
 | Pull request timing | Against GitHub and Azure DevOps with `pr-timing-real-host-check.md`, and the reopening and throttling checks with `pr-timing-reopening-host-check.md`; both answer tables are filled in | A reopening seen by the tool itself (none came up), and the leftovers in step 5 below |
-| First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (minutes until Jira shows a link) |
+| First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (open and incomplete: they write, and a safe way to run them is still to be found) |
 
 ## 0. Upgrade once, to the current `main`
 
@@ -58,7 +58,7 @@ The riskiest single answer is its step 4c: the shape of Jira Cloud's answer for 
 
 ## 3. Does linking a pull request or a commit move an issue's update time?
 
-**Part 1 done on 2026-11-30: no, for both, on GitHub.** Ticket 10 of `.scratch/first-commit-start/` holds the follow-up. Parts 2 and 3, which write, were not done. They would give the minutes until Jira shows a link and whether closing a pull request moves the time.
+**Part 1 done on 2026-11-30: no, for both, on GitHub.** Ticket 10 of `.scratch/first-commit-start/` holds the follow-up. **Parts 2 and 3 are open and incomplete:** they write to a repository, and a safe way to run them is still to be found. They would give the minutes until Jira shows a link and whether closing a pull request moves the time.
 
 [`first-commit-jira-link-update-check.md`](first-commit-jira-link-update-check.md). Part 1 only reads. Part 2 opens and closes one draft pull request, and part 3 pushes one commit to a throwaway branch, each against an issue you may change freely.
 
