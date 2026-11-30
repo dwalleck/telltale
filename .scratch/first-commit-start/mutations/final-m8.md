@@ -17,3 +17,4 @@ next read, after the others, as an issue whose read failed is, also when what th
 in the store's own order an issue that stops every read would keep those after it from being asked about.
 `DevelopmentLinkCollectionTests.An_issue_whose_links_a_read_kept_when_the_client_gave_up_there_is_asked_about_after_the_others_at_the_next_read`
 was written after the code and passed when first run, so this mutation is its proof.
+- Verified 2026-11-29 at b4916f7: red, 1 failed of 42 (Pipeline, filter /*/*/DevelopmentLinkCollectionTests/*); restored.
