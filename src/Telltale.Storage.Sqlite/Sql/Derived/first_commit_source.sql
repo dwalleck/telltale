@@ -5,8 +5,9 @@
 -- are listed in. For a host, state is one of:
 --   'read'        the host's last collection ended, went through every configured repository, and looked
 --                 at every listed pull request for issue keys (in its branch name and in its title);
---   'failed read' the host's last collection failed: the store holds what earlier collections read, and
---                 what the failed one had read whole when it stopped;
+--   'failed read' the host's last collection failed: the store holds what the failed one had read whole when
+--                 it stopped and, of the pull requests it did not write, what earlier collections read; one
+--                 it stored as a pull request whose commits could not be read is held without them;
 --   'not read'    the host is configured and no collection of it has ever ended or failed;
 --   'partial'     the host's last collection ended, and either a repository configured now was not one it
 --                 went through, or it ran without the setting, so no pull request was looked at for keys.
