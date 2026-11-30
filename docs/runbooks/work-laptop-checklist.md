@@ -8,11 +8,13 @@ What is waiting to be checked on the work machine, in the order to do it, and wh
 
 | Part | Checked on the real systems | Still open |
 | --- | --- | --- |
-| Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`): `discover`, secrets, a backfill and a report worked through the corporate proxy | 22 edge checks in that ticket, and the cause of a Sprint-history warning |
-| Pull request timing | Against GitHub and Azure DevOps with `pr-timing-real-host-check.md`; its answer table is filled in | What was added after that check: reopened pull requests and throttling (`pr-timing-reopening-host-check.md`), and the leftovers in step 5 below |
-| First commit evidence | Nothing: synthetic data only | Everything: steps 2 and 3 below |
+| Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`): `discover`, secrets, a backfill and a report worked through the corporate proxy. The second session (2026-11-30) answered 16 of the edge checks and found the cause of the Sprint-history warning: Jira wrote one Sprint move twice | 6 checks in that ticket: throttling without `Retry-After`, the tool's first-call messages, the three Windows secret store items, and a store's refusal under other settings |
+| Pull request timing | Against GitHub and Azure DevOps with `pr-timing-real-host-check.md`, and the reopening and throttling checks with `pr-timing-reopening-host-check.md`; both answer tables are filled in | A reopening seen by the tool itself (none came up), and the leftovers in step 5 below |
+| First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (minutes until Jira shows a link) |
 
 ## 0. Upgrade once, to the current `main`
+
+**Done on 2026-11-30, passed.** The command did not refuse, and every Jira and pull request figure matched the reference. Besides ADR-0009's changes, three notes under the pull request tables were worded differently ("rows", and "History not read" now adds that no first code review was collected before). That wording came in with the reopening work, which the old build predates, and changes no figure.
 
 The laptop's build predates several merged changes: the reopening work, the removal of the minimum group size (ADR-0009) and the first commit evidence. One upgrade to the current `main` brings all of them, and every check below then runs on that one build. Step 1 of each runbook below is done here, once.
 
@@ -40,11 +42,15 @@ If a figure differs and no reopening explains it, stop and bring back which tabl
 
 ## 1. Reopened pull requests and throttling
 
+**Done on 2026-11-30.** Answer table filled in. Step 3 was skipped: no reopening came up between syncs.
+
 [`pr-timing-reopening-host-check.md`](pr-timing-reopening-host-check.md), steps 2 to 5. Its step 1 is step 0 here. It reads with the setting `firstCommitEvidence` off, so do it before step 2 turns that on.
 
 It checks how GitHub's issue events show a reopening, whether Azure DevOps records a reactivation in a pull request's threads, and what a throttled Azure DevOps answer carries. Bring back its answer table.
 
 ## 2. First commit evidence against the real hosts
+
+**Done on 2026-11-30.** Answer table filled in. Step 4c passed: Jira Cloud's answer for an issue's commits has the shape the tool reads. Not seen: a GitHub pull request of more than 250 commits. A push to an open pull request was not tried.
 
 [`first-commit-real-host-check.md`](first-commit-real-host-check.md). Its step 1 is step 0 here. Do its steps 2 to 4, which look at the hosts' answers without the tool, before its step 5, which turns the setting on and runs the tool.
 
@@ -52,11 +58,15 @@ The riskiest single answer is its step 4c: the shape of Jira Cloud's answer for 
 
 ## 3. Does linking a pull request or a commit move an issue's update time?
 
+**Part 1 done on 2026-11-30: no, for both, on GitHub.** Ticket 10 of `.scratch/first-commit-start/` holds the follow-up. Parts 2 and 3, which write, were not done. They would give the minutes until Jira shows a link and whether closing a pull request moves the time.
+
 [`first-commit-jira-link-update-check.md`](first-commit-jira-link-update-check.md). Part 1 only reads. Part 2 opens and closes one draft pull request, and part 3 pushes one commit to a throwaway branch, each against an issue you may change freely.
 
 The tool reads an issue's development links again only when the issue's update time moves (D137). If linking does not move it, a link made after an issue's last change waits for a `backfill`. Bring back its answer table.
 
 ## 4. Leftovers of the first Jira run
+
+**Mostly done on 2026-11-30.** The three items below and 13 more are answered in the ticket's comment of that date. Still open: throttling, the tool's first-call messages and the Windows secret store.
 
 [`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`](../../.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md), section "Handed over by the resolved tickets". Each box says what to look at. Most worth doing first:
 
@@ -69,6 +79,8 @@ The rest are collection paging, story point history, `discover`'s field detectio
 Two items of that ticket name the minimum group size, which no longer exists (ADR-0009): the team-size rule for baseline sprints, and bot accounts counting toward the group size. Neither needs checking any more.
 
 ## 5. Leftovers of the pull request timing check
+
+**In part on 2026-11-30.** On GitHub, `updated_at` was at or after the last review on all 35 reviewed pull requests of the pilot repository, and on all 4 whose last activity was a review. The rest below is still open.
 
 Left open by the answers of `pr-timing-real-host-check.md` (tickets 03 and 05 of `.scratch/github-pr-timing/`). None blocks anything; do them when a wider read is run anyway:
 
