@@ -1155,11 +1155,18 @@ public static class SprintReport
 
     /// <summary>
     /// An offset in elapsed hours as the report shows it: to one decimal, rounded here and nowhere earlier.
-    /// One that rounds to zero is printed as <c>0.0</c>, never <c>-0.0</c> (owner decision D129): the sign of
-    /// such an offset is not a figure, and which side the commit fell on is counted from the times themselves.
+    /// It is rounded as a decimal number, half away from zero: an offset of 27 minutes is 0.45 hours and is
+    /// shown as 0.5, and one of 9 minutes, 0.15 hours, as 0.2. A binary number holds such a value only
+    /// nearly, so rounding it as it is would give 0.4 or 0.5 by which side the nearest binary value fell on.
+    /// It is first written with 15 significant digits, which every value a double holds keeps as it was
+    /// written and which drops what the binary form added; a midpoint of two tenths is a whole odd number
+    /// of three minutes, far coarser than that. One that rounds to zero is printed as <c>0.0</c>, never
+    /// <c>-0.0</c> (owner decision D129): the sign of such an offset is not a figure, and which side the
+    /// commit fell on is counted from the times themselves.
     /// </summary>
     private static string Hours(double hours) =>
-        hours.ToString("F1", CultureInfo.InvariantCulture) is var shown && shown == "-0.0" ? "0.0" : shown;
+        Math.Round(decimal.Parse(hours.ToString("G15", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture), 1, MidpointRounding.AwayFromZero)
+            .ToString("F1", CultureInfo.InvariantCulture) is var shown && shown == "-0.0" ? "0.0" : shown;
 
     /// <summary>A number of pull requests, zero too, or <see cref="NotKnown"/> when the view gives none.</summary>
     private static string Number(long? pullRequests) => pullRequests?.ToString(CultureInfo.InvariantCulture) ?? NotKnown;

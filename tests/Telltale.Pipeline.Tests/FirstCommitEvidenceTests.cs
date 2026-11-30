@@ -349,4 +349,32 @@ public class FirstCommitEvidenceTests
         await Assert.That((await pipeline.QueryAsync<double>("SELECT median_offset_hours FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'")).Single()).IsEqualTo(-2d / 60).Within(1e-9);
         await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains("1 has one, and the median offset is 0.0 hours. First commit time before the first entry into a work status: 1; at the same moment: 0; after it: 0.");
     }
+
+    [Test]
+    [Arguments(27, "0.5")]
+    [Arguments(-27, "-0.5")]
+    [Arguments(9, "0.2")]
+    [Arguments(-9, "-0.2")]
+    public async Task An_offset_half_way_between_two_tenths_of_an_hour_is_rounded_away_from_zero(int minutes, string shown)
+    {
+        // One issue whose cycle starts with a brief visit, on Thursday at noon; its pull request's one commit
+        // was written that many minutes after it, or before it. 27 minutes is 0.45 hours and 9 minutes 0.15
+        // hours, each half way between two tenths, which a binary number holds only nearly: the report rounds
+        // the decimal value, half away from zero, so neither rests on which side of it the binary value fell.
+        // One that rounds to zero is still 0.0 (owner decision D129), as the test above pins.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        pipeline.Config["briefVisitThresholds"] = new JsonObject { [Workflow.Development.Id] = 5 };
+        TurnOn(pipeline);
+        pipeline.Jira.AddIssue("FAKE-1", Local(2026, 1, 6, 9)).AssignedTo(People.One).InSprints(41)
+            .Moved(Local(2026, 1, 8, 12), Workflow.Development)
+            .Moved(Local(2026, 1, 8, 12).AddSeconds(20), Workflow.Review)
+            .Moved(Local(2026, 1, 9, 15), Workflow.Done);
+        FakeGitHub.For(pipeline).AddPullRequest(FirstAttempt, Accounts.AuthorOne, Local(2026, 1, 8, 13)).OnBranch("feature/FAKE-1-work")
+            .Commit(Sha(1), authored: Local(2026, 1, 8, 12).AddMinutes(minutes));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains($"1 has one, and the median offset is {shown} hours.");
+    }
 }
