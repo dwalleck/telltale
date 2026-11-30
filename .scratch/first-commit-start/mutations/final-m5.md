@@ -15,3 +15,4 @@ replace: |-
 Claim (final review, finding 13; owner decisions D117 and D121): with `firstCommitEvidence` off the endpoint
 behind Jira's Development panel is not asked. The fake Jira answers it only while the run has the setting, so
 a read of the links with the setting off fails the test.
+- Verified 2026-11-29 at 98020d7: red, 30 failed of 43 (Pipeline, filter /*/*/(IncrementalSyncTests|PullRequestCollectionTests)/*); restored.
