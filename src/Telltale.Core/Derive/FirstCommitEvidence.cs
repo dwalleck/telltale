@@ -43,10 +43,12 @@ public static class FirstCommitEvidence
     /// <summary>
     /// What a command that tells the owner to run derive adds while <paramref name="withoutKey"/> issues have
     /// no key and the evidence is on: derive would stop, so the backfill comes first. It follows a refusal
-    /// that ends by naming derive, and makes that advice true on this path.
+    /// that ends by naming derive, and makes that advice true on this path. It does not say that only a
+    /// backfill helps: an issue fetched without its key while the setting was off, within the days a sync
+    /// goes back over (owner decision D26), is fetched again with it by the next sync.
     /// </summary>
     public static string BackfillBeforeDerive(int withoutKey) =>
-        $"Before derive, run backfill: {FetchedWithoutKey(withoutKey)}, and derive stops until a backfill has fetched {(withoutKey == 1 ? "it" : "them")}.";
+        $"Before derive, run backfill: {FetchedWithoutKey(withoutKey)}, and derive stops until {(withoutKey == 1 ? "it is" : "they are")} fetched again, as a backfill fetches every issue.";
 
     /// <summary>The start of both messages: how many issues have no key and why.</summary>
     private static string FetchedWithoutKey(int withoutKey) => withoutKey == 1
