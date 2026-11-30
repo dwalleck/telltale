@@ -35,7 +35,16 @@ public sealed class PipelineHarness : IAsyncDisposable
     public PipelineHarness(DateTimeOffset? now = null)
     {
         Clock = new SkippingClock(now ?? TeamTime.Local(2026, 2, 3, 12));
+        Jira.ServesFirstCommitEvidence = () => FirstCommitEvidenceOn;
     }
+
+    /// <summary>
+    /// Whether the configuration file of the run going on, or of the last one, has the <c>firstCommitEvidence</c>
+    /// setting. The fakes answer the endpoints only the evidence asks for (Jira's development links, a pull
+    /// request's commits) while it does: with the setting off a request for one has no route and fails the
+    /// test, as owner decision D117 says nothing more is asked of any host.
+    /// </summary>
+    public bool FirstCommitEvidenceOn { get; private set; }
 
     public FakeJira Jira { get; } = new();
 
@@ -114,6 +123,7 @@ public sealed class PipelineHarness : IAsyncDisposable
     /// </summary>
     public async Task<int> RunWithFilesAsTheyAreAsync(params string[] args)
     {
+        FirstCommitEvidenceOn = await HasTheSettingAsync(ConfigPath);
         var services = new AppServices(
             Jira.Handler,
             Clock,
@@ -128,6 +138,29 @@ public sealed class PipelineHarness : IAsyncDisposable
         };
 
         return await CliApp.RunAsync(args, services, Cancellation.Token);
+    }
+
+    /// <summary>
+    /// Whether the file at <paramref name="path"/> is a JSON object with the <c>firstCommitEvidence</c> setting
+    /// at its top; false for a file that is missing or not such an object. Read without decoding a name, so
+    /// that a file a test writes to be refused (a key written twice, a name that is not text) is read too.
+    /// </summary>
+    private static async Task<bool> HasTheSettingAsync(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var file = JsonDocument.Parse(await File.ReadAllBytesAsync(path), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+            return file.RootElement.ValueKind == JsonValueKind.Object && file.RootElement.EnumerateObject().Any(setting => setting.NameEquals("firstCommitEvidence"));
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

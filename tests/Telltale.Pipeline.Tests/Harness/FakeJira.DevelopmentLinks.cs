@@ -140,9 +140,17 @@ public sealed partial class FakeJira
     public IReadOnlyList<string> DevelopmentDetailsAskedFor =>
         [.. Handler.Requests.Where(request => request.Path == DevelopmentDetailPath).Select(request => $"{request.Query["issueId"]} {request.Query["applicationType"]} {request.Query["dataType"]}")];
 
+    /// <summary>
+    /// Whether the run asking has the first-commit evidence turned on. The endpoint behind the Development
+    /// panel is answered only then: with the setting off nothing may be asked of it (owner decision D117), so
+    /// a request for it then has no route and fails the test. The harness says it for each run
+    /// (<see cref="PipelineHarness.FirstCommitEvidenceOn"/>); a site made without one never answers it.
+    /// </summary>
+    public Func<bool> ServesFirstCommitEvidence { get; set; } = () => false;
+
     private void AddDevelopmentRoutes() => Handler
-        .On(HttpMethod.Get, DevelopmentSummaryPath, request => DevelopmentAnswer(request, DevelopmentSummary))
-        .On(HttpMethod.Get, DevelopmentDetailPath, request => DevelopmentAnswer(request, links => DevelopmentDetail(request, links)));
+        .On(HttpMethod.Get, DevelopmentSummaryPath, _ => ServesFirstCommitEvidence(), request => DevelopmentAnswer(request, DevelopmentSummary))
+        .On(HttpMethod.Get, DevelopmentDetailPath, _ => ServesFirstCommitEvidence(), request => DevelopmentAnswer(request, links => DevelopmentDetail(request, links)));
 
     /// <summary>Answers for the issue the request names by its ID; an ID the site does not have is not found.</summary>
     private HttpResponseMessage DevelopmentAnswer(StubRequest request, Func<IReadOnlyList<FakeDevelopmentLink>, JsonObject> answer)

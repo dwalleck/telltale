@@ -251,11 +251,14 @@ public sealed class FakeGitHub
     private const string MembersPath = Prefix + "/orgs/fake-org/teams/fake-ops/members";
 
     private readonly StubHttpHandler _handler;
+    private readonly Func<bool> _servesFirstCommitEvidence;
     private long _reviewId = 880000;
 
-    private FakeGitHub(StubHttpHandler handler)
+    /// <param name="servesFirstCommitEvidence">Whether the run asking has the evidence on: a pull request's commits are answered only then (owner decision D117).</param>
+    private FakeGitHub(StubHttpHandler handler, Func<bool> servesFirstCommitEvidence)
     {
         _handler = handler;
+        _servesFirstCommitEvidence = servesFirstCommitEvidence;
         handler.On(HttpMethod.Get, PullsPath, request => Page(request, Sorted(request).Where(pullRequest => !NotGivenByTheList.Contains(pullRequest.Number)).Select(PullRequestJson)));
         handler.On(HttpMethod.Get, MembersPath, request => Page(request, OpsMembers.Select(AccountJson)));
     }
@@ -269,7 +272,7 @@ public sealed class FakeGitHub
             ["repositories"] = new JsonArray(Repository),
             ["opsTeam"] = OpsTeam,
         };
-        return new FakeGitHub(pipeline.Jira.Handler);
+        return new FakeGitHub(pipeline.Jira.Handler, () => pipeline.FirstCommitEvidenceOn);
     }
 
     public List<FakePullRequest> PullRequests { get; } = [];
@@ -347,8 +350,9 @@ public sealed class FakeGitHub
         // empties PullRequests and adds the number again is another server's pull request with that number.
         _handler.On(HttpMethod.Get, $"{PullsPath}/{number}/reviews", request => Page(request, PullRequests.Last(listed => listed.Number == number).Reviews.Select(ReviewJson)));
 
-        // The commits, as GitHub lists them: never more than its cap, whatever the pull request has.
-        _handler.On(HttpMethod.Get, CommitsPath(number), request =>
+        // The commits, as GitHub lists them: never more than its cap, whatever the pull request has. Only
+        // the first-commit evidence asks for them, so without it the request has no route.
+        _handler.On(HttpMethod.Get, CommitsPath(number), _ => _servesFirstCommitEvidence(), request =>
         {
             var current = PullRequests.Last(listed => listed.Number == number);
             return Page(request, current.Commits.Take(MostCommitsListed).Select(commit => CommitJson(commit, current.Author)));
