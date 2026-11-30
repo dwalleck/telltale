@@ -76,9 +76,10 @@ public static class FirstCommitEvidence
         RawData raw,
         FirstCommitEvidenceSettings settings,
         IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
-        IReadOnlyList<DeliveredIssue> delivered)
+        IReadOnlyList<DeliveredIssue> delivered,
+        string? linkScope = null)
     {
-        var evidence = WithCandidatesOf(raw, settings, repositoriesByHost, delivered);
+        var evidence = WithCandidatesOf(raw, settings, repositoriesByHost, delivered, linkScope);
         return (evidence.Issues, evidence.PullRequests);
     }
 
@@ -87,12 +88,21 @@ public static class FirstCommitEvidence
     /// <paramref name="settings"/> leaves out, of every pull request attributed to one of them, and of every
     /// pull request that is a candidate for one of them.
     /// </summary>
+    /// <param name="linkScope">
+    /// What a pull request's address is matched against now: the configured hosts and repositories
+    /// (<c>PullRequestAddresses.Scope</c>). While the stored links of Jira were matched against another, a
+    /// link into a repository configured since may have been taken for one outside the configured
+    /// repositories, so they are held for no issue until they are read again (<see cref="MatchedElsewhere"/>).
+    /// Null takes them as matched against the scope there is.
+    /// </param>
     public static Evidence WithCandidatesOf(
         RawData raw,
         FirstCommitEvidenceSettings settings,
         IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost,
-        IReadOnlyList<DeliveredIssue> delivered)
+        IReadOnlyList<DeliveredIssue> delivered,
+        string? linkScope = null)
     {
+        var linksMatchedElsewhere = MatchedElsewhere(raw, linkScope);
         var attributed = IssueAttribution.Of(raw, repositoriesByHost);
         var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
@@ -214,7 +224,7 @@ public static class FirstCommitEvidence
 
                 // What Jira lists for the issue is held for it or not, each kind for itself (owner
                 // decisions D138 and D142): the view makes of it what the issue's own sprint rests on.
-                LinksNotHeld = !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsCurrentFor(issue)),
+                LinksNotHeld = linksMatchedElsewhere || !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsCurrentFor(issue)),
                 CommitsNotHeld = !sharedCommits.CommitsCurrentFor(issue),
             });
             issueRoutes.AddRange(attributed.RoutesNaming(issue.IssueId).Select(route => new FirstCommitIssueRoute(issue.IssueId, route)));
@@ -234,6 +244,15 @@ public static class FirstCommitEvidence
 
         return new Evidence(issues, pullRequests, candidateRows) { IssueRoutes = issueRoutes };
     }
+
+    /// <summary>
+    /// Whether the store's links of Jira were matched against another scope than <paramref name="linkScope"/>:
+    /// the configured repositories, or a host's address, changed since they were read. A sync then reads them
+    /// all again (<c>JiraDevelopmentLinkCollector</c>), and until it has, none of them says what Jira lists for
+    /// an issue under the configuration as it is.
+    /// </summary>
+    private static bool MatchedElsewhere(RawData raw, string? linkScope) =>
+        linkScope is not null && raw.DevelopmentLinkSource is { } source && source.Scope != linkScope;
 
     /// <summary>
     /// The earliest author time of a pull request's commits, or null when its history does not give one: it
@@ -266,7 +285,8 @@ public static class FirstCommitEvidence
     /// <see cref="RawDevelopmentLinkSource.Commits"/>), whatever became of the pull request links.
     /// </para>
     /// </summary>
-    public static IReadOnlyList<FirstCommitSource> Sources(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost)
+    /// <param name="linkScope">What a pull request's address is matched against now, as for <see cref="WithCandidatesOf"/>: Jira's links matched against another are read in part.</param>
+    public static IReadOnlyList<FirstCommitSource> Sources(RawData raw, IReadOnlyDictionary<string, IReadOnlyList<string>> repositoriesByHost, string? linkScope = null)
     {
         var hosts = raw.PullRequestHosts.ToDictionary(host => host.Host, StringComparer.Ordinal);
         var linkReads = raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
@@ -292,6 +312,7 @@ public static class FirstCommitEvidence
                 {
                     null => PullRequestCoverageStates.NotRead,
                     { State: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
+                    _ when MatchedElsewhere(raw, linkScope) => PullRequestCoverageStates.Partial,
                     _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
                     _ => PullRequestCoverageStates.Read,
                 },

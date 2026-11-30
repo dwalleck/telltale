@@ -47,7 +47,7 @@ public class DevelopmentLinkCollectionTests
 
     /// <summary>What the report says under its table of what was read of a kind of Jira's links that is not held for an issue in the sprint's rows.</summary>
     private static string NotHeldForEveryIssue(string what) =>
-        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
+        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed, or since the configured repositories or a host's address changed. "
         + (what == "The pull requests Jira lists"
             ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
             : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n");

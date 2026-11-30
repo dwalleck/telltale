@@ -694,7 +694,7 @@ public static class SprintReport
         AppendFirstCommitOffset(report, sprintRows, betweenSprints);
         AppendFirstCommitSourcesNotRead(report, sprintRows);
         AppendFirstCommitBetweenSprintsNotRead(report, betweenSprints);
-        AppendFirstCommitEvidenceExplained(report, sources);
+        AppendFirstCommitEvidenceExplained(report, sprintRows, betweenSprints, sources);
         AppendFirstCommitCandidates(report, sprintRows, betweenSprints, sources, issueTypesLeftOut);
         AppendFirstCommitReasons(report, sprintRows, betweenSprints, issueTypesLeftOut);
         AppendFirstCommitRoutes(report, sprintRows, betweenSprints, issueTypesLeftOut);
@@ -782,7 +782,7 @@ public static class SprintReport
                 var lastRead = source.Select(row => row.SourceState).ToHashSet(StringComparer.Ordinal);
                 report
                     .Append(!states.Contains(PullRequestCoverageStates.Partial) ? "" :
-                        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed. "
+                        $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed, or since the configured repositories or a host's address changed. "
                         + (ofLinks
                             ? "Such an issue makes read in part the rows of the sprint it was delivered in, or the rows of the issues delivered between sprints, and no other sprint's.\n"
                             : "Such an issue makes read in part the numbers that rest on the commits, and those only in the rows of the sprint it was delivered in, or in the rows of the issues delivered between sprints.\n"))
@@ -1021,7 +1021,7 @@ public static class SprintReport
             // while they are not, the line above and the table of sources say that instead. The sentence
             // says the same of the links to pull requests, so they have to be held as well: the two are read
             // apart (owner decision D142), and one can have failed while the other was read.
-            .Append(HeldForEveryIssue(sources, FirstCommitSources.JiraCommitLinks) && HeldForEveryIssue(sources, FirstCommitSources.JiraDevelopmentLinks)
+            .Append(AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraCommitLinks, sprintRows, betweenSprints) && AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraDevelopmentLinks, sprintRows, betweenSprints)
                 ? "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
                     + "A commit that names an issue without moving that time is seen at the next backfill.\n"
                 : "");
@@ -1118,15 +1118,15 @@ public static class SprintReport
     /// after its delivery, what "work observed by a known date" says, and that no Jira figure changes.
     /// </summary>
     /// <remarks>
-    /// One note is there exactly when the pull requests Jira lists are held, as the issue is now, for every
-    /// issue in the report's rows (<see cref="HeldForEveryIssue"/>): how current they are (owner decision
-    /// D137). That is the links' own state and no host's, so a host with a start date does not keep the note
-    /// away. While they are not held for every issue the table of sources says so, and the section does not
-    /// say of links that are not held, or that an issue has outgrown, as of when they are.
+    /// One note is there exactly when the pull requests Jira lists are known to be as of each issue's last
+    /// change (<see cref="AsOfEachIssuesLastChange"/>): how current they are (owner decision D137). That is
+    /// the links' own state and no host's, so a host with a start date does not keep the note away. While they
+    /// are not held for every issue the table of sources says so, and the section does not say of links that
+    /// are not held, or that an issue has outgrown, as of when they are.
     /// </remarks>
-    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitSourceRow> sources)
+    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources)
     {
-        var linksWereRead = HeldForEveryIssue(sources, FirstCommitSources.JiraDevelopmentLinks);
+        var linksWereRead = AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraDevelopmentLinks, sprintRows, betweenSprints);
         report
             .Append("- An issue's pull requests are those of the configured repositories for which the issue's key and no other key is found: in the source branch name, in the title, or through a link to the pull request among an issue's development links in Jira, which stands for that issue's key. ")
             .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
@@ -1152,6 +1152,17 @@ public static class SprintReport
     /// </summary>
     private static bool HeldForEveryIssue(IReadOnlyList<FirstCommitSourceRow> sources, string source) =>
         sources.Any(row => row.Source == source) && sources.Where(row => row.Source == source).All(row => row.State == PullRequestCoverageStates.Read);
+
+    /// <summary>
+    /// Whether what Jira lists of one kind is known to be as of each issue's last change, which the notes of
+    /// owner decision D137 say: it is held for every issue in the report's rows (<see cref="HeldForEveryIssue"/>),
+    /// and something of it was read. Rows with no issue are held for every issue of theirs whatever was read,
+    /// so then it takes a last read of the kind that ended, over the whole store: of a kind never read, or
+    /// whose last read failed, nothing is said as of when it was read while no row has an issue.
+    /// </summary>
+    private static bool AsOfEachIssuesLastChange(IReadOnlyList<FirstCommitSourceRow> sources, string source, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints) =>
+        HeldForEveryIssue(sources, source)
+        && (sprintRows.Concat(betweenSprints).Any(row => row.IssueCount > 0) || sources.Any(row => row.Source == source && row.SourceState == PullRequestCoverageStates.Read));
 
     /// <summary>
     /// An offset in elapsed hours as the report shows it: to one decimal, rounded here and nowhere earlier.

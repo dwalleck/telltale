@@ -14,7 +14,8 @@
 -- links as the issue is now), 'failed read' (their last read stopped part-way, or came to its end with the
 -- links of none of the three or more issues it asked about), 'not read' (they were never read) or
 -- 'partial' (their last read ended, and some issue's links are not held as the issue is now: they could not
--- be read for it, or the issue was fetched or changed since). The commits Jira lists have the same four
+-- be read for it, or the issue was fetched or changed since; or they were matched against other configured
+-- repositories or host addresses than the configuration has now, and are held for no issue). The commits Jira lists have the same four
 -- states by their own reads: they are read beside the pull request links and on their own (owner decision
 -- D142), so one of the two rows can be 'failed read' or 'partial' while the other is 'read'. Only the numbers
 -- of what the search for those commits came to rest on that row.

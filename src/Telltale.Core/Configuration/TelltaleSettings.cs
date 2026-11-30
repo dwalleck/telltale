@@ -111,7 +111,7 @@ public sealed record TelltaleSettings
     private DerivedSource Recorded { get; init; } = new("", "", "", "", "", "", DerivedSource.NoBriefVisitThresholds);
 
     /// <summary>Everything a rebuild is decided with besides the raw data and the as-of time.</summary>
-    public DerivationSettings Derivation => new(new DeliveryRules(StatusRoles, AbandonedResolutionIds), new BusinessCalendar(TimeZone, Holidays)) { BriefVisitThresholds = BriefVisitThresholds, BriefVisitTreatment = BriefVisitTreatment, PullRequestRepositories = PullRequestRepositories, FirstCommitEvidence = FirstCommitEvidence };
+    public DerivationSettings Derivation => new(new DeliveryRules(StatusRoles, AbandonedResolutionIds), new BusinessCalendar(TimeZone, Holidays)) { BriefVisitThresholds = BriefVisitThresholds, BriefVisitTreatment = BriefVisitTreatment, PullRequestRepositories = PullRequestRepositories, FirstCommitEvidence = FirstCommitEvidence, DevelopmentLinkScope = PullRequestAddresses?.Scope };
 
     /// <summary>What a rebuild of raw data with the digest <paramref name="rawDigest"/> under these settings is built from.</summary>
     public DerivedSource DerivedFrom(string rawDigest) =>
