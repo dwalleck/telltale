@@ -606,7 +606,8 @@ public class SharedCommitCandidateTests
             $"Jira answered 401 (Unauthorized) to GET rest/dev-status/latest/issue/detail?issueId={first}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository. "
             + "The linked pull requests of 1 of 2 issues and the linked commits of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed. "
-            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
+            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed. "
+            + $"The read stopped at issue {first}: it is stored without its linked commits. It is asked about again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests never asked, commits never asked" });
         await Assert.That((await pipeline.QueryAsync<long>("SELECT pr_number FROM jira_pull_request_link")).ToArray()).IsEquivalentTo(new[] { 7401L });
@@ -643,7 +644,8 @@ public class SharedCommitCandidateTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to GET rest/dev-status/latest/issue/detail?issueId={second}&applicationType={FakeJira.GitHubInstanceType}&dataType=repository. "
             + "The linked commits of 1 of 2 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
+            + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed. "
+            + $"The read stopped at issue {second}: it is stored without its linked commits. It is asked about again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits read", "FAKE-2: pull requests read, commits failed" });
         await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "github: read", "jira development links: read", "jira commit links: failed read" });

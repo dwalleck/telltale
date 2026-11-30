@@ -268,7 +268,8 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-3")}. "
             + "The development links of 2 of 5 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed. "
+            + $"The read stopped at issue {pipeline.Jira.IdOf("FAKE-3")}: it is stored without its linked pull requests and its linked commits. It is asked about again at the next sync.\n");
 
         // The two read before it are stored with their links, and the one the read stopped at as one whose
         // links could not be read. GitHub was still read: every pull request has its commits, and those of
@@ -533,7 +534,8 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
             + "The development links of 0 of 2 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n"
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed. "
+            + $"The read stopped at issue {pipeline.Jira.IdOf("FAKE-1")}: it is stored without its linked pull requests and its linked commits. It is asked about again at the next sync.\n"
             + "GitHub answered 404 (NotFound) to GET repos/fake-org/fake-sample/pulls?state=all&sort=updated&direction=desc&per_page=100.\n");
         await Assert.That((await pipeline.QueryAsync<(string, string)>("SELECT (SELECT state FROM jira_link_source), (SELECT state FROM pull_request_host)")).ToArray()).IsEquivalentTo(new[] { ("failed", "failed") });
     }
@@ -588,7 +590,8 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-2")}. "
             + "The development links of 2 of 3 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed. "
+            + $"The read stopped at issue {pipeline.Jira.IdOf("FAKE-2")}: it is stored without its linked pull requests and its linked commits. It is asked about again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: read, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: read, outside 0", "FAKE-4: read, outside 0" });
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-3 -> 7403", "FAKE-4 -> 7404" });
@@ -618,7 +621,8 @@ public class DevelopmentLinkCollectionTests
             StoredWithoutLinks($"Jira answered 403 (Forbidden) to {SummaryRequest(pipeline, "FAKE-3")}.")
             + $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
             + "The development links of 2 of 4 issues were read before that and are stored, and the next sync reads the rest. "
-            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed. "
+            + $"The read stopped at issue {pipeline.Jira.IdOf("FAKE-1")}: it is stored without its linked pull requests and its linked commits. It is asked about again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: failed, outside 0", "FAKE-2: read, outside 0", "FAKE-3: failed, outside 0", "FAKE-4: read, outside 0" });
 
@@ -950,5 +954,63 @@ public class DevelopmentLinkCollectionTests
             await Assert.That((await pipeline.QueryAsync<string>("SELECT coverage || ', ' || commit_link_coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray())
                 .IsEquivalentTo(new[] { "complete, partial" });
         }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task When_the_client_gives_up_at_an_issue_what_the_store_held_of_it_is_kept_only_while_the_issue_has_not_changed_since(bool changedSince)
+    {
+        // Owner decision D154, the final review's finding 8. FAKE-1 and FAKE-2 have cycles that start with a
+        // brief visit, and each has one pull request, which no key names: Jira lists it for the issue, and it
+        // gives the issue its first commit time, 23 hours before its first entry into a work status. Read whole.
+        await using var pipeline = new PipelineHarness();
+        AddDefiningIssueWithoutAHost(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        AddIssueWithABriefStart(pipeline, "FAKE-2", firstWorkEntry: Local(2026, 1, 8, 13), delivered: DefiningDelivery);
+        foreach (var number in new[] { 1, 2 })
+        {
+            github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 8, 9)).Commit(Sha(number), authored: Local(2026, 1, 7, 12 + number));
+            pipeline.Jira.LinkPullRequest($"FAKE-{number}", FakeGitHub.PullRequestWebUrl(7400 + number));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        const string Evidence = "SELECT i.issue_key || ': ' || e.attributed_pr_count || ', ' || COALESCE(e.first_commit, 'no time') || ', ' || COALESCE(CAST(ROUND(e.offset_days * 24) AS INTEGER), 'no offset') FROM first_commit_issue e JOIN issue i ON i.issue_id = e.issue_id ORDER BY i.issue_id";
+        const string Pairs = "SELECT coverage || ', pairs ' || pair_count FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'brief start'";
+        await Assert.That((await pipeline.QueryAsync<string>(Evidence)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: 1, 2026-01-07T19:00:00.000Z, -23", "FAKE-2: 1, 2026-01-07T20:00:00.000Z, -23" });
+
+        // FAKE-2 changes in Jira, or does not. A backfill asks about both issues again, and the client gives
+        // up at FAKE-2: Jira answers its summary 503 at every try.
+        if (changedSince)
+        {
+            pipeline.Jira.Issues.Single(issue => issue.Key == "FAKE-2").Reestimated(Local(2026, 1, 20, 9), 3);
+        }
+
+        var fake2 = pipeline.Jira.IdOf("FAKE-2");
+        var givingUp = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => givingUp && request.Query["issueId"] == fake2,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic outage"],"errors":{}}""", HttpStatusCode.ServiceUnavailable));
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
+        await pipeline.RunAllAsync(["derive"], ["report", "--sprint", "41"]);
+
+        // Unchanged, FAKE-2 keeps its link, its first commit time and its pair, and its sprint's rows rest on
+        // its links as before. Changed since, it loses them, and its sprint's rows are read in part.
+        await Assert.That((await pipeline.QueryAsync<long>($"SELECT COUNT(*) FROM jira_pull_request_link WHERE issue_id = '{fake2}'")).ToArray()).IsEquivalentTo(new[] { changedSince ? 0L : 1L });
+        await Assert.That((await pipeline.QueryAsync<string>(Evidence)).ToArray()).IsEquivalentTo(changedSince
+            ? new[] { "FAKE-1: 1, 2026-01-07T19:00:00.000Z, -23", "FAKE-2: 0, no time, no offset" }
+            : new[] { "FAKE-1: 1, 2026-01-07T19:00:00.000Z, -23", "FAKE-2: 1, 2026-01-07T20:00:00.000Z, -23" });
+        await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { changedSince ? "partial, pairs 1" : "complete, pairs 2" });
+
+        // The console names the issue the read stopped at and says what became of what the store held of it.
+        await Assert.That(pipeline.Error.ToString()).Contains(changedSince
+            ? $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are removed, since the issue changed in Jira since they were read. It is asked about again at the next sync."
+            : $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.");
+
+        // Either way FAKE-2 is asked about again at the next read, which reads it whole.
+        givingUp = false;
+        var asked = pipeline.Jira.DevelopmentSummariesAskedFor.Count;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked).ToArray()).IsEquivalentTo(new[] { fake2 });
+        await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { "complete, pairs 2" });
     }
 }

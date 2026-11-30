@@ -187,8 +187,10 @@ public sealed class JiraDevelopmentLinkCollector
     /// not make such a read one that ended.</item>
     /// </list>
     /// A client that gave up (<see cref="HostGaveUpException"/>) is never about one issue or one kind and
-    /// stops the read at once; what was read of that issue before it is kept, and what was not is stored
-    /// as failed. The issues of which something failed before are asked about after all the others, the one
+    /// stops the read at once; what was read of that issue before it is kept, and of what was not, what the
+    /// store held is kept while the issue has not changed since it was read (<see cref="LinkReadStates.Kept"/>,
+    /// owner decision D154) and is removed otherwise, the issue stored as failed. The issues of which
+    /// something failed before, or at which a read gave up, are asked about after all the others, the one
     /// asked longest ago first (<see cref="RawIssueLinkRead.Attempt"/>): an issue that stops every read is
     /// then the last of them and cannot keep another from getting its turn.
     /// <para>
@@ -210,13 +212,15 @@ public sealed class JiraDevelopmentLinkCollector
             "linked commits",
             issue => knownCommits.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue),
             issue => knownCommits.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Failed);
-        bool FailedBefore(RawIssue issue) => pullRequests.FailedBefore(issue) || commits.FailedBefore(issue);
+        // An issue whose last read failed, or gave up at it with what the store held kept (owner decision D154).
+        bool FailedBefore(RawIssue issue) => pullRequests.FailedBefore(issue) || commits.FailedBefore(issue)
+            || knownLinks.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Kept || knownCommits.GetValueOrDefault(issue.IssueId)?.State == LinkReadStates.Kept;
         long LastAskedAt(RawIssue issue) => Math.Max(knownLinks.GetValueOrDefault(issue.IssueId)?.Attempt ?? 0, knownCommits.GetValueOrDefault(issue.IssueId)?.Attempt ?? 0);
         var notCurrent = stored.Issues.Where(issue => !pullRequests.IsCurrentFor(issue) || !commits.IsCurrentFor(issue)).ToList();
         (pullRequests.ToRead, commits.ToRead) = (notCurrent.Count(issue => !pullRequests.IsCurrentFor(issue)), notCurrent.Count(issue => !commits.IsCurrentFor(issue)));
 
-        // Those of which something failed at their last read come after all the others: one of them may stop
-        // this read as it stopped the last. Among them the one asked about longest ago comes first, by the
+        // Those of which something failed at their last read, or at which the last read gave up, come after
+        // all the others: one of them may stop this read as it stopped the last. Among them the one asked about longest ago comes first, by the
         // place each read has among all reads (RawIssueLinkRead.Attempt): the issue a read stopped at was
         // the last one asked about, so it is the last of them at the next read, and every other failed
         // issue gets its turn before it. In the store's own order an issue that stops every read would
@@ -233,6 +237,7 @@ public sealed class JiraDevelopmentLinkCollector
         var commitLinks = new List<RawCommitLink>();
         var storedWithout = new List<string>();
         HostGaveUpException? gaveUp = null;
+        StoppedAt? stoppedAt = null;
 
         var jira = _jira.Client;
         foreach (var issue in toAsk)
@@ -338,19 +343,43 @@ public sealed class JiraDevelopmentLinkCollector
             catch (HostGaveUpException exception)
             {
                 // The client gave up: that is never one issue's failure, and the read stops here. What was
-                // read of the issue before it is kept; what was wanted and not read is stored as failed,
-                // so that the next read comes to this issue last.
+                // read of the issue before it is kept. Of what was wanted and not read, what the store held
+                // is kept while the issue has not changed in Jira since it was read: it is still as of the
+                // issue's last change (owner decisions D137 and D154), so it is written again as it was,
+                // marked kept. Otherwise the issue is stored without it, as failed (the reasoning of D132).
+                // Either way the next read comes to this issue last. Each kind for itself (D142).
+                var (linksAtStop, commitsAtStop) = (StopOutcome.NotWanted, StopOutcome.NotWanted);
                 if (wantLinks && !linksDone)
                 {
-                    reads.Add(LinksRead(LinkReadStates.Failed));
+                    if (knownLinks.TryGetValue(issue.IssueId, out var held) && held.UnchangedSinceRead(issue))
+                    {
+                        reads.Add(held with { State = LinkReadStates.Kept, Attempt = place });
+                        links.AddRange(stored.PullRequestLinks.Where(link => link.IssueId == issue.IssueId));
+                        linksAtStop = StopOutcome.Kept;
+                    }
+                    else
+                    {
+                        reads.Add(LinksRead(LinkReadStates.Failed));
+                        linksAtStop = knownLinks.GetValueOrDefault(issue.IssueId) is { State: not LinkReadStates.Failed } ? StopOutcome.Removed : StopOutcome.NoneHeld;
+                    }
                 }
 
                 if (wantCommits && !commitsDone)
                 {
-                    commitReads.Add(CommitsRead(LinkReadStates.Failed));
+                    if (knownCommits.TryGetValue(issue.IssueId, out var held) && held.UnchangedSinceRead(issue))
+                    {
+                        commitReads.Add(held with { State = LinkReadStates.Kept, Attempt = place });
+                        commitLinks.AddRange(stored.CommitLinks.Where(link => link.IssueId == issue.IssueId));
+                        commitsAtStop = StopOutcome.Kept;
+                    }
+                    else
+                    {
+                        commitReads.Add(CommitsRead(LinkReadStates.Failed));
+                        commitsAtStop = knownCommits.GetValueOrDefault(issue.IssueId) is { State: not LinkReadStates.Failed } ? StopOutcome.Removed : StopOutcome.NoneHeld;
+                    }
                 }
 
-                gaveUp = exception;
+                (gaveUp, stoppedAt) = (exception, new StoppedAt(issue.IssueId, linksAtStop, commitsAtStop));
                 break;
             }
 
@@ -411,7 +440,46 @@ public sealed class JiraDevelopmentLinkCollector
         };
         return linksFailed is null && commitsFailed is null
             ? batch
-            : throw new DevelopmentLinksReadStoppedException(Said(linksFailed, commitsFailed), batch, gaveUp);
+            : throw new DevelopmentLinksReadStoppedException(Said(linksFailed, commitsFailed) + (stoppedAt is null ? "" : $" {Said(stoppedAt)}"), batch, gaveUp);
+    }
+
+    /// <summary>What became, at a read that the client gave up at, of what the store held of the issue it stopped at, for one kind.</summary>
+    private enum StopOutcome
+    {
+        /// <summary>The kind was not to be asked for of the issue, or was read before the client gave up.</summary>
+        NotWanted,
+
+        /// <summary>Kept: the issue has not changed in Jira since it was read (owner decision D154).</summary>
+        Kept,
+
+        /// <summary>Removed: the issue changed in Jira since it was read.</summary>
+        Removed,
+
+        /// <summary>The store held none of it: never read, or its last read failed.</summary>
+        NoneHeld,
+    }
+
+    /// <summary>The issue a read stopped at when the client gave up, and what became of each kind of it.</summary>
+    private sealed record StoppedAt(string IssueId, StopOutcome Links, StopOutcome Commits);
+
+    /// <summary>
+    /// What the console says of the issue a read stopped at (owner decision D154): its ID, as every message
+    /// of this collector names an issue, and of each kind that was not read whether what the store held of
+    /// it was kept or removed, or that there was none. The issue is asked about again either way.
+    /// </summary>
+    private static string Said(StoppedAt stoppedAt)
+    {
+        var kinds = new[] { ("linked pull requests", stoppedAt.Links), ("linked commits", stoppedAt.Commits) }.Where(kind => kind.Item2 != StopOutcome.NotWanted).ToList();
+        string Named(StopOutcome outcome) => string.Join(" and the ", kinds.Where(kind => kind.Item2 == outcome).Select(kind => kind.Item1));
+        var parts = new[]
+        {
+            kinds.Any(kind => kind.Item2 == StopOutcome.Kept) ? $"the {Named(StopOutcome.Kept)} the store held of it are kept, since the issue has not changed in Jira since they were read" : null,
+            kinds.Any(kind => kind.Item2 == StopOutcome.Removed) ? $"the {Named(StopOutcome.Removed)} the store held of it are removed, since the issue changed in Jira since they were read" : null,
+            kinds.Any(kind => kind.Item2 == StopOutcome.NoneHeld) ? $"it is stored without its {Named(StopOutcome.NoneHeld).Replace(" and the ", " and its ", StringComparison.Ordinal)}" : null,
+        }.OfType<string>().ToList();
+        return parts.Count == 0
+            ? $"The read stopped at issue {stoppedAt.IssueId}. It is asked about again at the next sync."
+            : $"The read stopped at issue {stoppedAt.IssueId}: {string.Join("; ", parts)}. It is asked about again at the next sync.";
     }
 
     /// <summary>How the read of one kind failed, with what a message needs to say so.</summary>

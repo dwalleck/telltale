@@ -225,7 +225,7 @@ public static class FirstCommitEvidence
 
                 // What Jira lists for the issue is held for it or not, each kind for itself (owner
                 // decisions D138 and D142): the view makes of it what the issue's own sprint rests on.
-                LinksNotHeld = linksMatchedElsewhere || !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsCurrentFor(issue)),
+                LinksNotHeld = linksMatchedElsewhere || !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsHeldFor(issue)),
                 CommitsNotHeld = !sharedCommits.CommitsCurrentFor(issue),
             });
             issueRoutes.AddRange(attributed.RoutesNaming(issue.IssueId).Select(route => new FirstCommitIssueRoute(issue.IssueId, route)));
@@ -280,7 +280,7 @@ public static class FirstCommitEvidence
     /// requests were collected under, which is a matter of the sprint and is applied by the view.
     /// <para>
     /// Jira's links are likewise never read, or failed at their last read; and read in part while the store
-    /// does not hold some issue's links as they are now (<see cref="RawIssueLinkRead.IsCurrentFor"/>): they
+    /// does not hold some issue's links as they are now (<see cref="RawIssueLinkRead.IsHeldFor"/>): they
     /// could not be read for that issue, or the issue was fetched or changed since they were. The commits
     /// Jira lists have the same four states by their own rows (<see cref="RawIssueCommitRead"/>,
     /// <see cref="RawDevelopmentLinkSource.Commits"/>), whatever became of the pull request links.
@@ -314,7 +314,7 @@ public static class FirstCommitEvidence
                     null => PullRequestCoverageStates.NotRead,
                     { State: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
                     _ when MatchedElsewhere(raw, linkScope) => PullRequestCoverageStates.Partial,
-                    _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
+                    _ when raw.Issues.Any(issue => !linkReads.TryGetValue(issue.IssueId, out var read) || !read.IsHeldFor(issue)) => PullRequestCoverageStates.Partial,
                     _ => PullRequestCoverageStates.Read,
                 },
                 CollectFrom: null),
@@ -325,7 +325,7 @@ public static class FirstCommitEvidence
                 {
                     null or { Commits: LinkReadStates.NotRead } => PullRequestCoverageStates.NotRead,
                     { Commits: not LinkReadStates.Read } => PullRequestCoverageStates.FailedRead,
-                    _ when raw.Issues.Any(issue => !commitReads.TryGetValue(issue.IssueId, out var read) || !read.IsCurrentFor(issue)) => PullRequestCoverageStates.Partial,
+                    _ when raw.Issues.Any(issue => !commitReads.TryGetValue(issue.IssueId, out var read) || !read.IsHeldFor(issue)) => PullRequestCoverageStates.Partial,
                     _ => PullRequestCoverageStates.Read,
                 },
                 CollectFrom: null),
