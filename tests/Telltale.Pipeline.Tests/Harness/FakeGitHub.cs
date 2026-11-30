@@ -405,7 +405,16 @@ public sealed class FakeGitHub
         return request.Query.GetValueOrDefault("direction") == "asc" ? ascending : ascending.Reverse();
     }
 
-    /// <summary>One page of a list, with GitHub's <c>Link</c> header naming the next page while there is one.</summary>
+    /// <summary>
+    /// One page of a list, with GitHub's <c>Link</c> header as its REST documentation gives it ("Using
+    /// pagination in the REST API"): a list that fits on one page has none; otherwise the header names the
+    /// pages around this one, in GitHub's order, <c>prev</c>, <c>next</c>, <c>last</c> and <c>first</c>, each
+    /// only where it is another page: no <c>prev</c> or <c>first</c> on the first page, and no <c>next</c> or
+    /// <c>last</c> on the last. So from the second page on the header does not begin with <c>next</c>, and
+    /// the last page has a header without it. GitHub's own example names the repository by its ID in these
+    /// addresses (<c>/repositories/{id}/...</c>); the fake keeps the path asked for, which is under the same
+    /// configured address and is followed as given all the same.
+    /// </summary>
     private HttpResponseMessage Page(StubRequest request, IEnumerable<JsonObject> rows)
     {
         var all = rows.ToList();
@@ -415,10 +424,19 @@ public sealed class FakeGitHub
         {
             Content = new StringContent(new JsonArray([.. all.Skip((page - 1) * size).Take(size)]).ToJsonString(), Encoding.UTF8, "application/json"),
         };
-        if (page * size < all.Count)
+        var last = Math.Max(1, (all.Count + size - 1) / size);
+        if (last > 1)
         {
-            var query = string.Join("&", request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}").Append($"page={page + 1}"));
-            response.Headers.TryAddWithoutValidation("Link", $"<https://github.example.invalid{request.Path}?{query}>; rel=\"next\", <https://github.example.invalid{request.Path}?{query}>; rel=\"last\"");
+            string To(int other) =>
+                $"<https://github.example.invalid{request.Path}?{string.Join("&", request.Query.Where(pair => pair.Key != "page").Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}").Append($"page={other.ToString(CultureInfo.InvariantCulture)}"))}>";
+            var links = new[]
+            {
+                page > 1 ? $"{To(page - 1)}; rel=\"prev\"" : null,
+                page < last ? $"{To(page + 1)}; rel=\"next\"" : null,
+                page < last ? $"{To(last)}; rel=\"last\"" : null,
+                page > 1 ? $"{To(1)}; rel=\"first\"" : null,
+            };
+            response.Headers.TryAddWithoutValidation("Link", string.Join(", ", links.OfType<string>()));
         }
 
         return response;
