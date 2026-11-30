@@ -24,3 +24,4 @@ among the links. Once the fake wrote the header as GitHub does, a read that took
 `next` for the end of the list would stop every list of three pages or more at its second page: a list of
 pull requests, and a commit history of 250 commits, which would then be stored as whole at 200. At the base
 the fake wrote `next` first and no test failed under this mutation.
+- Verified 2026-11-29 at f4fda7d: red, 6 failed of 37 (Pipeline, filter /*/*/(PullRequestCollectionTests|FirstCommitCollectionTests)/*); restored.
