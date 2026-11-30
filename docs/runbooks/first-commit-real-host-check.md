@@ -133,7 +133,7 @@ https://<site>/rest/dev-status/latest/issue/detail?issueId=<id>&applicationType=
 - `id` is the whole SHA: 40 characters (or 64), not the short `displayId`.
 - **Record:** for an issue you know has many commits, whether every one is listed or the list stops at some number, and what `summary.repository.overall.count` counts (commits or repositories). The tool would take a cut list for all of them.
 
-If 4c fails and 4b passes, the tool still works for pull request links: every `sync` and `run` then ends with an error for the commits alone (owner decisions D142 and D145), `run` still writes its report, and the commit candidates are not to be relied on until the tool reads the real shape.
+If 4c fails and 4b passes, the tool still works for pull request links: once three or more issues have commits, every `sync` and `run` then ends with an error for the commits alone, whatever other issues it asks about (owner decisions D142, D145 and D153; with one or two such issues they end without one and those issues' sprints are marked as read in part), `run` still writes its report, and the commit candidates are not to be relied on until the tool reads the real shape.
 
 **4d. An unknown issue.** Ask the summary for an ID that does not exist. **Record:** the status code and whether the body is JSON.
 

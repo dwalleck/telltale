@@ -509,7 +509,7 @@ public class SharedCommitCandidateTests
             await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
-                + "Jira gave the linked commits of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
+                + "Jira was asked for the linked commits of 4 issues and gave none of them, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
                 + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");
@@ -577,7 +577,7 @@ public class SharedCommitCandidateTests
             await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
                 StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
-                + "Jira gave the linked pull requests of none of the 4 issues it was asked about, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
+                + "Jira was asked for the linked pull requests of 4 issues and gave none of them, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
                 + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("FAKE-4 FAKE-1 FAKE-2 FAKE-3");

@@ -134,7 +134,7 @@ public class DevelopmentLinkCollectionTests
             await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
                 StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}.")
-                + "Jira gave the development links of none of the 5 issues it was asked about, so the read of them failed. "
+                + "Jira was asked for the development links of 5 issues and gave none of them, so the read of them failed. "
                 + "Each is stored without its links and is asked about again at the next sync. "
                 + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
             await Assert.That(pipeline.Error.ToString()).DoesNotContain("so the read was stopped");
@@ -876,5 +876,79 @@ public class DevelopmentLinkCollectionTests
             response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
             return response;
         };
+    }
+
+    /// <summary>
+    /// Sprint 41 and six issues delivered in it, none with a pull request. Jira lists a commit for each of
+    /// <paramref name="withCommits"/>, which no history holds, and nothing for the others; and it answers
+    /// every detail of the commits in a shape the tool does not read.
+    /// </summary>
+    private static void AddIssuesOfWhichSomeHaveCommitsJiraAnswersInAnotherShape(PipelineHarness pipeline, params int[] withCommits)
+    {
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline);
+        FakeGitHub.For(pipeline);
+        foreach (var number in Enumerable.Range(1, 6))
+        {
+            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+                .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+                .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+        }
+
+        foreach (var number in withCommits)
+        {
+            pipeline.Jira.LinkCommit($"FAKE-{number}", Sha(90 + number));
+        }
+
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentDetailPath, request => request.Query["dataType"] == "repository",
+            StubHttpHandler.Json("""{"errors":[],"detail":[{"repositories":"Synthetic text of another shape"}]}"""));
+    }
+
+    [Test]
+    public async Task While_Jira_answers_the_commits_in_another_shape_every_sync_that_asks_for_three_issues_commits_fails_whatever_other_issues_were_answered()
+    {
+        // Owner decision D153, the final review's finding 5. Jira lists commits for FAKE-1, FAKE-3 and FAKE-5
+        // and nothing for the three between them: those are neither asked nor answered for their commits.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesOfWhichSomeHaveCommitsJiraAnswersInAnotherShape(pipeline, 1, 3, 5);
+        const string CommitsSource = "SELECT commits FROM jira_link_source";
+
+        // Sync 1 asks about all six; sync 2 asks again about the three; before sync 3 an issue without
+        // commits changes in Jira, and before the last run another: each is asked about and answered with
+        // nothing, which says nothing of whether the commits can be read.
+        var exits = new List<int>();
+        foreach (var (step, changed) in new[] { (1, (string?)null), (2, null), (3, "FAKE-2"), (4, null), (5, "FAKE-4") })
+        {
+            if (changed is not null)
+            {
+                pipeline.Jira.Issues.Single(issue => issue.Key == changed).Reestimated(Local(2026, 1, 20 + step, 9), 3);
+            }
+
+            pipeline.Error.GetStringBuilder().Clear();
+            exits.Add(step < 4 ? await pipeline.RunAsync("sync") : await pipeline.RunAsync("run", "--sprint", "41"));
+            await Assert.That((await pipeline.QueryAsync<string>(CommitsSource)).ToArray()).IsEquivalentTo(new[] { "failed" });
+            await Assert.That(pipeline.Error.ToString()).Contains(
+                "Jira was asked for the linked commits of 3 issues and gave none of them, so the read of them failed. Each is stored without them and is asked about again at the next sync.");
+        }
+
+        // At every sync the command ends with an error (owner decision D145), and the pull request links are read.
+        await Assert.That(exits).IsEquivalentTo(new[] { 1, 1, 1, 1, 1 });
+        await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "read" });
+    }
+
+    [Test]
+    public async Task While_Jira_answers_the_commits_of_two_issues_in_another_shape_every_sync_ends_and_their_sprints_rows_are_read_in_part()
+    {
+        // Owner decisions D140 and D153: one or two such issues are those issues' failure, not the source's.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesOfWhichSomeHaveCommitsJiraAnswersInAnotherShape(pipeline, 1, 3);
+
+        foreach (var step in new[] { 1, 2, 3 })
+        {
+            await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(0);
+            await Assert.That((await pipeline.QueryAsync<string>("SELECT commits FROM jira_link_source")).ToArray()).IsEquivalentTo(new[] { "read" });
+            await Assert.That((await pipeline.QueryAsync<string>("SELECT coverage || ', ' || commit_link_coverage FROM first_commit_evidence_per_sprint WHERE sprint_id = '41' AND population = 'delivered'")).ToArray())
+                .IsEquivalentTo(new[] { "complete, partial" });
+        }
     }
 }

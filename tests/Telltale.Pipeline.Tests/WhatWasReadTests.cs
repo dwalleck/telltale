@@ -445,13 +445,17 @@ public class WhatWasReadTests
 
         // Sync 1: the third failure in a row stops the read of the pull requests. Sync 2: three issues are
         // asked about and none is answered (owner decision D140). Both are failed reads. Sync 3: one more
-        // issue is delivered in sprint 42, for which Jira lists nothing; it is answered, so the read ends.
-        // Sync 4: nothing changed, the three are asked about again, and the read has failed again.
+        // issue is delivered in sprint 42, and Jira lists a pull request for it, which it gives, so the read
+        // ends (an issue for which Jira listed nothing would be neither asked nor answered for its pull
+        // requests, owner decision D153). Sync 4: nothing changed, the three are asked about again, and the
+        // read has failed again.
         foreach (var (sync, failed) in new[] { (1, true), (2, true), (3, false), (4, true) })
         {
             if (sync == 3)
             {
                 DeliveredInSprint42(5);
+                github.AddPullRequest(7405, Accounts.AuthorOne, Local(2026, 1, 20, 12)).Commit(Sha(5), authored: Local(2026, 1, 20, 10));
+                pipeline.Jira.LinkPullRequest("FAKE-5", FakeGitHub.PullRequestWebUrl(7405));
             }
 
             pipeline.Error.GetStringBuilder().Clear();

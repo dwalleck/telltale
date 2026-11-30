@@ -101,10 +101,26 @@ public sealed class JiraDevelopmentLinkCollector
         /// <summary>How many issues the read was to ask about this kind: those the store does not hold it of as they are now.</summary>
         public int ToRead { get; set; }
 
-        /// <summary>Of how many issues the kind was asked for and given, and of how many it was asked for at all, in this read.</summary>
+        /// <summary>
+        /// Of how many issues the kind was read and is stored in this read: those Jira gave it of, and those
+        /// whose summary lists nothing of it.
+        /// </summary>
         public int Read { get; private set; }
 
+        /// <summary>
+        /// Of how many issues the kind was dealt with in this read, read or failed: all of those to read, unless
+        /// the read stopped first.
+        /// </summary>
+        public int Handled { get; private set; }
+
+        /// <summary>
+        /// Of how many issues the kind had to be asked for, and of how many of those Jira gave it: an issue
+        /// whose summary failed, or lists something of the kind, is asked for it; one whose summary lists
+        /// nothing of it is neither asked nor answered for it (owner decision D153). D140's bound counts these.
+        /// </summary>
         public int Asked { get; private set; }
+
+        public int Answered { get; private set; }
 
         /// <summary>What the third failure in a row said, once there was one: the kind is not asked for again in this read.</summary>
         public string? StoppedBy { get; private set; }
@@ -116,7 +132,15 @@ public sealed class JiraDevelopmentLinkCollector
         /// <summary>Whether the kind is to be asked for of this issue now: the store does not hold it as the issue is, and the kind has not stopped.</summary>
         public bool Wanted(RawIssue issue) => StoppedBy is null && !isCurrent(issue);
 
-        public void Answered() => (Asked, Read, _newFailuresInARow) = (Asked + 1, Read + 1, 0);
+        /// <summary>Records that Jira gave the kind of the issue when it was asked for it.</summary>
+        public void Given() => (Asked, Answered, Read, Handled, _newFailuresInARow) = (Asked + 1, Answered + 1, Read + 1, Handled + 1, 0);
+
+        /// <summary>
+        /// Records that the issue's summary lists nothing of the kind: it is read, as an issue without it, and
+        /// was neither asked nor answered for it (owner decision D153). Jira answered for the issue, which ends
+        /// a run of failures as before.
+        /// </summary>
+        public void NothingListed() => (Read, Handled, _newFailuresInARow) = (Read + 1, Handled + 1, 0);
 
         /// <summary>
         /// Records that the kind could not be read of the issue. A failure of an issue the store already
@@ -126,7 +150,7 @@ public sealed class JiraDevelopmentLinkCollector
         /// </summary>
         public bool Failed(RawIssue issue, string said)
         {
-            Asked++;
+            (Asked, Handled) = (Asked + 1, Handled + 1);
             if (!failedBefore(issue) && ++_newFailuresInARow >= MaxUnreadIssuesInARow)
             {
                 StoppedBy = said;
@@ -155,10 +179,12 @@ public sealed class JiraDevelopmentLinkCollector
     /// <item>The third such issue in a row stops the asking for that kind in this read; one the store
     /// already holds as failed for the kind is not counted among them, since its failing again says nothing
     /// new. The other kind goes on to the last issue. When both have stopped, the read stops.</item>
-    /// <item>A kind that three or more issues were asked about and that Jira gave of none has failed,
+    /// <item>A kind that three or more issues were asked for and that Jira gave of none has failed,
     /// though the read came to its end: an endpoint that refuses everything of one kind is not a read of it
     /// that succeeded, however often it is asked (owner decisions D121, D140 and D145: counted for each kind). One
-    /// or two issues are those issues' failure, not the source's.</item>
+    /// or two issues are those issues' failure, not the source's. An issue whose summary lists nothing of
+    /// the kind is neither asked nor answered for it (owner decision D153), so other issues Jira answered do
+    /// not make such a read one that ended.</item>
     /// </list>
     /// A client that gave up (<see cref="HostGaveUpException"/>) is never about one issue or one kind and
     /// stops the read at once; what was read of that issue before it is kept, and what was not is stored
@@ -269,7 +295,15 @@ public sealed class JiraDevelopmentLinkCollector
                         var (itsLinks, outsideScope) = await PullRequestLinksOfAsync(jira, issue.IssueId, toolsWithPullRequests, cancellationToken);
                         links.AddRange(itsLinks);
                         reads.Add(LinksRead(LinkReadStates.Read, outsideScope));
-                        pullRequests.Answered();
+                        if (toolsWithPullRequests.Count > 0)
+                        {
+                            pullRequests.Given();
+                        }
+                        else
+                        {
+                            pullRequests.NothingListed();
+                        }
+
                         linksDone = true;
                     }
                     catch (UserFacingException exception) when (exception is not HostGaveUpException)
@@ -284,7 +318,15 @@ public sealed class JiraDevelopmentLinkCollector
                     {
                         commitLinks.AddRange(await CommitsOfAsync(jira, issue.IssueId, toolsWithCommits, cancellationToken));
                         commitReads.Add(CommitsRead(LinkReadStates.Read));
-                        commits.Answered();
+                        if (toolsWithCommits.Count > 0)
+                        {
+                            commits.Given();
+                        }
+                        else
+                        {
+                            commits.NothingListed();
+                        }
+
                         commitsDone = true;
                     }
                     catch (UserFacingException exception) when (exception is not HostGaveUpException)
@@ -392,14 +434,15 @@ public sealed class JiraDevelopmentLinkCollector
     /// row, and an endpoint that refuses everything of the kind would read as read. The bound is the
     /// owner's (decision D140): three or more asked about and none answered is a failed read; with one or
     /// two asked about and none answered the read counts as finished, those issues are stored as failed,
-    /// and the rows are read in part. It is applied to each kind for itself (owner decision D145), so a
+    /// and the rows are read in part. Only the issues the kind had to be asked for count: an issue whose
+    /// summary lists nothing of it is neither asked nor answered for it (owner decision D153). It is applied to each kind for itself (owner decision D145), so a
     /// read in which every pull request answer was given and every commit answer refused is a read of the
     /// pull request links and a failed read of the commits.
     /// </summary>
     private static KindFailure? FailureOf(Kind kind, HostGaveUpException? gaveUp) =>
         kind.StoppedBy is { } said ? new KindFailure(kind, KindFailureForm.ThirdInARow, said, kind.Read, kind.ToRead)
-        : gaveUp is not null && kind.Asked < kind.ToRead ? new KindFailure(kind, KindFailureForm.GaveUp, gaveUp.Message, kind.Read, kind.ToRead)
-        : kind.Asked >= MaxUnreadIssuesInARow && kind.Read == 0 ? new KindFailure(kind, KindFailureForm.NoneAnswered, "", 0, kind.Asked)
+        : gaveUp is not null && kind.Handled < kind.ToRead ? new KindFailure(kind, KindFailureForm.GaveUp, gaveUp.Message, kind.Read, kind.ToRead)
+        : kind.Asked >= MaxUnreadIssuesInARow && kind.Answered == 0 ? new KindFailure(kind, KindFailureForm.NoneAnswered, "", 0, kind.Asked)
         : null;
 
     /// <summary>
@@ -418,7 +461,7 @@ public sealed class JiraDevelopmentLinkCollector
             KindFailureForm.ThirdInARow =>
                 $"{failure.Cause} It was the third issue in a row whose {what} could not be read, so {(theReadStopped ? "the read was stopped" : "no more of them were asked for in this read")}. {Kept(what, failure)}",
             KindFailureForm.GaveUp => $"{failure.Cause} {Kept(what, failure)}",
-            _ => $"Jira gave the {what} of none of the {failure.Of.ToString(CultureInfo.InvariantCulture)} issues it was asked about, so the read of them failed. "
+            _ => $"Jira was asked for the {what} of {failure.Of.ToString(CultureInfo.InvariantCulture)} issues and gave none of them, so the read of them failed. "
                 + $"Each is stored without {(theReadStopped ? "its links" : "them")} and is asked about again at the next sync.",
         };
 
