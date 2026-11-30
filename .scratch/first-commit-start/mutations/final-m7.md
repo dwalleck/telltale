@@ -16,3 +16,4 @@ Claim (final review, finding 23): the line names the footer's number of delivere
 a brief visit only where the brief starts have a row, which is when the footer has that number. The side with
 a row was red first (the pinned sentences changed); the side without one keeps the old words and passed when
 first run, so this mutation is its proof.
+- Verified 2026-11-29 at 3252510: red, 1 failed of 19 (Pipeline, filter /*/*/FirstCommitByDeliverySprintTests/*); restored.
