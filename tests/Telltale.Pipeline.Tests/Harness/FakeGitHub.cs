@@ -128,6 +128,16 @@ public sealed class FakePullRequest(FakeGitHub github, int number, FakeAccount? 
         return this;
     }
 
+    /// <summary>What a test changes in the pull request's entry of the list, as served: a member left out or of another type.</summary>
+    public Action<JsonObject>? Served { get; private set; }
+
+    /// <summary>The list gives the pull request's entry changed by <paramref name="change"/>, for a test of an entry in another shape than the fake's own.</summary>
+    public FakePullRequest ServedAs(Action<JsonObject> change)
+    {
+        Served = change;
+        return this;
+    }
+
     /// <summary>The pull request's title is <paramref name="title"/>, for a test about what a title holds.</summary>
     public FakePullRequest Titled(string title)
     {
@@ -454,7 +464,14 @@ public sealed class FakeGitHub
         ["html_url"] = $"https://github.example.invalid/{account.Login}",
     };
 
-    private static JsonObject PullRequestJson(FakePullRequest pullRequest) => new()
+    private static JsonObject PullRequestJson(FakePullRequest pullRequest)
+    {
+        var entry = EntryOf(pullRequest);
+        pullRequest.Served?.Invoke(entry);
+        return entry;
+    }
+
+    private static JsonObject EntryOf(FakePullRequest pullRequest) => new()
     {
         ["number"] = pullRequest.Number,
         ["user"] = pullRequest.Author is { } author ? AccountJson(author) : null,

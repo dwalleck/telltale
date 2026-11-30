@@ -210,13 +210,7 @@ public sealed class GitHubCollector : IPullRequestCollector
                     // may have happened that the store does not hold, or the store does not hold the history.
                     // One stored as truncated is not asked for again for that alone: the host would give the
                     // same list.
-                    IReadOnlyList<RawPullRequestIssueKey> keys = _issueKeys is null
-                        ? []
-                        :
-                        [
-                            .. _issueKeys.FoundIn(JiraJson.Text(pullRequest.GetProperty("head"), "ref")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Branch, key)),
-                            .. _issueKeys.FoundIn(JiraJson.Text(pullRequest, "title")).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, IssueKeyRoutes.Title, key)),
-                        ];
+                    IReadOnlyList<RawPullRequestIssueKey> keys = KeysOf(row, pullRequest);
                     var readCommits = historyWanted && (entryChanged || before!.Commits is not (PullRequestCommitStates.Read or PullRequestCommitStates.Truncated));
 
                     // Until its commits are read the row says they are not: only a history that is wanted
@@ -851,5 +845,27 @@ public sealed class GitHubCollector : IPullRequestCollector
                 : stopAtAPageWithNothingNew && fresh == 0;
             next = ended ? null : page.Next;
         }
+    }
+
+    /// <summary>
+    /// The issue keys in a list entry's source branch name and title, while the first-commit evidence is on;
+    /// none while it is off, when neither is read. GitHub's schema gives both as text. A member that is not
+    /// there or is not text gives no key by its route, and the entry is read like any other, as on Azure
+    /// DevOps (<c>AdoCollector.KeysOf</c>): an entry in that shape is no reason to fail the read of the host,
+    /// which without the evidence reads neither member.
+    /// </summary>
+    private IReadOnlyList<RawPullRequestIssueKey> KeysOf(RawPullRequest row, JsonElement pullRequest)
+    {
+        if (_issueKeys is null)
+        {
+            return [];
+        }
+
+        IEnumerable<RawPullRequestIssueKey> FoundIn(JsonElement? member, string route) =>
+            member is { ValueKind: JsonValueKind.String } text
+                ? _issueKeys.FoundIn(text.GetString()!).Select(key => new RawPullRequestIssueKey(Host, row.Repository, row.Number, route, key))
+                : [];
+        var branch = JiraJson.Optional(pullRequest, "head") is { ValueKind: JsonValueKind.Object } head ? JiraJson.Optional(head, "ref") : null;
+        return [.. FoundIn(branch, IssueKeyRoutes.Branch), .. FoundIn(JiraJson.Optional(pullRequest, "title"), IssueKeyRoutes.Title)];
     }
 }
