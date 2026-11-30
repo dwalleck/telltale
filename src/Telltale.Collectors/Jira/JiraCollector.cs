@@ -63,27 +63,22 @@ public sealed class JiraCollector
     // is eventually consistent: an issue updated just before the newest one seen can be missing from that answer.
     private static readonly TimeSpan WatermarkOverlap = TimeSpan.FromHours(48);
 
-    private readonly HttpMessageHandler _handler;
+    private readonly JiraConnection _jira;
     private readonly JiraConfig _config;
     private readonly CollectionSecrets _secrets;
-    private readonly TimeProvider _clock;
-    private readonly TextWriter _notices;
     private readonly bool _keepsIssueKeys;
 
-    /// <param name="secrets">The Jira account's email and API token, and the salt assignees are hashed with.</param>
-    /// <param name="clock">Times the waits before a failed request is sent again, and how long a failed request took (see <see cref="HostClient"/>).</param>
-    /// <param name="notices">Where each such wait is announced: standard error.</param>
+    /// <param name="jira">The client the command reads Jira through, shared with the read of the development links that follows.</param>
+    /// <param name="secrets">The salt assignees are hashed with.</param>
     /// <param name="keepsIssueKeys">
     /// Keeps each issue's key beside its ID: true only while the first-commit evidence is turned on, which
     /// matches pull requests to issues by it (owner decisions D113 and D118). Without it no key is read from
     /// an answer and none is stored (D52).
     /// </param>
-    public JiraCollector(HttpMessageHandler handler, JiraConfig config, CollectionSecrets secrets, TimeProvider clock, TextWriter notices, bool keepsIssueKeys = false)
+    public JiraCollector(JiraConnection jira, JiraConfig config, CollectionSecrets secrets, bool keepsIssueKeys = false)
     {
         _keepsIssueKeys = keepsIssueKeys;
-        _clock = clock;
-        _notices = notices;
-        _handler = handler;
+        _jira = jira;
         _config = config;
         _secrets = secrets;
     }
@@ -115,7 +110,7 @@ public sealed class JiraCollector
             IdentityHash.RequireSaltOf(await store.ReadSaltFingerprintAsync(cancellationToken), salt);
         }
 
-        using var jira = HostClient.ForJira(_handler, _config.SiteUrl, _secrets.JiraEmail, _secrets.JiraApiToken, _clock, _notices);
+        var jira = _jira.Client;
 
         var statuses = await FetchStatusesAsync(jira, cancellationToken);
         await RequireConfiguredFieldsAsync(jira, cancellationToken);

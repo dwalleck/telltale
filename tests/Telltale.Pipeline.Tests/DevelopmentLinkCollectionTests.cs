@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using Telltale.Pipeline.Tests.Harness;
 using static Telltale.Pipeline.Tests.Harness.FirstCommitScenarios;
 using static Telltale.Tests.Shared.TeamTime;
@@ -822,5 +823,58 @@ public class DevelopmentLinkCollectionTests
         await Assert.That(ado.ThreadsAskedFor).IsEquivalentTo(new[] { 7401, 7401 });
         await Assert.That((await pipeline.QueryAsync<(string, long)>("SELECT commits, (SELECT COUNT(*) FROM pull_request_commit) FROM pull_request")).ToArray()).IsEquivalentTo(new[] { ("not read", 0L) });
         await Assert.That(pipeline.Jira.Handler.Requests.Count(request => request.Path.Contains("dev-status", StringComparison.Ordinal))).IsEqualTo(askedOfTheEndpoint);
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task A_dropped_connection_on_a_request_for_the_links_is_waited_out_once_Jira_has_answered_a_request_of_the_same_command(int request)
+    {
+        // Jira's own fetch is answered, and then the connection drops once, on the first or the second request
+        // for an issue's development summary. The links are read through the client of Jira's own data in the
+        // same command, which has seen Jira answer (owner decision D111), so the failure is waited out and the
+        // request sent again, on the first request for the links as on any later one.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 3);
+        var asked = 0;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => ++asked == request,
+            _ => throw new HttpRequestException(HttpRequestError.ConnectionError, "synthetic: the connection dropped"));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n"))
+            .IsEqualTo($"The connection to Jira failed. Waiting 5 seconds before asking again ({SummaryRequest(pipeline, $"FAKE-{request}")}).\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "read" });
+        await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-2 -> 7402", "FAKE-3 -> 7403" });
+    }
+
+    [Test]
+    public async Task Jiras_own_fetch_and_the_read_of_its_links_spend_one_budget_on_failures_in_a_command()
+    {
+        // Jira's own fetch waits out three answers of 503 that each ask for 299 seconds: nearly the 15 minutes
+        // a command spends on failures on one host. Then the first request for the links is answered 503 and
+        // asks for 5 seconds more.
+        await using var pipeline = new PipelineHarness();
+        AddIssuesEachWithALinkedPullRequest(pipeline, 3);
+        pipeline.Jira.Handler.AnswerNext(HttpMethod.Get, "/rest/api/3/status", Unavailable(299), Unavailable(299), Unavailable(299));
+        pipeline.Jira.Handler.AnswerNext(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, Unavailable(5));
+
+        var exit = await pipeline.RunAsync("run", "--sprint", "41");
+
+        // Jira is one host to the budget, whichever of its reads fails: the wait would take the command past
+        // it, so the read of the links ends there and the command fails, after the report was written.
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString()).Contains(
+            $"Jira answered 503 (ServiceUnavailable) to {SummaryRequest(pipeline, "FAKE-1")}, and waiting again would bring the time this command has spent on failed requests and on waits to more than 15 minutes. Run the command again later.");
+        await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "failed" });
+        await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor).IsEquivalentTo(new[] { pipeline.Jira.IdOf("FAKE-1") });
+
+        static Func<StubRequest, HttpResponseMessage> Unavailable(int seconds) => _ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+            return response;
+        };
     }
 }

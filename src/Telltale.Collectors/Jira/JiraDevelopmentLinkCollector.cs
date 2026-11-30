@@ -68,23 +68,20 @@ public sealed class JiraDevelopmentLinkCollector
     // The kind under which Jira lists the commits that name an issue, each in the repository it is in.
     private const string Repositories = "repository";
 
-    private readonly HttpMessageHandler _handler;
-    private readonly JiraConfig _config;
-    private readonly CollectionSecrets _secrets;
-    private readonly TimeProvider _clock;
+    private readonly JiraConnection _jira;
     private readonly TextWriter _notices;
     private readonly PullRequestAddresses _addresses;
 
-    /// <param name="secrets">The Jira account's email and API token.</param>
-    /// <param name="clock">Times the waits before a failed request is sent again (see <see cref="HostClient"/>).</param>
-    /// <param name="notices">Where each such wait, and each issue whose links could not be read, is announced: standard error.</param>
+    /// <param name="jira">
+    /// The client the command read Jira's own data through: one client for the site in a command, so that a
+    /// failure here is judged by what Jira answered before it in the command (owner decision D111) and is
+    /// counted in the same time spent on Jira's failures (see <see cref="HostClient"/>).
+    /// </param>
+    /// <param name="notices">Where each issue whose links could not be read is announced: standard error. The client announces its own waits.</param>
     /// <param name="addresses">Tells which pull request of a configured repository an address names.</param>
-    public JiraDevelopmentLinkCollector(HttpMessageHandler handler, JiraConfig config, CollectionSecrets secrets, TimeProvider clock, TextWriter notices, PullRequestAddresses addresses)
+    public JiraDevelopmentLinkCollector(JiraConnection jira, TextWriter notices, PullRequestAddresses addresses)
     {
-        _handler = handler;
-        _config = config;
-        _secrets = secrets;
-        _clock = clock;
+        _jira = jira;
         _notices = notices;
         _addresses = addresses;
     }
@@ -211,7 +208,7 @@ public sealed class JiraDevelopmentLinkCollector
         var storedWithout = new List<string>();
         HostGaveUpException? gaveUp = null;
 
-        using var jira = HostClient.ForJira(_handler, _config.SiteUrl, _secrets.JiraEmail, _secrets.JiraApiToken, _clock, _notices);
+        var jira = _jira.Client;
         foreach (var issue in toAsk)
         {
             var (wantLinks, wantCommits) = (pullRequests.Wanted(issue), commits.Wanted(issue));
