@@ -510,7 +510,7 @@ public class WhatWasReadTests
         await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
 
         // The command says what a report says from here on, and the report says it.
-        await Assert.That(pipeline.Error.ToString()).EndsWith(
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
             "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
         await Assert.That(await HarnessSteps.QueryAsync(pipeline, Coverages)).IsEqualTo(CoveragesHead + "| 41 | partial | partial |\n| 42 | complete | complete |\n| NULL | complete | complete |\n");
         var section = SectionOf(await pipeline.ReadReportAsync(41));
