@@ -399,8 +399,8 @@ public sealed partial class FakeJira
     /// <summary>
     /// Every piece of personal or free text the site can serve: account IDs, display names and emails
     /// (assignees and changelog authors alike), issue summaries and descriptions, sprint goals, the
-    /// resolution and status descriptions, and of a development link its address, its title, its branch names
-    /// and the people it names. None of it may appear in the database, a report or the console output.
+    /// resolution and status descriptions, and of a development link its address, its title, its branch names,
+    /// the name of the repository it is in, and the people it names with the addresses of their pictures. None of it may appear in the database, a report or the console output.
     /// </summary>
     public IReadOnlyList<string> ForbiddenText =>
     [
@@ -410,10 +410,13 @@ public sealed partial class FakeJira
         ResolutionDescription,
         StatusDescription,
 
-        // What a development link's records hold besides the address and the SHA the tool reads: people, a
-        // title, branch names, a commit's message and the path of a file it changed.
+        // What a development link's records hold besides the address and the SHA the tool reads: people and
+        // the addresses of their pictures, a title, branch names, the name of a repository, a commit's message
+        // and the path of a file it changed.
         .. DevelopmentLinks.SelectMany(link => new[] { link.Title, link.BranchName, link.Url }),
-        .. DevelopmentLinks.Count > 0 ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName, FakeDevelopmentLink.CommitMessage, FakeDevelopmentLink.CommitFilePath] : Array.Empty<string>(),
+        .. DevelopmentLinks.Count > 0
+            ? [FakeDevelopmentLink.AuthorName, FakeDevelopmentLink.ReviewerName, FakeDevelopmentLink.AuthorAvatar, FakeDevelopmentLink.ReviewerAvatar, FakeDevelopmentLink.RepositoryName, FakeDevelopmentLink.CommitMessage, FakeDevelopmentLink.CommitFilePath]
+            : Array.Empty<string>(),
     ];
 
     /// <summary>

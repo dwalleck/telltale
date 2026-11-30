@@ -20,6 +20,13 @@ public sealed record FakeDevelopmentLink(string Kind, string Url, string Instanc
     public const string AuthorName = "Fake Link Author";
     public const string ReviewerName = "Fake Link Reviewer";
 
+    /// <summary>The addresses of the pictures of the people a record names, as Jira repeats them.</summary>
+    public const string AuthorAvatar = "https://avatars.example.invalid/fake-link-author";
+    public const string ReviewerAvatar = "https://avatars.example.invalid/fake-link-reviewer";
+
+    /// <summary>The name Jira gives the repository a linked branch or commit is in.</summary>
+    public const string RepositoryName = "fake-linked-repository";
+
     /// <summary>The message of every linked commit, as Jira repeats it.</summary>
     public const string CommitMessage = "Synthetic message of a linked commit that must never be stored";
 
@@ -234,13 +241,13 @@ public sealed partial class FakeJira
 
     private static JsonNode? PullRequestRecord(FakeDevelopmentLink link) => new JsonObject
     {
-        ["author"] = new JsonObject { ["name"] = FakeDevelopmentLink.AuthorName, ["avatar"] = "https://avatars.example.invalid/fake-link-author" },
+        ["author"] = new JsonObject { ["name"] = FakeDevelopmentLink.AuthorName, ["avatar"] = FakeDevelopmentLink.AuthorAvatar },
         ["id"] = "#" + link.Url.Split('/')[^1],
         ["name"] = link.Title,
         ["commentCount"] = 2,
         ["source"] = new JsonObject { ["branch"] = link.BranchName, ["url"] = $"{RepositoryUrl(link)}/tree/{link.BranchName}" },
         ["destination"] = new JsonObject { ["branch"] = "main", ["url"] = $"{RepositoryUrl(link)}/tree/main" },
-        ["reviewers"] = new JsonArray(new JsonObject { ["name"] = FakeDevelopmentLink.ReviewerName, ["avatar"] = "https://avatars.example.invalid/fake-link-reviewer", ["approved"] = true }),
+        ["reviewers"] = new JsonArray(new JsonObject { ["name"] = FakeDevelopmentLink.ReviewerName, ["avatar"] = FakeDevelopmentLink.ReviewerAvatar, ["approved"] = true }),
         ["status"] = "MERGED",
         ["url"] = link.Url,
         ["lastUpdate"] = "2026-01-08T23:00:00.000+0000",
@@ -254,14 +261,14 @@ public sealed partial class FakeJira
         ["name"] = link.BranchName,
         ["url"] = link.Kind == FakeDevelopmentLink.Branch ? link.Url : $"{RepositoryUrl(link)}/tree/{link.BranchName}",
         ["createPullRequestUrl"] = $"{RepositoryUrl(link)}/compare/{link.BranchName}",
-        ["repository"] = new JsonObject { ["name"] = "fake-linked-repository", ["url"] = RepositoryUrl(link) },
+        ["repository"] = new JsonObject { ["name"] = FakeDevelopmentLink.RepositoryName, ["url"] = RepositoryUrl(link) },
         ["lastCommit"] = CommitRecord(RepositoryUrl(link), FakeDevelopmentLink.CommitOfALinkedRepository),
     };
 
     /// <summary>One repository with the commits in it that name the issue, as the knowledge base article's example gives a repository.</summary>
     private static JsonNode? RepositoryRecord(IGrouping<string, FakeDevelopmentLink> commits) => new JsonObject
     {
-        ["name"] = "fake-linked-repository",
+        ["name"] = FakeDevelopmentLink.RepositoryName,
         ["url"] = commits.Key,
         ["commits"] = new JsonArray([.. commits.Select(link => CommitRecord(commits.Key, link.Sha))]),
     };
@@ -272,7 +279,7 @@ public sealed partial class FakeJira
         ["displayId"] = sha[..Math.Min(7, sha.Length)],
         ["authorTimestamp"] = "2026-01-06T16:00:00.000+0000",
         ["url"] = $"{repositoryUrl}/commit/{sha}",
-        ["author"] = new JsonObject { ["name"] = FakeDevelopmentLink.AuthorName, ["avatar"] = "https://avatars.example.invalid/fake-link-author" },
+        ["author"] = new JsonObject { ["name"] = FakeDevelopmentLink.AuthorName, ["avatar"] = FakeDevelopmentLink.AuthorAvatar },
         ["fileCount"] = 1,
         ["merge"] = false,
         ["message"] = FakeDevelopmentLink.CommitMessage,
