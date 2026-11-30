@@ -359,7 +359,7 @@ public class WhereCoverageStopsTests
             .IsEqualTo("| commit_link_coverage | commits_could_change_reason_issue_count |\n| --- | --- |\n| partial | 0 |\n");
         var section = SectionOf(await pipeline.ReadReportAsync(41));
         await Assert.That(section).Contains(ReasonsTableHead + "| All issues | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |\n");
-        await Assert.That(section).DoesNotContain("by what the store holds");
+        await Assert.That(section).DoesNotContain(TheFirstFourReasonsByWhatTheStoreHolds).And.DoesNotContain(ReasonsByWhatTheStoreHolds).And.Contains(ReasonsExplained + "\n### By which route");
     }
 
     [Test]
