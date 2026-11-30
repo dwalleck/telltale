@@ -2,7 +2,7 @@
 
 First-commit evidence (branch `spec/first-commit-start`) was built and tested against synthetic hosts only. Every answer it reads from GitHub, Azure DevOps and Jira's development panel is in a shape taken from documentation, and for Jira Cloud partly from a document written for Data Center (owner decisions D121 and D141). This runbook is the first run against the real hosts, on the work machine. Two rules of the feature rest on what it finds: what counts as a commit history that cannot be shown to be whole (D126), and what Jira's answers for an issue's pull requests and commits look like.
 
-It follows `pr-timing-real-host-check.md` and `pr-timing-reopening-host-check.md`, whose checks passed. `first-commit-jira-link-update-check.md` is a separate check and can be done before or after this one.
+It follows `pr-timing-real-host-check.md`, whose checks passed. Run `pr-timing-reopening-host-check.md` before this one, unless its answers have already been brought back to the repository: step 1 needs a build with migrations `0012` to `0014` and the read of issue events (how the tool learns that a pull request was reopened), which that runbook checks against the real hosts first. `first-commit-jira-link-update-check.md` is a separate check and can be done before or after this one.
 
 **Rules for this run**
 
