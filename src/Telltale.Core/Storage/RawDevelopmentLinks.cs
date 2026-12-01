@@ -12,9 +12,10 @@ namespace Telltale.Core.Storage;
 /// <param name="IssueUpdated">
 /// The issue's own update time (<see cref="RawIssue.Updated"/>) when its links were read. An issue that
 /// changed since is asked about again, and so is every issue after a backfill (owner decision D137), whose
-/// rows a backfill marks <see cref="LinkReadStates.ReadBeforeBackfill"/> and keeps with this time. So the
-/// stored links are as of each issue's last change: a link made without moving that time is seen at the
-/// next backfill. Null for a row a backfill of an earlier build cleared.
+/// rows a backfill marks <see cref="LinkReadStates.ReadBeforeBackfill"/> and keeps with this time, and every
+/// issue of the active sprint at every sync (owner decision D159). So the stored links are as of each issue's
+/// last change: a link made without moving that time to an issue in no active sprint is seen at the next
+/// backfill at the latest. Null for a row a backfill of an earlier build cleared.
 /// </param>
 /// <param name="PullRequestOutsideScope">
 /// Jira lists for the issue a pull request that is of no configured repository. Nothing of such a pull
