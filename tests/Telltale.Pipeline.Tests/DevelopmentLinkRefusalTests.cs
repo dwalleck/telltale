@@ -406,6 +406,56 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    [Arguments("the issue changed and the next read did not come to it")]
+    [Arguments("the configured repositories changed")]
+    public async Task An_issue_kept_at_a_backfill_counts_among_those_held_through_a_kept_read_only_while_it_holds_them(string since)
+    {
+        // Review of ticket 10, finding 1. Both issues are read whole, and at a backfill Jira refuses FAKE-2's
+        // summary while it is unchanged: FAKE-2 keeps what it held, of both kinds, and is counted as such.
+        await using var pipeline = new PipelineHarness();
+        AddTwoIssuesWhoseOnlyRouteIsAJiraLink(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var (fake1, fake2) = (pipeline.Jira.IdOf("FAKE-1"), pipeline.Jira.IdOf("FAKE-2"));
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == fake2,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(0);
+        const string Sources =
+            "SELECT source || ': ' || state || ', kept ' || kept_issue_count FROM first_commit_source_per_sprint WHERE sprint_id = '41' AND source LIKE 'jira%' ORDER BY source_position";
+        await pipeline.RunAllAsync(["derive"]);
+        await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "jira development links: read, kept 1", "jira commit links: read, kept 1" });
+
+        if (since == "the issue changed and the next read did not come to it")
+        {
+            // Both issues change in Jira, and the next sync gives up at FAKE-1, before it comes to FAKE-2, whose
+            // rows stay kept with the update time they were read at. FAKE-2 holds neither kind as it is now.
+            foreach (var key in new[] { "FAKE-1", "FAKE-2" })
+            {
+                pipeline.Jira.Issues.Single(issue => issue.Key == key).Reestimated(Local(2026, 1, 20, 9), 3);
+            }
+
+            pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == fake1,
+                StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.Unauthorized));
+            await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+            await pipeline.RunAllAsync(["derive"]);
+            await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
+                .IsEquivalentTo(new[] { "FAKE-1: pull requests failed, commits failed", "FAKE-2: pull requests kept, commits kept" });
+
+            // Neither kind is held for FAKE-2, so the rows are read in part, and no issue is counted as one that
+            // holds them through a kept read.
+            await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "jira development links: partial, kept 0", "jira commit links: partial, kept 0" });
+        }
+        else
+        {
+            // A repository is added to GitHub's list, and the figures are derived again without a sync: the links
+            // were matched against the old list, so they are held for no issue, and FAKE-2 is not counted for them.
+            // The commits are matched by SHA alone and stay held (owner decision D155), FAKE-2's through its kept read.
+            ((System.Text.Json.Nodes.JsonArray)pipeline.Config["github"]!["repositories"]!).Add("fake-org/fake-added-later");
+            await pipeline.RunAllAsync(["derive"]);
+            await Assert.That((await pipeline.QueryAsync<string>(Sources)).ToArray()).IsEquivalentTo(new[] { "jira development links: partial, kept 0", "jira commit links: read, kept 1" });
+        }
+    }
+
+    [Test]
     public async Task The_issue_at_which_the_read_of_the_pull_requests_alone_stops_has_its_line_that_says_they_were_kept()
     {
         // Owner decision D156, and review of ticket 09, finding 4: the kind that stops here alone. Three issues
