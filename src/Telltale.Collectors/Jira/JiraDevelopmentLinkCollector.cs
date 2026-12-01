@@ -15,8 +15,9 @@ namespace Telltale.Collectors.Jira;
 /// each with what was read of it or as one of which that could not be read, so that the next read asks about
 /// the others first. The read of the pull request links failed, or the read of the commits, or both: each
 /// stopped part-way, or came to its end with Jira having given none of the issues it was asked about.
-/// <see cref="Read"/> records what failed as <see cref="LinkReadStates.Failed"/>, and the message says what
-/// was kept.
+/// <see cref="Read"/> records what failed as <see cref="LinkReadStates.Failed"/>, or as
+/// <see cref="LinkReadStates.Kept"/> where the issue had not changed in Jira since what the store held of it was
+/// read (owner decisions D154 and D156), and the message says what was kept.
 /// </summary>
 public sealed class DevelopmentLinksReadStoppedException : UserFacingException
 {
