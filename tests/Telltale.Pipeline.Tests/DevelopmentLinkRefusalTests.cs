@@ -512,6 +512,30 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    public async Task A_pull_request_outside_the_configured_repositories_is_something_the_store_held_and_is_said_to_be_removed_when_a_changed_issue_is_refused()
+    {
+        // Review of ticket 09, finding 6. Jira lists for FAKE-3 only a pull request of a tool that is not
+        // configured: the store keeps that the issue has one, and nothing else of it. FAKE-3 then changes in
+        // Jira, and Jira refuses its summary.
+        await using var pipeline = new PipelineHarness();
+        AddTwoIssuesWhoseOnlyRouteIsAJiraLink(pipeline);
+        AddIssueWithABriefStart(pipeline, "FAKE-3", firstWorkEntry: Local(2026, 1, 8, 14), delivered: DefiningDelivery);
+        pipeline.Jira.LinkPullRequest("FAKE-3", "https://tool.example.invalid/projects/fake-unapproved/pull-requests/7409", FakeJira.OtherInstanceType);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        pipeline.Jira.Issues.Single(issue => issue.Key == "FAKE-3").Reestimated(Local(2026, 1, 20, 9), 3);
+        var fake3 = pipeline.Jira.IdOf("FAKE-3");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == fake3,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(0);
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira: the development links of issue {fake3} could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake3)}.): "
+            + "the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync.\n");
+    }
+
+    [Test]
     public async Task When_Jira_answers_an_unchanged_issues_pull_requests_in_a_shape_the_tool_does_not_read_what_the_store_held_of_them_is_kept()
     {
         // Owner decision D156: an answer that is not understood is that issue's failure, as a refusal is.
