@@ -12,7 +12,8 @@ namespace Telltale.Core.Storage;
 /// <param name="IssueUpdated">
 /// The issue's own update time (<see cref="RawIssue.Updated"/>) when its links were read. An issue that
 /// changed since is asked about again, and so is every issue after a backfill (owner decision D137), whose
-/// rows a backfill marks <see cref="LinkReadStates.ReadBeforeBackfill"/> and keeps with this time, and every
+/// rows a backfill marks <see cref="LinkReadStates.ReadBeforeBackfill"/> (or, of a kept row,
+/// <see cref="LinkReadStates.KeptBeforeBackfill"/>) and keeps with this time, and every
 /// issue of the active sprint at every sync (owner decision D159). So the stored links are as of each issue's
 /// last change: a link made without moving that time to an issue in no active sprint is seen at the next
 /// backfill at the latest. Null for a row a backfill of an earlier build cleared.
@@ -50,10 +51,10 @@ public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffs
     /// <summary>
     /// Whether the store holds a read of the issue's links that the issue has not changed since: what a read
     /// that gives up at the issue, or whose answer of them Jira refuses or gives in a shape the tool does not
-    /// read, keeps (owner decisions D154 and D156). A failed read holds nothing.
+    /// read, keeps (owner decisions D154 and D156), also after a backfill. A failed read holds nothing.
     /// </summary>
     public bool UnchangedSinceRead(RawIssue issue) =>
-        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill) && IssueUpdated == issue.Updated;
+        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill or LinkReadStates.KeptBeforeBackfill) && IssueUpdated == issue.Updated;
 }
 
 /// <summary>
@@ -78,7 +79,7 @@ public sealed record RawIssueCommitRead(string IssueId, string State, DateTimeOf
 
     /// <summary>Whether the store holds a read of the issue's commits that the issue has not changed since (as <see cref="RawIssueLinkRead.UnchangedSinceRead"/>).</summary>
     public bool UnchangedSinceRead(RawIssue issue) =>
-        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill) && IssueUpdated == issue.Updated;
+        State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill or LinkReadStates.KeptBeforeBackfill) && IssueUpdated == issue.Updated;
 }
 
 /// <summary>
@@ -114,8 +115,18 @@ public static class LinkReadStates
     /// holds of it was read (owner decisions D154 and D156). That is kept, is as of the issue's last change,
     /// and is what the numbers rest on; the issue is asked about again at the next read, after the others, as
     /// an issue whose read failed is, and its failing again is not counted toward three failures in a row.
+    /// A backfill marks it <see cref="KeptBeforeBackfill"/>.
     /// </summary>
     public const string Kept = "kept";
+
+    /// <summary>
+    /// Of an issue only: kept (<see cref="Kept"/>), and a backfill has been run since, which has every issue
+    /// asked about again (owner decision D137). As <see cref="ReadBeforeBackfill"/>, it is not what the numbers
+    /// rest on until the issue is read again, and it is kept again if a read of the unchanged issue fails. As
+    /// <see cref="Kept"/>, the issue's last read failed: the backfill asks about it after the others, and its
+    /// failing again is not counted toward three failures in a row (owner decision D160).
+    /// </summary>
+    public const string KeptBeforeBackfill = "kept before backfill";
 }
 
 /// <summary>

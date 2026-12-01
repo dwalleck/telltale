@@ -253,7 +253,9 @@ public sealed class SqliteStore : ITelltaleStore
         // every issue is to be asked about again, as a backfill asks for everything: the links read before
         // stay until then, and their rows say that they were read before it, keeping the issue's update
         // time they were read at, so that a read that gives up at the issue, or whose answer Jira refuses, can
-        // tell whether it has changed since (owner decisions D154 and D156).
+        // tell whether it has changed since (owner decisions D154 and D156). A kept row says that it was kept
+        // before it, so that the backfill's read still asks about it after the others and does not count its
+        // failing again toward three in a row (owner decision D160).
         await connection.ExecuteAsync(Command(
             cancellationToken,
             """
@@ -267,7 +269,10 @@ public sealed class SqliteStore : ITelltaleStore
         {
             await connection.ExecuteAsync(Command(
                 cancellationToken,
-                "UPDATE jira_link_read SET state = 'read before backfill' WHERE state IN ('read', 'kept'); UPDATE jira_commit_read SET state = 'read before backfill' WHERE state IN ('read', 'kept');",
+                """
+                UPDATE jira_link_read SET state = CASE state WHEN 'kept' THEN 'kept before backfill' ELSE 'read before backfill' END WHERE state IN ('read', 'kept');
+                UPDATE jira_commit_read SET state = CASE state WHEN 'kept' THEN 'kept before backfill' ELSE 'read before backfill' END WHERE state IN ('read', 'kept');
+                """,
                 transaction: transaction));
         }
 

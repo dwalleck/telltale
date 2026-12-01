@@ -513,9 +513,11 @@ public sealed class JiraDevelopmentLinkCollector
 
     /// <summary>
     /// Whether an issue's last read of a kind, by its stored state, failed: stored without it, or with what the
-    /// store held kept (owner decisions D154 and D156).
+    /// store held kept (owner decisions D154 and D156), also when a backfill has been run since (owner decision
+    /// D160), so that a backfill too asks about such an issue after the others and does not count its failing
+    /// again toward three in a row.
     /// </summary>
-    private static bool LastReadFailed(string? state) => state is LinkReadStates.Failed or LinkReadStates.Kept;
+    private static bool LastReadFailed(string? state) => state is LinkReadStates.Failed or LinkReadStates.Kept or LinkReadStates.KeptBeforeBackfill;
 
     /// <summary>
     /// What a failed read of a kind did to what the store held of it, when it was not kept: from the held row's

@@ -456,6 +456,53 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    public async Task A_backfill_asks_about_the_kept_issues_after_the_others_and_three_of_them_do_not_stop_it()
+    {
+        // Owner decision D160, review of ticket 09, finding 1. FAKE-1 to FAKE-4 are delivered in sprint 41, each
+        // with a pull request Jira lists and a commit Jira lists that the pull request holds. Read whole.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        foreach (var number in new[] { 1, 2, 3, 4 })
+        {
+            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+                .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+                .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+            github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(number), authored: Local(2026, 1, 6, 10));
+            pipeline.Jira.LinkPullRequest($"FAKE-{number}", FakeGitHub.PullRequestWebUrl(7400 + number));
+            pipeline.Jira.LinkCommit($"FAKE-{number}", Sha(number));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        // Jira then refuses FAKE-1, FAKE-2 and FAKE-3 at every read and answers FAKE-4; nothing changes in Jira.
+        // A first backfill comes to the three first and keeps each, and the third, a new failure in a row,
+        // stops it. A sync then reads FAKE-4 and keeps the three again.
+        string[] refused = [.. new[] { "FAKE-1", "FAKE-2", "FAKE-3" }.Select(pipeline.Jira.IdOf)];
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => refused.Contains(request.Query["issueId"]),
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
+        await pipeline.RunAllAsync(["sync"]);
+        string[] keptAndRead = ["FAKE-1: pull requests kept, commits kept", "FAKE-2: pull requests kept, commits kept", "FAKE-3: pull requests kept, commits kept", "FAKE-4: pull requests read, commits read"];
+        await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(keptAndRead);
+
+        // The next backfill asks about FAKE-4 first and about the three kept issues after it, the one asked
+        // longest ago first; their failing again does not count toward three in a row, so it reads to its end.
+        pipeline.Error.GetStringBuilder().Clear();
+        var asked = pipeline.Jira.DevelopmentSummariesAskedFor.Count;
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(0);
+        await Assert.That(string.Join(", then ", pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked)))
+            .IsEqualTo(string.Join(", then ", new[] { "FAKE-4", "FAKE-1", "FAKE-2", "FAKE-3" }.Select(pipeline.Jira.IdOf)));
+        await Assert.That(pipeline.Error.ToString()).DoesNotContain("third issue in a row");
+
+        // FAKE-4 was read at the backfill and the three kept what they held: sprint 41's rows rest on all four.
+        await pipeline.RunAllAsync(["derive"]);
+        await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(keptAndRead);
+        await Assert.That((await pipeline.QueryAsync<string>(Coverages)).ToArray()).IsEquivalentTo(new[] { "evidence complete, commits complete" });
+    }
+
+    [Test]
     public async Task The_issue_at_which_the_read_of_the_pull_requests_alone_stops_has_its_line_that_says_they_were_kept()
     {
         // Owner decision D156, and review of ticket 09, finding 4: the kind that stops here alone. Three issues
