@@ -10,7 +10,7 @@ What is waiting to be checked on the work machine, in the order to do it, and wh
 | --- | --- | --- |
 | Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`): `discover`, secrets, a backfill and a report worked through the corporate proxy. The second session (2026-11-30) answered 16 of the edge checks and found the cause of the Sprint-history warning: Jira wrote one Sprint move twice | 6 checks in that ticket: throttling without `Retry-After`, the tool's first-call messages, the three Windows secret store items, and a store's refusal under other settings |
 | Pull request timing | Against GitHub and Azure DevOps with `pr-timing-real-host-check.md`, and the reopening and throttling checks with `pr-timing-reopening-host-check.md`; both answer tables are filled in | A reopening seen by the tool itself (none came up), and the leftovers in step 5 below |
-| First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (open and incomplete: they write, and a safe way to run them is still to be found) |
+| First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (open and incomplete: they write, and a safe way to run them is still to be found), and whether a sprint's close moves a carried-over issue's update time (step 3a) |
 
 ## 0. Upgrade once, to the current `main`
 
@@ -63,6 +63,24 @@ The riskiest single answer is its step 4c: the shape of Jira Cloud's answer for 
 [`first-commit-jira-link-update-check.md`](first-commit-jira-link-update-check.md). Part 1 only reads. Part 2 opens and closes one draft pull request, and part 3 pushes one commit to a throwaway branch, each against an issue you may change freely.
 
 The tool read an issue's development links again only when the issue's update time moved (D137; after this check, D159 added every issue of the active sprint at every sync). If linking does not move it, a link made after an issue's last change waits for a `backfill` (since D159, for an issue in no active sprint). Bring back its answer table.
+
+## 3a. Does a sprint's close move a carried-over issue's update time?
+
+**Not run.** Added on 2026-11-30, after the review of ticket 10. It only reads.
+
+The tool knows which sprint an issue is in from the issue's stored Sprint field, and fetches an issue again only when its update time moves. When a sprint is completed, Jira moves its unfinished issues into the next sprint. If that move does not change their update time, a carried-over issue is not counted in the new active sprint until it changes for another reason or a `backfill` runs, so D159 misses exactly the issues that run on.
+
+1. Pick a sprint that was completed with unfinished issues moved into the next sprint, and one of those issues.
+2. Read when the sprint was completed: `https://<site>/rest/agile/1.0/sprint/<sprint id>`, field `completeDate`.
+3. Read the issue: `https://<site>/rest/api/3/issue/<KEY>?fields=updated,<sprint field id>&expand=changelog`. The Sprint field's ID is the one in `telltale.json`.
+4. Compare `updated` with `completeDate`, and look in `changelog.histories` for a Sprint entry at the completion.
+
+**Pass:** `updated` is at or after the completion, and the changelog has a Sprint entry for the move. If not, open a ticket: the tool would need to learn the active sprint's issues from the sprint itself rather than from each issue's stored Sprint field.
+
+| Question | Answer |
+| --- | --- |
+| Does completing a sprint move a carried-over issue's `updated`? | |
+| Is the move in the issue's changelog as a Sprint entry? | |
 
 ## 4. Leftovers of the first Jira run
 
