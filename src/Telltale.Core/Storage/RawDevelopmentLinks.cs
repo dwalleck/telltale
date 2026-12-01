@@ -40,14 +40,16 @@ public sealed record RawIssueLinkRead(string IssueId, string State, DateTimeOffs
 
     /// <summary>
     /// Whether what the store holds of the issue's links is as of its last change, which is what the numbers
-    /// rest on: read and not changed since, or kept by a read that gave up at the issue while it had not
-    /// changed since (owner decision D154). Such an issue is asked about again all the same.
+    /// rest on: read and not changed since, or kept by a read that gave up at the issue, or whose answer Jira
+    /// refused or gave in a shape the tool does not read, while it had not changed since (owner decisions
+    /// D154 and D156). Such an issue is asked about again all the same.
     /// </summary>
     public bool IsHeldFor(RawIssue issue) => State is (LinkReadStates.Read or LinkReadStates.Kept) && IssueUpdated == issue.Updated;
 
     /// <summary>
     /// Whether the store holds a read of the issue's links that the issue has not changed since: what a read
-    /// that gives up at the issue keeps (owner decision D154). A failed read holds nothing.
+    /// that gives up at the issue, or whose answer of them Jira refuses or gives in a shape the tool does not
+    /// read, keeps (owner decisions D154 and D156). A failed read holds nothing.
     /// </summary>
     public bool UnchangedSinceRead(RawIssue issue) =>
         State is (LinkReadStates.Read or LinkReadStates.Kept or LinkReadStates.ReadBeforeBackfill) && IssueUpdated == issue.Updated;
@@ -106,10 +108,11 @@ public static class LinkReadStates
     public const string ReadBeforeBackfill = "read before backfill";
 
     /// <summary>
-    /// Of an issue only: the client gave up at the issue in a read, and the issue had not changed in Jira since
-    /// what the store holds of it was read (owner decision D154). That is kept, is as of the issue's last
-    /// change, and is what the numbers rest on; the issue is asked about again at the next read, after the
-    /// others, as an issue whose read failed is.
+    /// Of an issue only: a read of it failed (the client gave up at the issue, or Jira refused its answer or
+    /// gave it in a shape the tool does not read), and the issue had not changed in Jira since what the store
+    /// holds of it was read (owner decisions D154 and D156). That is kept, is as of the issue's last change,
+    /// and is what the numbers rest on; the issue is asked about again at the next read, after the others, as
+    /// an issue whose read failed is, and its failing again is not counted toward three failures in a row.
     /// </summary>
     public const string Kept = "kept";
 }

@@ -252,8 +252,8 @@ public sealed class SqliteStore : ITelltaleStore
         // gone (deleted, out of scope, or not fetched again by a backfill) go with it. After a backfill
         // every issue is to be asked about again, as a backfill asks for everything: the links read before
         // stay until then, and their rows say that they were read before it, keeping the issue's update
-        // time they were read at, so that a read that gives up at the issue can tell whether it has changed
-        // since (owner decision D154).
+        // time they were read at, so that a read that gives up at the issue, or whose answer Jira refuses, can
+        // tell whether it has changed since (owner decisions D154 and D156).
         await connection.ExecuteAsync(Command(
             cancellationToken,
             """
