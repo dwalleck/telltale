@@ -160,26 +160,26 @@ Bring back only this table.
 
 | Step | Question | Answer |
 | --- | --- | --- |
-| 2 | Commits listed after a deleted branch, a squash merge and a close without a merge? | |
-| 2 | `commit.author.date` there, UTC to the second? Is `commit.author` ever null? | |
-| 2 | What does the list give for a pull request with more than 250 commits? | |
-| 2 | Does a push move `updated_at`? | |
-| 2 | Is `head.repo` null for a deleted fork, with `head.ref` kept? | |
-| 3a | Answer is `{count, value}`? `commitId` 40 characters? `author.date` there? | |
-| 3a | Commits listed for completed and abandoned pull requests? | |
-| 3b | Is `$top` honoured, and is the token in `x-ms-continuationtoken`? | |
-| 3b | How many commits an answer holds with `$top=100`, and with no `$top` | |
-| 3c | `title` and `sourceRefName` on every list entry? | |
-| 4a | `summary.pullrequest` and `summary.repository` there for an issue with nothing? | |
-| 4a | Names under `byInstanceType` | |
-| 4a | `errors` and `configErrors` for an ordinary issue | |
-| 4b | Form of a pull request's `url`, per host (names replaced) | |
-| 4c | Commits shape as described? `id` the whole SHA? | |
-| 4c | Is every commit of an issue listed? What does `overall.count` count? | |
-| 4d | Status code and body for an unknown issue ID | |
-| 5 | Backfill time; did GitHub's limit stop it? | |
-| 5 | Report unchanged above the section? | |
-| 5 | Any error naming Jira's links or commits? Which? | |
+| 2 | Commits listed after a deleted branch, a squash merge and a close without a merge? | Yes. Over 84 pull requests of three repositories, the list matched the pull request's `commits` number on every one, none was empty. 41 squash merges listed their branch's commits, not the squashed one. A deleted branch was found only on closed-unmerged pull requests (2), which listed theirs; no squash merge with a deleted branch was found. |
+| 2 | `commit.author.date` there, UTC to the second? Is `commit.author` ever null? | Yes, all `YYYY-MM-DDTHH:MM:SSZ`. `commit.author` never null. The top-level `author` (the GitHub account) was null on 100 commits. `sha` always 40. |
+| 2 | What does the list give for a pull request with more than 250 commits? | Not seen: the longest had 148 commits, all listed. |
+| 2 | Does a push move `updated_at`? | Not tested with a push. On all 17 open pull requests `updated_at` was at or after the newest commit's time, which agrees with yes. |
+| 2 | Is `head.repo` null for a deleted fork, with `head.ref` kept? | No fork pull requests exist. `head.ref` and `head.repo` were there on all 84. |
+| 3a | Answer is `{count, value}`? `commitId` 40 characters? `author.date` there? | Yes, on all 300 pull requests read. `author.date` always there, form `YYYY-MM-DDTHH:MM:SSZ`. |
+| 3a | Commits listed for completed and abandoned pull requests? | Yes: 254 completed and 43 abandoned, none empty, including 244 whose source branch is deleted. |
+| 3b | Is `$top` honoured, and is the token in `x-ms-continuationtoken`? | Yes. A pull request of 527 commits gave 105 answers of 5 and a last of 2, each with the header but the last; the same commits as with `$top=100`. The token is not a number: 81 characters of letters, digits and colons. |
+| 3b | How many commits an answer holds with `$top=100`, and with no `$top` | 100 with a token while more remain, for both. |
+| 3c | `title` and `sourceRefName` on every list entry? | Yes, on all 300, including the 244 with a deleted source branch. |
+| 4a | `summary.pullrequest` and `summary.repository` there for an issue with nothing? | Yes, on all 45 issues read (15 with nothing), each with `overall.count` and `byInstanceType`. |
+| 4a | Names under `byInstanceType` | One only: `oAuth-com.github.integration.production`, for both kinds. Azure DevOps is not connected to this Jira site. |
+| 4a | `errors` and `configErrors` for an ordinary issue | Empty lists, on all 45. |
+| 4b | Form of a pull request's `url`, per host (names replaced) | GitHub: `https://<server>/<owner>/<name>/pull/<n>`, as expected. Azure DevOps: none (not connected). 4 pull requests in repositories the tool is not configured for were listed the same way. |
+| 4c | Commits shape as described? `id` the whole SHA? | Yes: `detail[].repositories[].commits[].id`, every `id` 40 characters. |
+| 4c | Is every commit of an issue listed? What does `overall.count` count? | Every one, up to the most seen (19). `overall.count` counts commits: it equalled the listed number on all 29 issues with commits. |
+| 4d | Status code and body for an unknown issue ID | 400, JSON with `errorMessages` and `errors`. |
+| 5 | Backfill time; did GitHub's limit stop it? | 4.5 minutes; no. The `sync` straight after took 10 seconds. |
+| 5 | Report unchanged above the section? | Yes: outside the new section, no line differs but the as-of time. Neither the report nor the view shows an issue key, a pull request number or a SHA. |
+| 5 | Any error naming Jira's links or commits? Which? | None. `backfill`, `run` and `sync` all ended without an error. |
 
 ## What follows from the answers
 

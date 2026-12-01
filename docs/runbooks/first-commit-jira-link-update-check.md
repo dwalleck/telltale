@@ -65,14 +65,14 @@ Bring back only this table.
 
 | Question | GitHub | Azure DevOps |
 | --- | --- | --- |
-| Does `updated` move when a pull request is linked to an open issue? | | |
-| Does `updated` move when a pull request is linked to an issue in a done status? | | |
-| Is a history entry written for the link? | | |
-| Minutes until the development panel showed the pull request | | |
-| Does closing the pull request move `updated`? | | |
-| Does `updated` move when a commit that names the issue appears in its development panel? | | |
-| Minutes until the development panel showed the commit | | |
-| Which part gave the answer (1, 2, 3 or several) | | |
+| Does `updated` move when a pull request is linked to an open issue? | No: 13 pull requests on 3 issues, each opened after the issue's last change, and `updated` stayed at that change. | Not connected to this Jira site. |
+| Does `updated` move when a pull request is linked to an issue in a done status? | No: 1 pull request on 1 issue, opened 0.7 hours after the issue's last change. | Not connected. |
+| Is a history entry written for the link? | No: no change was recorded after any of those links. | Not connected. |
+| Minutes until the development panel showed the pull request | Not measured (part 2 not done). | Not connected. |
+| Does closing the pull request move `updated`? | Not measured (part 2 not done). | Not connected. |
+| Does `updated` move when a commit that names the issue appears in its development panel? | No: 58 commits on 13 issues, open and done, authored after the issue's last change, and `updated` stayed at that change. | Not connected. |
+| Minutes until the development panel showed the commit | Not measured (part 3 not done). | Not connected. |
+| Which part gave the answer (1, 2, 3 or several) | 1, for both questions. "Last change" took in the history, comments and work logs. | |
 
 ## What follows from the answers
 

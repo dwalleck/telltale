@@ -50,30 +50,30 @@ Collected in the final fix pass (2026-11-12) from the comments of tickets 04, 09
 
 Collection (tickets 09, 10, 14; final review C2, B15):
 
-- [ ] The search's page cap: a search with named fields returns at most about 100 issues a page, and `ORDER BY updated ASC, id ASC` is accepted and stable.
-- [ ] The page limit: no list of the board needs more than 2000 pages (the collector stops there with a plain message).
-- [ ] The `fieldIds` filter and old items: whether the bulk changelog, filtered by `fieldIds`, returns old items that have no field ID. If it does not, the name-based reading never runs and old status and Sprint history is missing without a sign. Fetch an issue old enough to have such items with and without `fieldIds`.
-- [ ] The "Sprint" name: an old Sprint item is recognised only as a custom field named exactly "Sprint". A renamed Sprint field loses those items; a second custom field of that name stops the run, or is stored as sprint changes if its values are digits.
-- [ ] Old story point items: an old item of the story point field (no field ID) is not read, so estimate changes from that history are missing without a sign if the site has them.
+- [x] The search's page cap: a search with named fields returns at most about 100 issues a page, and `ORDER BY updated ASC, id ASC` is accepted and stable.
+- [x] The page limit: no list of the board needs more than 2000 pages (the collector stops there with a plain message).
+- [x] The `fieldIds` filter and old items: whether the bulk changelog, filtered by `fieldIds`, returns old items that have no field ID. If it does not, the name-based reading never runs and old status and Sprint history is missing without a sign. Fetch an issue old enough to have such items with and without `fieldIds`.
+- [x] The "Sprint" name: an old Sprint item is recognised only as a custom field named exactly "Sprint". A renamed Sprint field loses those items; a second custom field of that name stops the run, or is stored as sprint changes if its values are digits.
+- [x] Old story point items: an old item of the story point field (no field ID) is not read, so estimate changes from that history are missing without a sign if the site has them.
 - [ ] A 429 without `Retry-After`: whether the site sends one, and whether the 5 to 80 second waits fit it. Also whether the site ever sends an empty page with a token, which stops the run.
-- [ ] The quoted JQL date: `updated >= "yyyy-MM-dd HH:mm"` and `updated >= "yyyy-MM-dd"` are accepted and read in the account's time zone (research note 05 marks it unverified).
-- [ ] The field list (`rest/api/3/field`): its shape, and that it lists the configured Sprint and story point field IDs; the collector stops when it does not.
-- [ ] The bulk changelog returns history for every issue fetched: after a backfill compare the number of issues with history against the number fetched. A short answer turns a delivered issue into "not delivered" (counted as a changelog anomaly).
+- [x] The quoted JQL date: `updated >= "yyyy-MM-dd HH:mm"` and `updated >= "yyyy-MM-dd"` are accepted and read in the account's time zone (research note 05 marks it unverified).
+- [x] The field list (`rest/api/3/field`): its shape, and that it lists the configured Sprint and story point field IDs; the collector stops when it does not.
+- [x] The bulk changelog returns history for every issue fetched: after a backfill compare the number of issues with history against the number fetched. A short answer turns a delivered issue into "not delivered" (counted as a changelog anomaly).
 
 Story point history (ticket 04):
 
-- [ ] How Jira writes a number field's history: the numbers in `fromString`/`toString` with `from`/`to` empty, in `from`/`to`, or in both, and as text or as JSON numbers. All of these are read.
-- [ ] The form of the number: a decimal comma or a thousands separator stops the run with "holds a value that is not a story point number this tool reads".
-- [ ] A first estimate and a cleared estimate come as an empty or missing value, not as `0` or other text.
-- [ ] A re-estimate made in the same edit as a status move shares that move's history ID.
+- [x] How Jira writes a number field's history: the numbers in `fromString`/`toString` with `from`/`to` empty, in `from`/`to`, or in both, and as text or as JSON numbers. All of these are read.
+- [x] The form of the number: a decimal comma or a thousands separator stops the run with "holds a value that is not a story point number this tool reads".
+- [x] A first estimate and a cleared estimate come as an empty or missing value, not as `0` or other text.
+- [x] A re-estimate made in the same edit as a status move shares that move's history ID.
 
 `discover` (ticket 11):
 
-- [ ] The board configuration shape: `columnConfig.columns[].statuses[].id` as strings, in column order, and a status mapped to no column absent. Any other shape stops `discover` with "answered in a shape this tool does not understand".
-- [ ] Sprint field detection by the custom type `com.pyxis.greenhopper.jira:gh-sprint`.
-- [ ] Story point field detection: the custom type `com.pyxis.greenhopper.jira:jsw-story-points`, or a custom number field named "Story Points". A site with both, or a renamed field, needs `--story-point-field`.
+- [x] The board configuration shape: `columnConfig.columns[].statuses[].id` as strings, in column order, and a status mapped to no column absent. Any other shape stops `discover` with "answered in a shape this tool does not understand".
+- [x] Sprint field detection by the custom type `com.pyxis.greenhopper.jira:gh-sprint`.
+- [x] Story point field detection: the custom type `com.pyxis.greenhopper.jira:jsw-story-points`, or a custom number field named "Story Points". A site with both, or a renamed field, needs `--story-point-field`.
 - [ ] The first-call messages: a real 401 or 403 from Jira names the credentials, and the corporate proxy's failures (TLS interception, a 407, a sign-in page in place of JSON) name the proxy and root-certificate trust.
-- [ ] Paging of the resolution list and the board's project list (`isLast`, `total`).
+- [x] Paging of the resolution list and the board's project list (`isLast`, `total`).
 
 Secrets, on Windows only (ticket 12):
 
@@ -108,3 +108,21 @@ Owner-confirmed checks, performed in a private PowerShell window with runtime fi
 - The owner checked bot/duplicate-account assignees and acknowledged that each account counts toward group size.
 
 Still open: the unchecked handover probes, particularly filtered versus unfiltered old changelog coverage and the Sprint-history warning's cause. No real Jira identifiers, responses, configuration, database, report, or secret values are included in this record.
+
+### 2026-11-30 - Second work-laptop session: the handed-over probes
+
+Read against the real site with plain API calls and a read-only look at the store, after a backfill of the build of the current `main`. No real identifiers are recorded here.
+
+- **`fieldIds` and old items:** the project's oldest issues (50, the oldest a little over a year old) were fetched from the bulk changelog with and without `fieldIds`. Every status, Sprint and story point item carries a field ID in both answers, and the filtered answer holds exactly the unfiltered answer's items of those three fields. The only items without a field ID are of other fields (parent, key, link, remote link, work log). On this site nothing is lost by the filter.
+- **History for every issue fetched:** 351 of the store's 442 issues have stored changes. The other 91 are all in one not-started status, and Jira's filtered bulk changelog holds no item for any of them: they have never changed in those fields.
+- **The Sprint-history warning:** it is on one issue. Jira wrote the same Sprint move twice, 16 seconds apart, by the same account: two history entries, each from sprint A to sprint B. The second entry's "from" disagrees with the first's "to", which is what the check reports. The tool's membership intervals for the issue are right (A, then B from the first entry). The data is Jira's, not a collection fault. Whether an exact repeat of the previous move should be read without a warning is a question for the owner; nothing was changed.
+- **Search:** `maxResults=5000` with named fields gave 100 issues and a next-page token; `ORDER BY updated ASC, id ASC` was accepted and gave the same order twice. The board's issues need 5 pages, far below the 2000-page limit.
+- **Quoted JQL dates:** both forms were accepted. The account's time zone is the team's, so it was not shown which zone Jira reads them in.
+- **Field list:** an array of 269 fields holding the configured Sprint field (`gh-sprint`) and story point field. One custom field is named exactly "Sprint", and one has the `gh-sprint` type.
+- **Story point history:** 80 items of the configured field, on 50 recently estimated issues. The number is always in `fromString`/`toString` as text, with `from`/`to` null. A first estimate has `fromString` null; a cleared estimate has `toString` empty. Numbers use a decimal point (`9.9` form), never a comma or a thousands separator. 6 items share a history entry with a status move.
+- **Old story point items:** none without a field ID on this site, so none is lost.
+- **Story point detection:** the site has both a `jsw-story-points` field and a custom number field named "Story Points", the configured one. `discover` needs `--story-point-field` here, as the box says for a site with both.
+- **Board configuration:** `columnConfig.columns[].statuses[].id` are strings, 13 statuses over 8 columns with no repeats. The 4 configured statuses that are on no column are absent from it.
+- **Paging:** the resolution search and the board's project list both answer with `startAt`, `maxResults`, `total`, `isLast` and `values`; with a small page the resolution search said `isLast` false.
+
+Still open: a 429 without `Retry-After` and an empty page with a token (not seen; not provoked), the tool's first-call messages through the proxy (a plain call with a wrong token got a 401 from Jira, but the tool's message was not looked at), and the three Windows secret store items.
