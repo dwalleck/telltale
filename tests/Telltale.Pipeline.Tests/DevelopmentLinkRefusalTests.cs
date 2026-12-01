@@ -361,6 +361,45 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    public async Task The_issue_at_which_the_read_of_the_pull_requests_alone_stops_has_its_line_that_says_they_were_kept()
+    {
+        // Owner decision D156, and review of ticket 09, finding 4: the kind that stops here alone. Three issues
+        // of sprint 41, each with a pull request Jira lists and no commit, read whole. Then Jira answers every
+        // pull request detail in a shape the tool does not read; its summaries list no commit, which is read.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+                .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+                .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+            github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(number), authored: Local(2026, 1, 6, 10));
+            pipeline.Jira.LinkPullRequest($"FAKE-{number}", FakeGitHub.PullRequestWebUrl(7400 + number));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentDetailPath, request => request.Query["dataType"] == "pullrequest",
+            StubHttpHandler.Json("""{"errors":[],"detail":[{"pullRequests":"Synthetic text of another shape"}]}"""));
+        const string Said = "Jira's development detail answered in a shape this tool does not understand (InvalidOperationException).";
+        string Kept(string key) =>
+            $"Jira: the pull requests among the development links of issue {pipeline.Jira.IdOf(key)} could not be read ({Said}): "
+            + "the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n";
+
+        // A backfill asks about all three again. Each keeps its pull request; the third is the third new
+        // failure in a row of the pull requests, and has its line as the first two have.
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            Kept("FAKE-1") + Kept("FAKE-2") + Kept("FAKE-3")
+            + $"{Said} It was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
+            + "The linked pull requests of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. "
+            + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: pull requests kept, commits read", "FAKE-2: pull requests kept, commits read", "FAKE-3: pull requests kept, commits read" });
+    }
+
+    [Test]
     public async Task The_issue_at_which_one_summary_failure_stops_both_kinds_has_one_line_that_says_what_became_of_each()
     {
         // Review of ticket 09, finding 4. Three issues of sprint 41, each with a pull request Jira lists and no
