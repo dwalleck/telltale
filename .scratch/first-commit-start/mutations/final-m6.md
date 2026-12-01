@@ -17,3 +17,4 @@ sprints both have commits that are not held, the line under the third and the fo
 `WhatWasReadTests.While_the_commits_are_not_held_for_an_issue_of_the_sprint_and_one_delivered_between_sprints_the_line_names_both_tables`
 pins it; it passed when first run, since the wording was built by ticket 08, so this mutation is its proof.
 - Verified 2026-11-29 at 3252510: red, 1 failed of 18 (Pipeline, filter /*/*/WhatWasReadTests/*); restored.
+- Verified 2026-11-30 at 0d942cc: red, 1 failed of 18 (Pipeline, filter /*/*/WhatWasReadTests/*); restored.
