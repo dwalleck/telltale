@@ -130,7 +130,7 @@ public class ActiveSprintDevelopmentLinkTests
             StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.NotFound));
         string Kept(string key) =>
             $"Jira: the development links of issue {pipeline.Jira.IdOf(key)} could not be read (Jira answered 404 (NotFound) to GET rest/dev-status/latest/issue/summary?issueId={pipeline.Jira.IdOf(key)}.): "
-            + "the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n";
+            + "the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n";
         const string BothUntil = "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n";
 
         // The next sync asks about all three again. Each keeps its link (D156), and the third new failure in a
@@ -169,8 +169,29 @@ public class ActiveSprintDevelopmentLinkTests
         pipeline.Error.GetStringBuilder().Clear();
         await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString()).Contains(
-            $"The read stopped at issue {fake3}: the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.");
+            $"The read stopped at issue {fake3}: the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.");
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-3 -> 7403" });
+    }
+
+    [Test]
+    public async Task When_Jira_refuses_an_unchanged_issue_of_the_active_sprint_for_which_it_listed_nothing_that_is_what_is_said_to_be_kept()
+    {
+        // Review of ticket 10, finding 2. FAKE-3 is in the active sprint, and Jira lists nothing for it. The
+        // next sync asks about it again (owner decision D159), and Jira refuses its summary: the store keeps its
+        // last read, which listed nothing, and says so, not that links or commits are kept.
+        await using var pipeline = new PipelineHarness();
+        AddActiveSprintWithFake3(pipeline);
+        await pipeline.RunAllAsync(["sync"]);
+        var fake3 = pipeline.Jira.IdOf("FAKE-3");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => true,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+        pipeline.Error.GetStringBuilder().Clear();
+
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(0);
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira: the development links of issue {fake3} could not be read (Jira answered 403 (Forbidden) to GET rest/dev-status/latest/issue/summary?issueId={fake3}.): "
+            + "that Jira listed no linked pull requests and no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n");
     }
 
     [Test]

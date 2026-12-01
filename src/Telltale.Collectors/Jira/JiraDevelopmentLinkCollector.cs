@@ -282,31 +282,33 @@ public sealed class JiraDevelopmentLinkCollector
             HeldOutcome KeepOrRemoveLinks()
             {
                 var held = knownLinks.GetValueOrDefault(issue.IssueId);
+                var listedAny = held is { PullRequestOutsideScope: true } || stored.PullRequestLinks.Any(link => link.IssueId == issue.IssueId);
                 if (held is not null && held.UnchangedSinceRead(issue))
                 {
                     reads.Add(held with { State = LinkReadStates.Kept, Attempt = place });
                     links.AddRange(stored.PullRequestLinks.Where(link => link.IssueId == issue.IssueId));
                     pullRequests.Kept();
-                    return HeldOutcome.Kept;
+                    return listedAny ? HeldOutcome.Kept : HeldOutcome.KeptNoneListed;
                 }
 
                 reads.Add(LinksRead(LinkReadStates.Failed));
-                return Removed(held?.State, held?.IssueUpdated, held is { PullRequestOutsideScope: true } || stored.PullRequestLinks.Any(link => link.IssueId == issue.IssueId));
+                return Removed(held?.State, held?.IssueUpdated, listedAny);
             }
 
             HeldOutcome KeepOrRemoveCommits()
             {
                 var held = knownCommits.GetValueOrDefault(issue.IssueId);
+                var listedAny = stored.CommitLinks.Any(link => link.IssueId == issue.IssueId);
                 if (held is not null && held.UnchangedSinceRead(issue))
                 {
                     commitReads.Add(held with { State = LinkReadStates.Kept, Attempt = place });
                     commitLinks.AddRange(stored.CommitLinks.Where(link => link.IssueId == issue.IssueId));
                     commits.Kept();
-                    return HeldOutcome.Kept;
+                    return listedAny ? HeldOutcome.Kept : HeldOutcome.KeptNoneListed;
                 }
 
                 commitReads.Add(CommitsRead(LinkReadStates.Failed));
-                return Removed(held?.State, held?.IssueUpdated, stored.CommitLinks.Any(link => link.IssueId == issue.IssueId));
+                return Removed(held?.State, held?.IssueUpdated, listedAny);
             }
 
             // What each kind's read of this issue came to: what its failure said, or that it was read.
@@ -490,6 +492,12 @@ public sealed class JiraDevelopmentLinkCollector
         /// <summary>Kept: the issue has not changed in Jira since it was read.</summary>
         Kept,
 
+        /// <summary>
+        /// Kept, and what was kept is a read that listed none of the kind: the store goes on holding that Jira
+        /// lists none, and no link or commit is said to be kept.
+        /// </summary>
+        KeptNoneListed,
+
         /// <summary>Removed: the issue changed in Jira since it was read.</summary>
         Removed,
 
@@ -545,6 +553,9 @@ public sealed class JiraDevelopmentLinkCollector
         return string.Join("; ", new[]
         {
             Any(HeldOutcome.Kept) ? $"the {Named(HeldOutcome.Kept)} the store held of it are kept, since the issue has not changed in Jira since they were read" : null,
+            Any(HeldOutcome.KeptNoneListed)
+                ? $"that Jira listed no {Named(HeldOutcome.KeptNoneListed).Replace(" and the ", " and no ", StringComparison.Ordinal)} of it is kept, since the issue has not changed in Jira since it last gave them"
+                : null,
             Any(HeldOutcome.Removed) ? $"the {Named(HeldOutcome.Removed)} the store held of it are removed, since the issue changed in Jira since they were read" : null,
             Any(HeldOutcome.RemovedNotKnownWhetherChanged)
                 ? $"the {Named(HeldOutcome.RemovedNotKnownWhetherChanged)} the store held of it are removed, since it is not known whether the issue changed in Jira since they were read"

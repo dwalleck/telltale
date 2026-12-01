@@ -97,7 +97,7 @@ public class DevelopmentLinkRefusalTests
         var refused = $"Jira answered 403 (Forbidden) to {SummaryRequest(fake2)}.";
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(changedSince
             ? $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync.\n"
-            : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n");
+            : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n");
 
         // The next sync asks about FAKE-2 again, and Jira refuses it again. Unchanged, it keeps what it held
         // once more; changed, the store holds nothing of it any more, and says so as it always has.
@@ -108,7 +108,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { changedSince ? "partial, pairs 1" : "complete, pairs 2" });
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(changedSince
             ? $"Jira: the development links of an issue could not be read ({refused}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n"
-            : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n");
+            : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n");
 
         // Once Jira answers, the next read reads FAKE-2 whole.
         refusing = false;
@@ -261,7 +261,7 @@ public class DevelopmentLinkRefusalTests
         string Refused(string key) => $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline.Jira.IdOf(key))}.";
         string Kept(string key) =>
             $"Jira: the development links of issue {pipeline.Jira.IdOf(key)} could not be read ({Refused(key)}): "
-            + "the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n";
+            + "the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n";
         const string BothUntil = "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n";
 
         // At the backfill each issue keeps what it held. The third is the third new failure in a row, and the
