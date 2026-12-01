@@ -461,6 +461,17 @@ public sealed record FirstCommitIssue(
     /// part for it, and only in the rows of the sprint the issue was delivered in.
     /// </summary>
     public bool CommitsNotHeld { get; init; }
+
+    /// <summary>
+    /// The pull requests Jira lists for the issue are held only through a read that failed and kept what the
+    /// store held, the issue not having changed since (<see cref="LinkReadStates.Kept"/>; owner decisions D154
+    /// and D156). The numbers rest on them, but they were not read at the issue's last read: a report does not
+    /// say of such an issue that its links were read again then.
+    /// </summary>
+    public bool LinksKept { get; init; }
+
+    /// <summary>The same of the commits Jira lists for the issue.</summary>
+    public bool CommitsKept { get; init; }
 }
 
 /// <summary>

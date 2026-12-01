@@ -113,7 +113,7 @@ public static class SprintReport
         if (derivedFrom.FirstCommitEvidenceBuilt)
         {
             var sources = await store.QueryViewsAsync<FirstCommitSourceRow>(
-                "SELECT sprint_id IS NULL AS in_no_sprint, source, state, source_state FROM first_commit_source_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY source_position, sprint_id IS NULL;",
+                "SELECT sprint_id IS NULL AS in_no_sprint, source, state, source_state, kept_issue_count FROM first_commit_source_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY source_position, sprint_id IS NULL;",
                 new { sprintId },
                 cancellationToken);
 
@@ -1197,12 +1197,16 @@ public static class SprintReport
     /// <summary>
     /// Whether what Jira lists of one kind is known to be as of each issue's last change, which the notes of
     /// owner decision D137 say: it is held for every issue in the report's rows (<see cref="HeldForEveryIssue"/>),
-    /// and something of it was read. Rows with no issue are held for every issue of theirs whatever was read,
-    /// so then it takes a last read of the kind that ended, over the whole store: of a kind never read, or
-    /// whose last read failed, nothing is said as of when it was read while no row has an issue.
+    /// each of them by a read of it that was not one that failed and kept what the store held (owner decisions
+    /// D154 and D156: such an issue is held, but was not read again at its last read, so the notes' "read
+    /// again" would not be true of it), and something of it was read. Rows with no issue are held for every
+    /// issue of theirs whatever was read, so then it takes a last read of the kind that ended, over the whole
+    /// store: of a kind never read, or whose last read failed, nothing is said as of when it was read while no
+    /// row has an issue.
     /// </summary>
     private static bool AsOfEachIssuesLastChange(IReadOnlyList<FirstCommitSourceRow> sources, string source, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints) =>
         HeldForEveryIssue(sources, source)
+        && sources.Where(row => row.Source == source).All(row => row.KeptIssueCount == 0)
         && (sprintRows.Concat(betweenSprints).Any(row => row.IssueCount > 0) || sources.Any(row => row.Source == source && row.SourceState == PullRequestCoverageStates.Read));
 
     /// <summary>
@@ -1638,6 +1642,8 @@ public static class SprintReport
         public string State { get; init; } = "";
         /// <summary>What the store holds of the source as a whole, the same for every sprint: one of <c>PullRequestCoverageStates</c>' four.</summary>
         public string SourceState { get; init; } = "";
+        /// <summary>For what Jira lists: how many issues of the rows hold it only through a read that failed and kept what the store held (owner decisions D154 and D156); 0 for a host.</summary>
+        public long KeptIssueCount { get; init; }
     }
 
     private sealed class DataQualityRow

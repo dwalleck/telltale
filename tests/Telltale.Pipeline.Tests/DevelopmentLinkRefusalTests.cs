@@ -43,9 +43,9 @@ public class DevelopmentLinkRefusalTests
     /// The example of ticket 09, on synthetic data: FAKE-1 and FAKE-2 are delivered in sprint 41 and their cycles
     /// start with a brief visit. Each has one pull request, which no key names: Jira lists it for the issue, and
     /// it gives the issue its first commit time, 23 hours before its first entry into a work status. Jira lists
-    /// no commit for either, unless a test adds one.
+    /// no commit for either, unless a test adds one. Gives the synthetic GitHub.
     /// </summary>
-    private static void AddTwoIssuesWhoseOnlyRouteIsAJiraLink(PipelineHarness pipeline)
+    private static FakeGitHub AddTwoIssuesWhoseOnlyRouteIsAJiraLink(PipelineHarness pipeline)
     {
         AddDefiningIssueWithoutAHost(pipeline);
         var github = FakeGitHub.For(pipeline);
@@ -55,6 +55,8 @@ public class DevelopmentLinkRefusalTests
             github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 8, 9)).Commit(Sha(number), authored: Local(2026, 1, 7, 12 + number));
             pipeline.Jira.LinkPullRequest($"FAKE-{number}", FakeGitHub.PullRequestWebUrl(7400 + number));
         }
+
+        return github;
     }
 
     [Test]
@@ -358,6 +360,49 @@ public class DevelopmentLinkRefusalTests
             ? $"Jira: the development links of issue {fake2} could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake2)}.): {Removed}"
             : $"The read stopped at issue {fake2}: {Removed}");
         await Assert.That(pipeline.Error.ToString()).DoesNotContain("since the issue changed in Jira");
+    }
+
+    [Test]
+    public async Task After_a_backfill_at_which_Jira_refused_an_unchanged_issue_the_report_does_not_say_that_every_issues_links_were_read_again()
+    {
+        // Review of ticket 09, finding 2. Both issues are read whole, and the section says how current Jira's
+        // links and commits are.
+        await using var pipeline = new PipelineHarness();
+        var github = AddTwoIssuesWhoseOnlyRouteIsAJiraLink(pipeline);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        const string LinksNote = "- Jira's development links are as of each issue's last change in Jira";
+        const string CommitsNote = "- The commits Jira lists are as of each issue's last change in Jira";
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(LinksNote).And.Contains(CommitsNote);
+
+        // Pull request 7405 is then linked to FAKE-2 in Jira, without moving its update time, and at a backfill
+        // Jira refuses FAKE-2's summary. FAKE-2 keeps what it held (owner decision D156), and 7405 is not seen.
+        github.AddPullRequest(7405, Accounts.AuthorOne, Local(2026, 1, 8, 10)).Commit(Sha(5), authored: Local(2026, 1, 7, 11));
+        pipeline.Jira.LinkPullRequest("FAKE-2", FakeGitHub.PullRequestWebUrl(7405));
+        var fake2 = pipeline.Jira.IdOf("FAKE-2");
+        var refusing = true;
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => refusing && request.Query["issueId"] == fake2,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+        await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(0);
+        await pipeline.RunAllAsync(["derive"], ["report", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<long>($"SELECT pr_number FROM jira_pull_request_link WHERE issue_id = '{fake2}'")).ToArray()).IsEquivalentTo(new[] { 7402L });
+
+        // The numbers rest on what FAKE-2 held, so the table says that both kinds are held for every issue.
+        // But FAKE-2's links and commits were not read again at the backfill, so neither note is written,
+        // and the metric view counts FAKE-2 as held through a read that kept what it held.
+        var afterTheBackfill = SectionOf(await pipeline.ReadReportAsync(41));
+        await Assert.That(afterTheBackfill)
+            .Contains("| Pull requests Jira lists | held for every issue | held for every issue |\n")
+            .And.Contains("| Commits Jira lists | held for every issue | held for every issue |\n");
+        await Assert.That(afterTheBackfill).DoesNotContain(LinksNote).And.DoesNotContain(CommitsNote);
+        const string Kept = "SELECT source || ': ' || kept_issue_count FROM first_commit_source_per_sprint WHERE sprint_id = '41' ORDER BY source_position";
+        await Assert.That((await pipeline.QueryAsync<string>(Kept)).ToArray()).IsEquivalentTo(new[] { "github: 0", "jira development links: 1", "jira commit links: 1" });
+
+        // Once Jira answers, the next read reads FAKE-2 whole, sees 7405, and both notes are written again.
+        refusing = false;
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        await Assert.That((await pipeline.QueryAsync<long>($"SELECT pr_number FROM jira_pull_request_link WHERE issue_id = '{fake2}' ORDER BY pr_number")).ToArray()).IsEquivalentTo(new[] { 7402L, 7405L });
+        await Assert.That(SectionOf(await pipeline.ReadReportAsync(41))).Contains(LinksNote).And.Contains(CommitsNote);
+        await Assert.That((await pipeline.QueryAsync<string>(Kept)).ToArray()).IsEquivalentTo(new[] { "github: 0", "jira development links: 0", "jira commit links: 0" });
     }
 
     [Test]

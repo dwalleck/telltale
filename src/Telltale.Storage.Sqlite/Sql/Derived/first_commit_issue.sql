@@ -54,6 +54,10 @@
 -- of their own (owner decision D142). Either makes read in part the rows of the sprint the issue was
 -- delivered in, or the rows of the issues delivered between sprints, and no other sprint's (owner decision
 -- D138): first_commit_source_per_sprint says so for each sprint.
+-- links_kept is 1 when the pull requests Jira lists for the issue are held only through a read that failed and
+-- kept what the store held, the issue not having changed since (jira_link_read.state 'kept'; owner decisions
+-- D154 and D156): the numbers rest on them, but they were not read at the issue's last read. commits_kept is
+-- the same of the commits Jira lists for it.
 CREATE TABLE first_commit_issue (
     issue_id                    TEXT PRIMARY KEY,
     first_work_entry            TEXT NULL,
@@ -71,5 +75,7 @@ CREATE TABLE first_commit_issue (
     candidate_lookup            TEXT NULL,
     candidate_search_whole      INTEGER NOT NULL,
     links_not_held              INTEGER NOT NULL,
-    commits_not_held            INTEGER NOT NULL
+    commits_not_held            INTEGER NOT NULL,
+    links_kept                  INTEGER NOT NULL,
+    commits_kept                INTEGER NOT NULL
 ) STRICT;
