@@ -290,7 +290,7 @@ public sealed class JiraDevelopmentLinkCollector
                 }
 
                 reads.Add(LinksRead(LinkReadStates.Failed));
-                return Removed(held?.State, held?.IssueUpdated);
+                return Removed(held?.State, held?.IssueUpdated, held is { PullRequestOutsideScope: true } || stored.PullRequestLinks.Any(link => link.IssueId == issue.IssueId));
             }
 
             HeldOutcome KeepOrRemoveCommits()
@@ -305,7 +305,7 @@ public sealed class JiraDevelopmentLinkCollector
                 }
 
                 commitReads.Add(CommitsRead(LinkReadStates.Failed));
-                return Removed(held?.State, held?.IssueUpdated);
+                return Removed(held?.State, held?.IssueUpdated, stored.CommitLinks.Any(link => link.IssueId == issue.IssueId));
             }
 
             // What each kind's read of this issue came to: what its failure said, or that it was read.
@@ -496,7 +496,7 @@ public sealed class JiraDevelopmentLinkCollector
         /// </summary>
         RemovedNotKnownWhetherChanged,
 
-        /// <summary>The store held none of it: never read, or its last read failed.</summary>
+        /// <summary>The store held none of it: never read, its last read failed, or its last read listed none of it.</summary>
         NoneHeld,
     }
 
@@ -506,9 +506,13 @@ public sealed class JiraDevelopmentLinkCollector
     /// </summary>
     private static bool LastReadFailed(string? state) => state is LinkReadStates.Failed or LinkReadStates.Kept;
 
-    /// <summary>What a failed read of a kind did to what the store held of it, when it was not kept: from the held row's state and the update time it was read at.</summary>
-    private static HeldOutcome Removed(string? state, DateTimeOffset? readAt) =>
-        state is null or LinkReadStates.Failed ? HeldOutcome.NoneHeld
+    /// <summary>
+    /// What a failed read of a kind did to what the store held of it, when it was not kept: from the held row's
+    /// state, the update time it was read at, and whether it listed anything (<paramref name="listedAny"/>). A
+    /// read that listed none of the kind leaves nothing to remove, and nothing is said to be removed.
+    /// </summary>
+    private static HeldOutcome Removed(string? state, DateTimeOffset? readAt, bool listedAny) =>
+        state is null or LinkReadStates.Failed || !listedAny ? HeldOutcome.NoneHeld
         : readAt is null ? HeldOutcome.RemovedNotKnownWhetherChanged
         : HeldOutcome.Removed;
 

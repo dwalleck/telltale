@@ -1003,7 +1003,7 @@ public class DevelopmentLinkCollectionTests
 
         // The console names the issue the read stopped at and says what became of what the store held of it.
         await Assert.That(pipeline.Error.ToString()).Contains(changedSince
-            ? $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are removed, since the issue changed in Jira since they were read. It is asked about again at the next sync."
+            ? $"The read stopped at issue {fake2}: the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync."
             : $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.");
 
         // Either way FAKE-2 is asked about again at the next read, which reads it whole.

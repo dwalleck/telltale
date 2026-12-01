@@ -94,7 +94,7 @@ public class DevelopmentLinkRefusalTests
         // The console names the issue whose answer failed and says what became of each kind the store held of it.
         var refused = $"Jira answered 403 (Forbidden) to {SummaryRequest(fake2)}.";
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(changedSince
-            ? $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests and the linked commits the store held of it are removed, since the issue changed in Jira since they were read. It is asked about again at the next sync.\n"
+            ? $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync.\n"
             : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n");
 
         // The next sync asks about FAKE-2 again, and Jira refuses it again. Unchanged, it keeps what it held
@@ -353,11 +353,36 @@ public class DevelopmentLinkRefusalTests
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits read", "FAKE-2: pull requests failed, commits failed" });
         await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { "partial, pairs 1" });
 
-        const string Removed = "the linked pull requests and the linked commits the store held of it are removed, since it is not known whether the issue changed in Jira since they were read. It is asked about again at the next sync.";
+        const string Removed = "the linked pull requests the store held of it are removed, since it is not known whether the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync.";
         await Assert.That(pipeline.Error.ToString()).Contains(answer == HttpStatusCode.Forbidden
             ? $"Jira: the development links of issue {fake2} could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake2)}.): {Removed}"
             : $"The read stopped at issue {fake2}: {Removed}");
         await Assert.That(pipeline.Error.ToString()).DoesNotContain("since the issue changed in Jira");
+    }
+
+    [Test]
+    public async Task When_the_store_held_a_read_that_listed_nothing_of_a_changed_issue_whose_answer_Jira_refuses_nothing_is_said_to_be_removed()
+    {
+        // Review of ticket 09, finding 6. FAKE-3 is delivered in sprint 41, and Jira lists nothing for it: its
+        // last read is one that listed no pull request and no commit. FAKE-3 then changes in Jira, and Jira
+        // refuses its summary. The store held nothing of it to remove, so nothing is said to be removed.
+        await using var pipeline = new PipelineHarness();
+        AddTwoIssuesWhoseOnlyRouteIsAJiraLink(pipeline);
+        AddIssueWithABriefStart(pipeline, "FAKE-3", firstWorkEntry: Local(2026, 1, 8, 14), delivered: DefiningDelivery);
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        pipeline.Jira.Issues.Single(issue => issue.Key == "FAKE-3").Reestimated(Local(2026, 1, 20, 9), 3);
+        var fake3 = pipeline.Jira.IdOf("FAKE-3");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, request => request.Query["issueId"] == fake3,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic refusal"],"errors":{}}""", HttpStatusCode.Forbidden));
+
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(0);
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira: the development links of an issue could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake3)}.). "
+            + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n");
+        await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
+            .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits read", "FAKE-2: pull requests read, commits read", "FAKE-3: pull requests failed, commits failed" });
     }
 
     [Test]
