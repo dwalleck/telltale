@@ -410,7 +410,8 @@ public sealed class JiraDevelopmentLinkCollector
             // Of what could not be read of the issue, what the store held is kept or removed, and that is
             // said: of both kinds in one line when one failure took both, and of each for itself otherwise.
             // Of a kind that stops here and of which the store held nothing, nothing is said yet: the read's
-            // own message says what stopped it.
+            // own message says what stopped it. But where one failure took both and the store held something
+            // of either, the issue's line says what became of each kind.
             var (linksAtFailure, commitsAtFailure) = (HeldOutcome.NotWanted, HeldOutcome.NotWanted);
             var (linksSaid, commitsSaid) = (false, false);
             if (linksFailure is not null)
@@ -425,7 +426,8 @@ public sealed class JiraDevelopmentLinkCollector
                 commitsSaid = !commits.Failed(issue, commitsFailure) || commitsAtFailure != HeldOutcome.NoneHeld;
             }
 
-            if (linksSaid && commitsSaid && linksFailure == commitsFailure)
+            if (linksFailure is not null && linksFailure == commitsFailure
+                && ((linksSaid && commitsSaid) || linksAtFailure != HeldOutcome.NoneHeld || commitsAtFailure != HeldOutcome.NoneHeld))
             {
                 storedWithout.Add(linksAtFailure == HeldOutcome.NoneHeld && commitsAtFailure == HeldOutcome.NoneHeld
                     ? $"Jira: the development links of an issue could not be read ({linksFailure}). "

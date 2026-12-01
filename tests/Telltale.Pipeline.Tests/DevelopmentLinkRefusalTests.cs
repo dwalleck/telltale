@@ -361,6 +361,48 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    public async Task The_issue_at_which_one_summary_failure_stops_both_kinds_has_one_line_that_says_what_became_of_each()
+    {
+        // Review of ticket 09, finding 4. Three issues of sprint 41, each with a pull request Jira lists and no
+        // commit, read whole. All three change in Jira, and Jira answers every summary with 404. At the third,
+        // both kinds stop: its pull request is removed, and it held no commit, so its commits are said only on
+        // its own line.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        TurnOn(pipeline);
+        var github = FakeGitHub.For(pipeline);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.AddIssue($"FAKE-{number}", Local(2026, 1, 5, 9)).AssignedTo(People.One).InSprints(41)
+                .Moved(Local(2026, 1, 6, 9), Workflow.Development)
+                .Moved(Local(2026, 1, 8, 9), Workflow.Done);
+            github.AddPullRequest(7400 + number, Accounts.AuthorOne, Local(2026, 1, 6, 12)).Commit(Sha(number), authored: Local(2026, 1, 6, 10));
+            pipeline.Jira.LinkPullRequest($"FAKE-{number}", FakeGitHub.PullRequestWebUrl(7400 + number));
+        }
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        foreach (var number in new[] { 1, 2, 3 })
+        {
+            pipeline.Jira.Issues.Single(issue => issue.Key == $"FAKE-{number}").Reestimated(Local(2026, 1, 20, 9 + number), 3);
+        }
+
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentSummaryPath, _ => true,
+            StubHttpHandler.Json("""{"errorMessages":["Synthetic message"],"errors":{}}""", HttpStatusCode.NotFound));
+        string Refused(string key) => $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline.Jira.IdOf(key))}.";
+        string Removed(string key) =>
+            $"Jira: the development links of issue {pipeline.Jira.IdOf(key)} could not be read ({Refused(key)}): "
+            + "the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync.\n";
+
+        pipeline.Error.GetStringBuilder().Clear();
+        await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            Removed("FAKE-1") + Removed("FAKE-2") + Removed("FAKE-3")
+            + $"{Refused("FAKE-3")} It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            + "The development links of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. "
+            + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
+    }
+
+    [Test]
     public async Task When_the_store_held_a_read_that_listed_nothing_of_a_changed_issue_whose_answer_Jira_refuses_nothing_is_said_to_be_removed()
     {
         // Review of ticket 09, finding 6. FAKE-3 is delivered in sprint 41, and Jira lists nothing for it: its
