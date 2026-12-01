@@ -107,6 +107,7 @@ public static class FirstCommitEvidence
         var sharedCommits = SharedCommitCandidates.Of(raw, repositoriesByHost);
         var commits = raw.PullRequestCommits.ToLookup(commit => (commit.Host, commit.Repository, commit.Number));
         var linkReads = raw.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
+        var commitReads = raw.IssueCommitReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
         var issues = new List<FirstCommitIssue>();
         var pullRequests = new List<FirstCommitPullRequest>();
         var candidateRows = new List<FirstCommitCandidate>();
@@ -227,6 +228,12 @@ public static class FirstCommitEvidence
                 // decisions D138 and D142): the view makes of it what the issue's own sprint rests on.
                 LinksNotHeld = linksMatchedElsewhere || !(linkReads.TryGetValue(issue.IssueId, out var linksRead) && linksRead.IsHeldFor(issue)),
                 CommitsNotHeld = !sharedCommits.CommitsCurrentFor(issue),
+
+                // Held, but only because a read of the issue that failed kept what the store held (owner
+                // decisions D154 and D156): not read at its last read, which the report's notes on how
+                // current the links are must not claim.
+                LinksKept = !linksMatchedElsewhere && linkReads.GetValueOrDefault(issue.IssueId) is { State: LinkReadStates.Kept } keptLinks && keptLinks.IsHeldFor(issue),
+                CommitsKept = commitReads.GetValueOrDefault(issue.IssueId) is { State: LinkReadStates.Kept } keptCommits && keptCommits.IsHeldFor(issue),
             });
             issueRoutes.AddRange(attributed.RoutesNaming(issue.IssueId).Select(route => new FirstCommitIssueRoute(issue.IssueId, route)));
 

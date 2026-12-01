@@ -18,7 +18,8 @@ jobs:
   test:
     name: "Build and test (${{ matrix.os }})"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    # The Windows job takes 16 to 18 minutes since the first-commit evidence; 20 cancelled one run.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

@@ -45,6 +45,11 @@
 -- issues it asked about, owner decisions D140 and D145), which a report says beside what the sprint's rows
 -- rest on (owner decision D121).
 --
+-- kept_issue_count is, for the pull requests Jira lists and for the commits it lists, how many issues in the
+-- rows hold them only through a read that failed and kept what the store held, the issue not having changed
+-- since (first_commit_issue.links_kept, .commits_kept; owner decisions D154 and D156). Such an issue is held,
+-- and leaves state 'read', but what it holds was not read at its last read. It is 0 for a pull request host.
+--
 -- Only under 'read' in every row of a sprint but that of the commits is an issue without an attributed pull
 -- request an issue the sources were searched for: first_commit_evidence_per_sprint.coverage is 'complete'
 -- exactly then, and its commit_link_coverage is 'complete' exactly when the row of the commits is 'read'.
@@ -57,7 +62,8 @@ WITH counted_in AS (
     SELECT CAST(NULL AS TEXT), CAST(NULL AS TEXT)
 ),
 not_held AS (
-    SELECT c.delivery_sprint_id AS sprint_id, MAX(e.links_not_held) AS links, MAX(e.commits_not_held) AS commits
+    SELECT c.delivery_sprint_id AS sprint_id, MAX(e.links_not_held) AS links, MAX(e.commits_not_held) AS commits,
+           SUM(e.links_kept) AS links_kept, SUM(e.commits_kept) AS commits_kept
     FROM first_commit_issue e
     JOIN issue_cycle c ON c.issue_id = e.issue_id
     GROUP BY c.delivery_sprint_id
@@ -72,7 +78,12 @@ SELECT w.sprint_id,
            WHEN s.collect_from IS NOT NULL AND (w.sprint_id IS NULL OR w.started < s.collect_from) THEN 'from a start date'
            ELSE 'read'
        END AS state,
-       s.state AS source_state
+       s.state AS source_state,
+       CASE s.source
+           WHEN 'jira development links' THEN COALESCE(n.links_kept, 0)
+           WHEN 'jira commit links' THEN COALESCE(n.commits_kept, 0)
+           ELSE 0
+       END AS kept_issue_count
 FROM counted_in w
 CROSS JOIN first_commit_source s
 LEFT JOIN not_held n ON n.sprint_id IS w.sprint_id;

@@ -410,7 +410,7 @@ public class IssueAttributionRoutesTests
         // The message names the request, and with it Jira's internal ID of the issue: digits, as derive's
         // lines on changelog anomalies give them. That is the one thing of the issue it holds.
         await Assert.That(said).IsEqualTo(
-            $"Jira: the development links of an issue could not be read (Jira answered 403 (Forbidden) to GET rest/dev-status/latest/issue/summary?issueId={second}.). "
+            $"Jira: the development links of issue {second} could not be read (Jira answered 403 (Forbidden) to GET rest/dev-status/latest/issue/summary?issueId={second}.). "
             + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n");
 
         // Neither stream, the report nor what query prints holds a key, a pull request's number, a commit,

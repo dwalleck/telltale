@@ -252,8 +252,10 @@ public sealed class SqliteStore : ITelltaleStore
         // gone (deleted, out of scope, or not fetched again by a backfill) go with it. After a backfill
         // every issue is to be asked about again, as a backfill asks for everything: the links read before
         // stay until then, and their rows say that they were read before it, keeping the issue's update
-        // time they were read at, so that a read that gives up at the issue can tell whether it has changed
-        // since (owner decision D154).
+        // time they were read at, so that a read that gives up at the issue, or whose answer Jira refuses, can
+        // tell whether it has changed since (owner decisions D154 and D156). A kept row says that it was kept
+        // before it, so that the backfill's read still asks about it after the others and does not count its
+        // failing again toward three in a row (owner decision D160).
         await connection.ExecuteAsync(Command(
             cancellationToken,
             """
@@ -267,7 +269,10 @@ public sealed class SqliteStore : ITelltaleStore
         {
             await connection.ExecuteAsync(Command(
                 cancellationToken,
-                "UPDATE jira_link_read SET state = 'read before backfill' WHERE state IN ('read', 'kept'); UPDATE jira_commit_read SET state = 'read before backfill' WHERE state IN ('read', 'kept');",
+                """
+                UPDATE jira_link_read SET state = CASE state WHEN 'kept' THEN 'kept before backfill' ELSE 'read before backfill' END WHERE state IN ('read', 'kept');
+                UPDATE jira_commit_read SET state = CASE state WHEN 'kept' THEN 'kept before backfill' ELSE 'read before backfill' END WHERE state IN ('read', 'kept');
+                """,
                 transaction: transaction));
         }
 
@@ -878,20 +883,20 @@ public sealed class SqliteStore : ITelltaleStore
             transaction,
             """
             INSERT INTO first_commit_issue (issue_id, first_work_entry, attributed_pr_count, opened_by_delivery_pr_count, first_commit, reason, commit_predates_creation, commit_after_delivery, work_observed_by, offset_days,
-                                            linked_commit_count, candidate_pr_count, corroborating_pr_count, candidate_lookup, candidate_search_whole, links_not_held, commits_not_held)
+                                            linked_commit_count, candidate_pr_count, corroborating_pr_count, candidate_lookup, candidate_search_whole, links_not_held, commits_not_held, links_kept, commits_kept)
             VALUES (@issueId, @firstWorkEntry, @attributed, @openedByDelivery, @firstCommit, @reason, @commitPredatesCreation, @commitAfterDelivery, @workObservedBy, @offsetDays,
-                    @linkedCommits, @candidates, @corroborating, @candidateLookup, @candidateSearchWhole, @linksNotHeld, @commitsNotHeld);
+                    @linkedCommits, @candidates, @corroborating, @candidateLookup, @candidateSearchWhole, @linksNotHeld, @commitsNotHeld, @linksKept, @commitsKept);
             """,
             [
                 "@issueId", "@firstWorkEntry", "@attributed", "@openedByDelivery", "@firstCommit", "@reason", "@commitPredatesCreation", "@commitAfterDelivery", "@workObservedBy", "@offsetDays",
-                "@linkedCommits", "@candidates", "@corroborating", "@candidateLookup", "@candidateSearchWhole", "@linksNotHeld", "@commitsNotHeld",
+                "@linkedCommits", "@candidates", "@corroborating", "@candidateLookup", "@candidateSearchWhole", "@linksNotHeld", "@commitsNotHeld", "@linksKept", "@commitsKept",
             ],
             derived.FirstCommitIssues.Select(issue => new object?[]
             {
                 issue.IssueId, StoredTime.ToStored(issue.FirstWorkEntry), (long)issue.AttributedPullRequests, (long)issue.OpenedByDelivery, StoredTime.ToStored(issue.FirstCommit),
                 issue.Reason, issue.CommitPredatesCreation ? 1L : 0L, issue.CommitAfterDelivery ? 1L : 0L, StoredTime.ToStored(issue.WorkObservedBy), issue.OffsetDays,
                 (long)issue.LinkedCommits, (long)issue.CandidatePullRequests, (long)issue.CorroboratingPullRequests, issue.CandidateLookup, issue.CandidateSearchWhole ? 1L : 0L,
-                issue.LinksNotHeld ? 1L : 0L, issue.CommitsNotHeld ? 1L : 0L,
+                issue.LinksNotHeld ? 1L : 0L, issue.CommitsNotHeld ? 1L : 0L, issue.LinksKept ? 1L : 0L, issue.CommitsKept ? 1L : 0L,
             }),
             cancellationToken);
 

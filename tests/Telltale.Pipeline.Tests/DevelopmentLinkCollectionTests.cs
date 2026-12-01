@@ -36,8 +36,8 @@ public class DevelopmentLinkCollectionTests
 
     /// <summary>What the section says of how current Jira's links are (owner decision D137), where it is known that they were read.</summary>
     private const string LinksAsOfTheLastChange =
-        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
-        + "A pull request linked to an issue without moving that time is seen at the next backfill.\n";
+        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+        + "A pull request linked to an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: one linked after the issue's sprint has closed can wait for it.\n";
 
     /// <summary>The whole line on a sprint's rows that do not rest on sources that were all read: every sentence of it has to be true when Jira's links are the one source not read.</summary>
     private const string SourcesNotAllReadWhole =
@@ -77,11 +77,11 @@ public class DevelopmentLinkCollectionTests
     private static string SummaryRequest(PipelineHarness pipeline, string key) => $"GET rest/dev-status/latest/issue/summary?issueId={pipeline.Jira.IdOf(key)}";
 
     /// <summary>What is said of an issue of which the pull requests alone could not be read: its commits were (owner decision D142).</summary>
-    private static string StoredWithoutPullRequests(string because) =>
-        $"Jira: the pull requests among the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
+    private static string StoredWithoutPullRequests(string issueId, string because) =>
+        $"Jira: the pull requests among the development links of issue {issueId} could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
 
-    private static string StoredWithoutLinks(string because) =>
-        $"Jira: the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
+    private static string StoredWithoutLinks(string issueId, string because) =>
+        $"Jira: the development links of issue {issueId} could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
 
     [Test]
     public async Task When_the_endpoint_for_development_links_is_gone_the_read_stops_as_failed_and_everything_else_is_read_stored_and_reported()
@@ -97,9 +97,9 @@ public class DevelopmentLinkCollectionTests
         // The third issue in a row is the endpoint failing, not an issue: the read stops, and the command fails with its message.
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-1")}.")
-            + StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-2")}.")
-            + $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}. It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            StoredWithoutLinks(pipeline.Jira.IdOf("FAKE-1"), $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-1")}.")
+            + StoredWithoutLinks(pipeline.Jira.IdOf("FAKE-2"), $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-2")}.")
+            + $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}. Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose development links could not be read, so the read was stopped. "
             + "The development links of 0 of 5 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Count).IsEqualTo(3);
@@ -133,7 +133,7 @@ public class DevelopmentLinkCollectionTests
             pipeline.Error.GetStringBuilder().Clear();
             await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).EndsWith(
-                StoredWithoutLinks($"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}.")
+                StoredWithoutLinks(pipeline.Jira.IdOf("FAKE-3"), $"Jira answered 404 (NotFound) to {SummaryRequest(pipeline, "FAKE-3")}.")
                 + "Jira was asked for the development links of 5 issues and gave none of them, so the read of them failed. "
                 + "Each is stored without its links and is asked about again at the next sync. "
                 + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
@@ -217,7 +217,7 @@ public class DevelopmentLinkCollectionTests
         var pullRequestsAlone = how is "a tool it cannot be asked under" or "pull requests counted and no tool named" or "no pull request where the summary counted one"
             or "a pull request without an address" or "an address in the configured repository that is no pull request's";
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(pullRequestsAlone ? StoredWithoutPullRequests(said) : StoredWithoutLinks(said));
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(pullRequestsAlone ? StoredWithoutPullRequests(second, said) : StoredWithoutLinks(second, said));
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: read, outside 0", "FAKE-2: failed, outside 0", "FAKE-3: read, outside 0" });
         await Assert.That((await pipeline.QueryAsync<string>(Links)).ToArray()).IsEquivalentTo(new[] { "FAKE-1 -> 7401", "FAKE-3 -> 7403" });
         await Assert.That((await pipeline.QueryAsync<string>(Source)).ToArray()).IsEquivalentTo(new[] { "read" });
@@ -618,7 +618,7 @@ public class DevelopmentLinkCollectionTests
         pipeline.Error.GetStringBuilder().Clear();
         await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            StoredWithoutLinks($"Jira answered 403 (Forbidden) to {SummaryRequest(pipeline, "FAKE-3")}.")
+            StoredWithoutLinks(pipeline.Jira.IdOf("FAKE-3"), $"Jira answered 403 (Forbidden) to {SummaryRequest(pipeline, "FAKE-3")}.")
             + $"Jira answered 401 (Unauthorized) to {SummaryRequest(pipeline, "FAKE-1")}. "
             + "The development links of 2 of 4 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed. "
@@ -792,7 +792,7 @@ public class DevelopmentLinkCollectionTests
         // says so, the issue is stored without its links, and its sprint's rows are read in part.
         await Assert.That(exit).IsEqualTo(0);
         await Assert.That(pipeline.Error.ToString()).Contains(
-            "Jira: the pull requests among the development links of an issue could not be read (Jira's development detail answered in a shape this tool does not understand (FormatException).). "
+            $"Jira: the pull requests among the development links of issue {pipeline.Jira.IdOf("FAKE-1")} could not be read (Jira's development detail answered in a shape this tool does not understand (FormatException).). "
             + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.");
         await Assert.That((await pipeline.QueryAsync<string>(LinkReads)).ToArray()).IsEquivalentTo(new[] { "FAKE-1: failed, outside 0" });
         await Assert.That(await pipeline.QueryAsync<string>(Links)).IsEmpty();
@@ -1003,8 +1003,8 @@ public class DevelopmentLinkCollectionTests
 
         // The console names the issue the read stopped at and says what became of what the store held of it.
         await Assert.That(pipeline.Error.ToString()).Contains(changedSince
-            ? $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are removed, since the issue changed in Jira since they were read. It is asked about again at the next sync."
-            : $"The read stopped at issue {fake2}: the linked pull requests and the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.");
+            ? $"The read stopped at issue {fake2}: the linked pull requests the store held of it are removed, since the issue changed in Jira since they were read; it is stored without its linked commits. It is asked about again at the next sync."
+            : $"The read stopped at issue {fake2}: the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.");
 
         // Either way FAKE-2 is asked about again at the next read, which reads it whole.
         givingUp = false;
