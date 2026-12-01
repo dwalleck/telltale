@@ -62,7 +62,7 @@ The riskiest single answer is its step 4c: the shape of Jira Cloud's answer for 
 
 [`first-commit-jira-link-update-check.md`](first-commit-jira-link-update-check.md). Part 1 only reads. Part 2 opens and closes one draft pull request, and part 3 pushes one commit to a throwaway branch, each against an issue you may change freely.
 
-The tool reads an issue's development links again only when the issue's update time moves (D137). If linking does not move it, a link made after an issue's last change waits for a `backfill`. Bring back its answer table.
+The tool read an issue's development links again only when the issue's update time moved (D137; after this check, D159 added every issue of the active sprint at every sync). If linking does not move it, a link made after an issue's last change waits for a `backfill`. Bring back its answer table.
 
 ## 4. Leftovers of the first Jira run
 

@@ -4,6 +4,7 @@ using Telltale.Collectors.Http;
 using Telltale.Core;
 using Telltale.Core.Configuration;
 using Telltale.Core.Evidence;
+using Telltale.Core.Intervals;
 using Telltale.Core.Secrets;
 using Telltale.Core.Storage;
 
@@ -98,7 +99,7 @@ public sealed class JiraDevelopmentLinkCollector
         /// <summary>What a message calls the kind when it speaks of it alone.</summary>
         public string Name => name;
 
-        /// <summary>How many issues the read was to ask about this kind: those the store does not hold it of as they are now.</summary>
+        /// <summary>How many issues the read was to ask about this kind: those the store does not hold it of as they are now, and those of the active sprint.</summary>
         public int ToRead { get; set; }
 
         /// <summary>
@@ -138,7 +139,7 @@ public sealed class JiraDevelopmentLinkCollector
 
         public bool IsCurrentFor(RawIssue issue) => isCurrent(issue);
 
-        /// <summary>Whether the kind is to be asked for of this issue now: the store does not hold it as the issue is, and the kind has not stopped.</summary>
+        /// <summary>Whether the kind is to be asked for of this issue now: the store does not hold it as the issue is, or the issue is of the active sprint, and the kind has not stopped.</summary>
         public bool Wanted(RawIssue issue) => StoppedBy is null && !isCurrent(issue);
 
         /// <summary>Records that Jira gave the kind of the issue when it was asked for it.</summary>
@@ -173,9 +174,11 @@ public sealed class JiraDevelopmentLinkCollector
     /// Asks Jira about every issue in <paramref name="stored"/> of which the store does not hold its pull
     /// request links or its commits as they are now: an issue never asked about, one of which either could
     /// not be read, one that changed since they were read, and every issue after a backfill
-    /// (<see cref="RawIssueLinkRead.IsCurrentFor"/>, <see cref="RawIssueCommitRead.IsCurrentFor"/>). An
-    /// issue is asked only for what the store lacks of it. Under another scope than the stored links were
-    /// matched against, that is everything of every issue, and the batch replaces what the store holds.
+    /// (<see cref="RawIssueLinkRead.IsCurrentFor"/>, <see cref="RawIssueCommitRead.IsCurrentFor"/>); and
+    /// about every issue of the active sprint, for both, whatever the store holds of it (owner decision
+    /// D159). An issue of no active sprint is asked only for what the store lacks of it. Under another scope
+    /// than the stored links were matched against, that is everything of every issue, and the batch replaces
+    /// what the store holds.
     /// </summary>
     /// <remarks>
     /// The pull request links and the commits are two reads that share the issue's summary request (owner
@@ -215,13 +218,22 @@ public sealed class JiraDevelopmentLinkCollector
         var replaces = stored.DevelopmentLinkSource is { } source && source.Scope != scope;
         var knownLinks = replaces ? [] : stored.IssueLinkReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
         var knownCommits = replaces ? [] : stored.IssueCommitReads.ToDictionary(read => read.IssueId, StringComparer.Ordinal);
+
+        // Every issue of the active sprint is asked about at every sync, whatever the store holds of it (owner
+        // decision D159): Jira does not move an issue's update time when a pull request or a commit is linked
+        // to it. The active sprint is the board's sprint whose state is active as this command read the
+        // board's sprints: Jira's batch, stored before this step, wrote the state of every sprint the board
+        // lists. An issue is in it when its Sprint field lists it; one stored before that field was fetched is
+        // in no sprint that is known.
+        var activeSprintIds = stored.Sprints.Where(sprint => sprint.State == SprintStates.Active).Select(sprint => sprint.SprintId).ToHashSet(StringComparer.Ordinal);
+        bool InTheActiveSprint(RawIssue issue) => activeSprintIds.Count > 0 && SprintMembership.ParseSprintIds(issue.SprintIds).Overlaps(activeSprintIds);
         var pullRequests = new Kind(
             "linked pull requests",
-            issue => knownLinks.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue),
+            issue => !InTheActiveSprint(issue) && knownLinks.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue),
             issue => LastReadFailed(knownLinks.GetValueOrDefault(issue.IssueId)?.State));
         var commits = new Kind(
             "linked commits",
-            issue => knownCommits.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue),
+            issue => !InTheActiveSprint(issue) && knownCommits.TryGetValue(issue.IssueId, out var read) && read.IsCurrentFor(issue),
             issue => LastReadFailed(knownCommits.GetValueOrDefault(issue.IssueId)?.State));
         // An issue whose last read failed of either kind, with or without what the store held kept (owner decisions D154 and D156).
         bool FailedBefore(RawIssue issue) => pullRequests.FailedBefore(issue) || commits.FailedBefore(issue);

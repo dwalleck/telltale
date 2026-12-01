@@ -104,13 +104,13 @@ public class WhatWasReadTests
 
     /// <summary>What the section says of how current the pull requests Jira lists are (owner decision D137), where they are held for every issue in the report's rows.</summary>
     private const string LinksAsOfTheLastChange =
-        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
-        + "A pull request linked to an issue without moving that time is seen at the next backfill.\n";
+        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+        + "A pull request linked to an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: one linked after the issue's sprint has closed can wait for it.\n";
 
     /// <summary>The same of the commits Jira lists, where both are held for every issue in the report's rows.</summary>
     private const string CommitsAsOfTheLastChange =
-        "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
-        + "A commit that names an issue without moving that time is seen at the next backfill.\n";
+        "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+        + "A commit that names an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: one made after the issue's sprint has closed can wait for it.\n";
 
     private static string NotHeldForEveryIssue(string what) =>
         $"- {what} are not held for every issue: for an issue in the column's rows Jira did not give them when it was asked, or they were not asked for since the issue was fetched or last changed, or since the configured repositories or a host's address changed. "

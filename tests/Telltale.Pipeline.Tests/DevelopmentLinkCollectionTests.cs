@@ -36,8 +36,8 @@ public class DevelopmentLinkCollectionTests
 
     /// <summary>What the section says of how current Jira's links are (owner decision D137), where it is known that they were read.</summary>
     private const string LinksAsOfTheLastChange =
-        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
-        + "A pull request linked to an issue without moving that time is seen at the next backfill.\n";
+        "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+        + "A pull request linked to an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: one linked after the issue's sprint has closed can wait for it.\n";
 
     /// <summary>The whole line on a sprint's rows that do not rest on sources that were all read: every sentence of it has to be true when Jira's links are the one source not read.</summary>
     private const string SourcesNotAllReadWhole =

@@ -116,13 +116,21 @@ public static class SprintReport
                 "SELECT sprint_id IS NULL AS in_no_sprint, source, state, source_state FROM first_commit_source_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY source_position, sprint_id IS NULL;",
                 new { sprintId },
                 cancellationToken);
+
+            // Whether a sprint of the board was active when Jira was last read: the store holds the state each
+            // sprint had then, and the read of Jira's development links that followed asked about every issue
+            // of such a sprint (owner decision D159).
+            var aSprintIsActive = (await store.QueryViewsAsync<string>(
+                "SELECT sprint_id FROM delivered_per_sprint WHERE state = @active LIMIT 1;",
+                new { active = SprintStates.Active },
+                cancellationToken)).Count > 0;
             AppendFirstCommitEvidence(report, await store.QueryViewsAsync<FirstCommitEvidenceRow>(
                 "SELECT sprint_id IS NULL AS in_no_sprint, population, coverage, issue_count, attributed_issue_count, opened_by_delivery_issue_count, first_commit_issue_count, commit_predates_creation_issue_count, commit_after_delivery_issue_count, work_observed_issue_count, pair_count, median_offset_hours, commit_before_entry_count, commit_at_entry_count, commit_after_entry_count, commit_link_coverage, single_candidate_issue_count, multiple_candidates_issue_count, no_candidate_issue_count, candidate_lookup_incomplete_issue_count, candidate_corroborates_issue_count, more_candidates_possible_issue_count, "
                 + "no_first_commit_issue_count, no_match_issue_count, no_match_search_incomplete_issue_count, outside_scope_issue_count, candidate_only_issue_count, conflicting_attribution_issue_count, post_delivery_only_issue_count, ambiguous_first_pr_issue_count, missing_history_issue_count, unusable_date_issue_count, commits_could_change_reason_issue_count, "
                 + "key_in_branch_issue_count, key_in_title_issue_count, jira_link_issue_count, any_route_issue_count "
                 + "FROM first_commit_evidence_per_sprint WHERE sprint_id = @sprintId OR sprint_id IS NULL ORDER BY sprint_id IS NULL, population_position;",
                 new { sprintId },
-                cancellationToken), sources, derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence);
+                cancellationToken), sources, derivedFrom.IssueTypesLeftOutOfFirstCommitEvidence, aSprintIsActive);
         }
 
         var quality = await ReadDataQualityAsync(store, cancellationToken);
@@ -647,7 +655,11 @@ public static class SprintReport
     /// first row's name, a line under the tables and the line on the second table say so. With 0 none of
     /// them speaks of types.
     /// </param>
-    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut)
+    /// <param name="aSprintIsActive">
+    /// Whether a sprint of the board was active when Jira was last read: the notes on how current Jira's links
+    /// are then say what is known of an issue of that sprint (owner decision D159).
+    /// </param>
+    private static void AppendFirstCommitEvidence(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> rows, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut, bool aSprintIsActive)
     {
         const string View = "first_commit_evidence_per_sprint";
         var sprintRows = rows.Where(row => row.InNoSprint == 0).ToList();
@@ -700,8 +712,8 @@ public static class SprintReport
         AppendFirstCommitOffset(report, sprintRows, betweenSprints);
         AppendFirstCommitSourcesNotRead(report, sprintRows);
         AppendFirstCommitBetweenSprintsNotRead(report, betweenSprints);
-        AppendFirstCommitEvidenceExplained(report, sprintRows, betweenSprints, sources);
-        AppendFirstCommitCandidates(report, sprintRows, betweenSprints, sources, issueTypesLeftOut);
+        AppendFirstCommitEvidenceExplained(report, sprintRows, betweenSprints, sources, aSprintIsActive);
+        AppendFirstCommitCandidates(report, sprintRows, betweenSprints, sources, issueTypesLeftOut, aSprintIsActive);
         AppendFirstCommitReasons(report, sprintRows, betweenSprints, issueTypesLeftOut);
         AppendFirstCommitRoutes(report, sprintRows, betweenSprints, issueTypesLeftOut);
         AppendFirstCommitSources(report, sources);
@@ -958,7 +970,7 @@ public static class SprintReport
     /// and nothing of any one issue. Both tables are written also when no issue has such a commit, as the
     /// second table is written when it has no issue.
     /// </summary>
-    private static void AppendFirstCommitCandidates(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut)
+    private static void AppendFirstCommitCandidates(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources, int issueTypesLeftOut, bool aSprintIsActive)
     {
         report.Append("\n### Commits Jira lists for an issue\n");
         foreach (var (delivered, table) in new[]
@@ -1037,10 +1049,14 @@ public static class SprintReport
             // issue in the report's rows (owner decision D137, which speaks of what Jira links to an issue):
             // while they are not, the line above and the table of sources say that instead. The sentence
             // says the same of the links to pull requests, so they have to be held as well: the two are read
-            // apart (owner decision D142), and one can have failed while the other was read.
+            // apart (owner decision D142), and one can have failed while the other was read. The issues of the
+            // active sprint are read at every sync (owner decision D159), as the links' note says.
             .Append(AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraCommitLinks, sprintRows, betweenSprints) && AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraDevelopmentLinks, sprintRows, betweenSprints)
-                ? "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are: they are read again for an issue when its update time has moved, and for every issue at a backfill. "
-                    + "A commit that names an issue without moving that time is seen at the next backfill.\n"
+                ? "- The commits Jira lists are as of each issue's last change in Jira, as its links to pull requests are"
+                    + (aSprintIsActive ? ", and those of an issue of the active sprint as of the last sync or backfill that read them" : "")
+                    + ": they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+                    + "A commit that names an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: "
+                    + "one made after the issue's sprint has closed can wait for it.\n"
                 : "");
     }
 
@@ -1139,9 +1155,13 @@ public static class SprintReport
     /// change (<see cref="AsOfEachIssuesLastChange"/>): how current they are (owner decision D137). That is
     /// the links' own state and no host's, so a host with a start date does not keep the note away. While they
     /// are not held for every issue the table of sources says so, and the section does not say of links that
-    /// are not held, or that an issue has outgrown, as of when they are.
+    /// are not held, or that an issue has outgrown, as of when they are. It states the rule of owner decision
+    /// D159 too: the issues of the active sprint are read at every sync. Only while a sprint was active when
+    /// Jira was last read (<paramref name="aSprintIsActive"/>) does it say that such an issue's links are as
+    /// of the last sync that read them, which is all that is known of them: that sync's read may have stopped
+    /// before the issue, or kept what the store held of it (owner decisions D154 and D156).
     /// </remarks>
-    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources)
+    private static void AppendFirstCommitEvidenceExplained(StringBuilder report, IReadOnlyList<FirstCommitEvidenceRow> sprintRows, IReadOnlyList<FirstCommitEvidenceRow> betweenSprints, IReadOnlyList<FirstCommitSourceRow> sources, bool aSprintIsActive)
     {
         var linksWereRead = AsOfEachIssuesLastChange(sources, FirstCommitSources.JiraDevelopmentLinks, sprintRows, betweenSprints);
         report
@@ -1149,7 +1169,11 @@ public static class SprintReport
             .Append("Of those opened by the moment the issue was delivered, the one opened first gives the first commit time: the earliest author time in its commit history, whether it was merged or closed without a merge since, or is still open. ")
             .Append("A pull request opened later never replaces it, and several opened at the same earliest moment give the time only when the history of every one of them gives an earliest author time and it is the same moment: otherwise the issue has no first commit time, since none of them is chosen over another.\n")
             .Append(linksWereRead
-                ? "- Jira's development links are as of each issue's last change in Jira: they are read again for an issue when its update time has moved, and for every issue at a backfill. A pull request linked to an issue without moving that time is seen at the next backfill.\n"
+                ? "- Jira's development links are as of each issue's last change in Jira"
+                    + (aSprintIsActive ? ", and those of an issue of the active sprint as of the last sync or backfill that read them" : "")
+                    + ": they are read again for an issue when its update time has moved, for every issue at a backfill, and at every sync for each issue of the sprint that is active then. "
+                    + "A pull request linked to an issue without moving that time is seen at a later sync while the issue is in the active sprint, and otherwise at the next backfill at the latest: "
+                    + "one linked after the issue's sprint has closed can wait for it.\n"
                 : "")
             .Append("- A first commit time before the issue was created is kept as it is, and is counted in its own column: it is not moved to the creation time.\n")
             .Append("- A first commit time after the issue was delivered is kept as it is too, and is counted in its own column. It is compared with nothing: such an issue is in no offset, and its time is not moved to the delivery. A first commit time at the very moment of the delivery is not after it.\n")

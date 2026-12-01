@@ -1,6 +1,6 @@
 # Runbook: does linking a pull request move a Jira issue's update time?
 
-The first-commit evidence reads an issue's development links from Jira again only when the issue's `updated` time has moved since they were last read, and for every issue after a `backfill` (owner decision D137). That is right if Jira moves `updated` when a pull request is linked to the issue. No document says whether it does. If it does not, a link made after an issue last changed is not seen until the next `backfill`, and the report's coverage reads `complete` meanwhile.
+The first-commit evidence read an issue's development links from Jira again only when the issue's `updated` time had moved since they were last read, and for every issue after a `backfill` (owner decision D137). Since the answer of part 1, it also reads them again at every `sync` for every issue of the active sprint (owner decision D159, ticket 10). That is right if Jira moves `updated` when a pull request is linked to the issue. No document says whether it does. If it does not, a link made after an issue last changed is not seen until the next `backfill`, and the report's coverage reads `complete` meanwhile.
 
 This runbook finds out, on the work machine, against the real Jira. It is about Jira's behaviour, so no run of the tool is needed for the answer.
 
