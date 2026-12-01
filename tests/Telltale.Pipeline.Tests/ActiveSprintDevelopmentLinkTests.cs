@@ -139,7 +139,7 @@ public class ActiveSprintDevelopmentLinkTests
         await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             Kept("FAKE-1") + Kept("FAKE-2") + Kept("FAKE-3")
-            + $"Jira answered 404 (NotFound) to GET rest/dev-status/latest/issue/summary?issueId={pipeline.Jira.IdOf("FAKE-3")}. It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            + $"Jira answered 404 (NotFound) to GET rest/dev-status/latest/issue/summary?issueId={pipeline.Jira.IdOf("FAKE-3")}. Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose development links could not be read, so the read was stopped. "
             + "The development links of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. " + BothUntil);
 
         // At the sync after it none of them counts toward three in a row, and three asked with none answered

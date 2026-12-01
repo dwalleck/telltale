@@ -107,7 +107,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(pipeline.Jira.DevelopmentSummariesAskedFor.Skip(asked).ToArray()).IsEquivalentTo(new[] { fake2 });
         await Assert.That((await pipeline.QueryAsync<string>(Pairs)).ToArray()).IsEquivalentTo(new[] { changedSince ? "partial, pairs 1" : "complete, pairs 2" });
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(changedSince
-            ? $"Jira: the development links of an issue could not be read ({refused}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n"
+            ? $"Jira: the development links of issue {fake2} could not be read ({refused}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n"
             : $"Jira: the development links of issue {fake2} could not be read ({refused}): the linked pull requests the store held of it are kept, since the issue has not changed in Jira since they were read; that Jira listed no linked commits of it is kept, since the issue has not changed in Jira since it last gave them. It is asked about again at the next sync.\n");
 
         // Once Jira answers, the next read reads FAKE-2 whole.
@@ -166,7 +166,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(pipeline.Jira.DevelopmentDetailsAskedFor.Skip(asked).ToArray()).IsEquivalentTo(new[] { $"{fake2} {FakeJira.GitHubInstanceType} repository" });
         await Assert.That((await pipeline.QueryAsync<string>(Coverages)).ToArray()).IsEquivalentTo(new[] { changedSince ? "evidence complete, commits partial" : "evidence complete, commits complete" });
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(changedSince
-            ? $"Jira: the commits among the development links of an issue could not be read ({refused}). It is stored without them, so no commit of it is looked for in the commit histories; they are asked for again at the next sync.\n"
+            ? $"Jira: the commits among the development links of issue {fake2} could not be read ({refused}). It is stored without them, so no commit of it is looked for in the commit histories; they are asked for again at the next sync.\n"
             : $"Jira: the commits among the development links of issue {fake2} could not be read ({refused}): the linked commits the store held of it are kept, since the issue has not changed in Jira since they were read. It is asked about again at the next sync.\n");
 
         // Once Jira answers, the next read reads FAKE-2's commits whole.
@@ -210,7 +210,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             Kept("FAKE-1") + Kept("FAKE-2") + Kept("FAKE-3")
-            + $"{Said} It was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
+            + $"{Said} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
             + "The linked commits of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. " + CommitsUntil);
 
         // At every sync after it the three are asked about again, and none of them counts toward three in a
@@ -269,7 +269,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             Kept("FAKE-1") + Kept("FAKE-2") + Kept("FAKE-3")
-            + $"{Refused("FAKE-3")} It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            + $"{Refused("FAKE-3")} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose development links could not be read, so the read was stopped. "
             + "The development links of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. " + BothUntil);
 
         // At the next sync none of them counts toward three in a row, and the read comes to its end with none
@@ -456,6 +456,25 @@ public class DevelopmentLinkRefusalTests
     }
 
     [Test]
+    public async Task The_line_of_an_issue_whose_answer_is_not_understood_and_of_which_the_store_held_nothing_names_the_issue()
+    {
+        // Owner decision D161, ticket 09's review finding 5. FAKE-1 and FAKE-2 are new to the store, and Jira
+        // answers FAKE-2's pull request detail in a shape the tool does not read: the store held nothing of it,
+        // and the message of the failure quotes no request that would name it.
+        await using var pipeline = new PipelineHarness();
+        AddTwoIssuesWhoseOnlyRouteIsAJiraLink(pipeline);
+        var fake2 = pipeline.Jira.IdOf("FAKE-2");
+        pipeline.Jira.Handler.Override(HttpMethod.Get, FakeJira.DevelopmentDetailPath, request => request.Query["issueId"] == fake2 && request.Query["dataType"] == "pullrequest",
+            StubHttpHandler.Json("""{"errors":[],"detail":[{"pullRequests":"Synthetic text of another shape"}]}"""));
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
+            $"Jira: the pull requests among the development links of issue {fake2} could not be read (Jira's development detail answered in a shape this tool does not understand (InvalidOperationException).). "
+            + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n");
+    }
+
+    [Test]
     public async Task A_backfill_asks_about_the_kept_issues_after_the_others_and_three_of_them_do_not_stop_it()
     {
         // Owner decision D160, review of ticket 09, finding 1. FAKE-1 to FAKE-4 are delivered in sprint 41, each
@@ -534,7 +553,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(await pipeline.RunAsync("backfill")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             Kept("FAKE-1") + Kept("FAKE-2") + Kept("FAKE-3")
-            + $"{Said} It was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
+            + $"{Said} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
             + "The linked pull requests of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
@@ -578,7 +597,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             Removed("FAKE-1") + Removed("FAKE-2") + Removed("FAKE-3")
-            + $"{Refused("FAKE-3")} It was the third issue in a row whose development links could not be read, so the read was stopped. "
+            + $"{Refused("FAKE-3")} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose development links could not be read, so the read was stopped. "
             + "The development links of 0 of 3 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of Jira's development links ends without failing, a report says that the last read of the pull requests Jira lists and of the commits Jira lists failed.\n");
     }
@@ -602,7 +621,7 @@ public class DevelopmentLinkRefusalTests
         await Assert.That(await pipeline.RunAsync("sync")).IsEqualTo(0);
 
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            $"Jira: the development links of an issue could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake3)}.). "
+            $"Jira: the development links of issue {fake3} could not be read (Jira answered 403 (Forbidden) to {SummaryRequest(fake3)}.). "
             + "It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits read", "FAKE-2: pull requests read, commits read", "FAKE-3: pull requests failed, commits failed" });

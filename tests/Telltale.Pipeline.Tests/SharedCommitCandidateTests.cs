@@ -58,11 +58,11 @@ public class SharedCommitCandidateTests
         + "So a number in the third table may be short of what Jira has, and \"not known\" stands in it where the store holds nothing: that is not a count of zero. "
         + "The first two tables do not rest on those commits.\n";
 
-    private static string StoredWithoutCommits(string because) =>
-        $"Jira: the commits among the development links of an issue could not be read ({because}). It is stored without them, so no commit of it is looked for in the commit histories; they are asked for again at the next sync.\n";
+    private static string StoredWithoutCommits(string issueId, string because) =>
+        $"Jira: the commits among the development links of issue {issueId} could not be read ({because}). It is stored without them, so no commit of it is looked for in the commit histories; they are asked for again at the next sync.\n";
 
-    private static string StoredWithoutPullRequests(string because) =>
-        $"Jira: the pull requests among the development links of an issue could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
+    private static string StoredWithoutPullRequests(string issueId, string because) =>
+        $"Jira: the pull requests among the development links of issue {issueId} could not be read ({because}). It is stored without them, so no pull request is matched to it by a link; they are asked for again at the next sync.\n";
 
     /// <summary>The line under the third and the fourth table while some issue's commit was found by a search that was not of everything.</summary>
     private const string MoreMayHoldIt =
@@ -400,7 +400,7 @@ public class SharedCommitCandidateTests
         // The read of the first issue's commits failed, and that is all that failed: the pull request Jira
         // lists for it is stored, and the read of its pull request links is a read. The message names the
         // kind of failure and nothing from the answer.
-        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(said));
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(first, said));
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests read, commits read", "FAKE-3: pull requests read, commits read" });
         await Assert.That((await pipeline.QueryAsync<string>(CommitLinks)).ToArray()).IsEquivalentTo(new[] { $"FAKE-3 -> {Sha(8)}" });
@@ -472,8 +472,8 @@ public class SharedCommitCandidateTests
         // the command fails for that. The pull request links of all four issues are read all the same.
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
-            + $"{Said} It was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
+            StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-1"), Said) + StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-2"), Said)
+            + $"{Said} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose linked commits could not be read, so no more of them were asked for in this read. "
             + "The linked commits of 0 of 4 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[]
@@ -508,7 +508,8 @@ public class SharedCommitCandidateTests
             pipeline.Error.GetStringBuilder().Clear();
             await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-                StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said) + StoredWithoutCommits(Said)
+                StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-4"), Said) + StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-1"), Said)
+                + StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-2"), Said) + StoredWithoutCommits(pipeline.Jira.IdOf("FAKE-3"), Said)
                 + "Jira was asked for the linked commits of 4 issues and gave none of them, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
                 + "Until a read of the commits Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "pullrequest")).IsEqualTo("");
@@ -547,8 +548,8 @@ public class SharedCommitCandidateTests
         // read, and the command fails for that. The commits of all four issues are read all the same.
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
-            + $"{Said} It was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
+            StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-1"), Said) + StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-2"), Said)
+            + $"{Said} Issue {pipeline.Jira.IdOf("FAKE-3")} was the third issue in a row whose linked pull requests could not be read, so no more of them were asked for in this read. "
             + "The linked pull requests of 0 of 4 issues were read before that and are stored, and the next sync reads the rest. "
             + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray()).IsEquivalentTo(new[]
@@ -576,7 +577,8 @@ public class SharedCommitCandidateTests
             pipeline.Error.GetStringBuilder().Clear();
             await Assert.That(await pipeline.RunAsync("run", "--sprint", "41")).IsEqualTo(1);
             await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-                StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said) + StoredWithoutPullRequests(Said)
+                StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-4"), Said) + StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-1"), Said)
+                + StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-2"), Said) + StoredWithoutPullRequests(pipeline.Jira.IdOf("FAKE-3"), Said)
                 + "Jira was asked for the linked pull requests of 4 issues and gave none of them, so the read of them failed. Each is stored without them and is asked about again at the next sync. "
                 + "Until a read of the pull requests Jira lists ends without failing, a report says that their last read failed.\n");
             await Assert.That(DetailsAskedSince(pipeline, asked, "repository")).IsEqualTo("");
@@ -671,7 +673,7 @@ public class SharedCommitCandidateTests
         await pipeline.RunAllAsync(["run", "--sprint", "41"]);
 
         // One issue of each is not the endpoint failing: the command succeeds and says what each issue is stored without.
-        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(Refused(first, "repository")) + StoredWithoutPullRequests(Refused(second, "pullrequest")));
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(StoredWithoutCommits(first, Refused(first, "repository")) + StoredWithoutPullRequests(second, Refused(second, "pullrequest")));
         await Assert.That((await pipeline.QueryAsync<string>(Reads)).ToArray())
             .IsEquivalentTo(new[] { "FAKE-1: pull requests read, commits failed", "FAKE-2: pull requests failed, commits read", "FAKE-3: pull requests read, commits read" });
 
