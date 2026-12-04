@@ -46,6 +46,23 @@ public class SprintSummaryTests
     }
 
     [Test]
+    public async Task Report_and_run_say_where_they_wrote_the_report_and_its_summary()
+    {
+        await using var pipeline = new PipelineHarness();
+        AddSprint41OfFourIssues(pipeline.Jira);
+        var (reportPath, summaryPath) = PathsOf(pipeline, 41);
+        var wrote = $"Wrote {reportPath}\nWrote {summaryPath}\n";
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var ran = pipeline.Out.ToString().ReplaceLineEndings("\n");
+        pipeline.Out.GetStringBuilder().Clear();
+        await pipeline.RunAllAsync(["report", "--sprint", "41"]);
+
+        await Assert.That(ran).IsEqualTo(wrote);
+        await Assert.That(pipeline.Out.ToString().ReplaceLineEndings("\n")).IsEqualTo(wrote);
+    }
+
+    [Test]
     public async Task With_baseline_sprints_each_figure_has_its_difference_from_the_baseline_as_a_signed_whole_percent()
     {
         await using var pipeline = new PipelineHarness();
