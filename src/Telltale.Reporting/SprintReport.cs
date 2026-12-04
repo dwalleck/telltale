@@ -1507,11 +1507,10 @@ public static class SprintReport
     /// A figure the metric view <paramref name="view"/> gives in every row it has: a count of nothing is 0, and
     /// no figure is withheld (ADR-0009). A row without one is a fault in a view, or a view changed by hand,
     /// and stops the report before anything is written: read as nothing, it would print as 0 or 0.0, a
-    /// figure the store does not hold. Every count and every duration of the report passes through here, and
-    /// every figure of the summary's sprint (<see cref="SprintSummary"/>); a baseline cell does not
-    /// (<see cref="BaselineDays"/>).
+    /// figure the store does not hold. Every count and every duration of the report passes through here; a
+    /// baseline cell does not (<see cref="BaselineDays"/>).
     /// </summary>
-    internal static T Given<T>(T? figure, string view)
+    private static T Given<T>(T? figure, string view)
         where T : struct =>
         figure ?? throw new UserFacingException(
             $"The metric view {view} has a row without a figure the report needs, so no report was written. Run derive, which rebuilds the views. If the report is refused again, the fault is in the tool.");

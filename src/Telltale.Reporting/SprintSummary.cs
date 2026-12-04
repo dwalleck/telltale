@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Telltale.Core;
 using Telltale.Core.Storage;
 
 namespace Telltale.Reporting;
@@ -126,12 +127,23 @@ internal static class SprintSummary
         public double? BaselineP85BusinessDays { get; init; }
 
         /// <summary>
-        /// The summary's row. A row the sprint's view has must give both figures (<see cref="SprintReport.Given"/>),
-        /// so that one missing is never shown as no data. A baseline figure the view does not give is no data, as
-        /// a baseline cell of the report is.
+        /// The summary's row. A row the sprint's view has must give both figures (<see cref="Given"/>), so that
+        /// one missing is never shown as no data. A baseline figure the view does not give is no data, as a
+        /// baseline cell of the report is.
         /// </summary>
         public Row Checked(string view) => InView != 0
-            ? new(Name, SprintReport.Given(MedianBusinessDays, view), SprintReport.Given(P85BusinessDays, view), BaselineMedianBusinessDays, BaselineP85BusinessDays)
+            ? new(Name, Given(MedianBusinessDays, view), Given(P85BusinessDays, view), BaselineMedianBusinessDays, BaselineP85BusinessDays)
             : new(Name, null, null, BaselineMedianBusinessDays, BaselineP85BusinessDays);
     }
+
+    /// <summary>
+    /// A figure of the sprint that the metric view <paramref name="view"/> gives in every row it has, as the
+    /// report's figures are (<c>SprintReport.Given</c>). A row without one is a fault in a view, or a view
+    /// changed by hand, and stops the summary. The report has been rendered by then, and its own refusals come
+    /// first, so a figure this refuses is one only the summary reads: a P85 of time in status, or cycle time
+    /// over all buckets. Neither file has been written (<see cref="SprintReport.WriteAsync"/>).
+    /// </summary>
+    private static double Given(double? figure, string view) =>
+        figure ?? throw new UserFacingException(
+            $"The metric view {view} has a row without a figure the sprint's summary needs, so neither the report nor its summary was written. Run derive, which rebuilds the views. If they are refused again, the fault is in the tool.");
 }

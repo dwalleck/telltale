@@ -360,7 +360,7 @@ public class SprintSummaryTests
         var exit = await pipeline.RunAsync("report", "--sprint", "41");
 
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
-            $"The metric view {view} has a row without a figure the report needs, so no report was written. Run derive, which rebuilds the views. If the report is refused again, the fault is in the tool.\n");
+            $"The metric view {view} has a row without a figure the sprint's summary needs, so neither the report nor its summary was written. Run derive, which rebuilds the views. If they are refused again, the fault is in the tool.\n");
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Out.ToString()).IsEmpty();
         await Assert.That(Directory.EnumerateFiles(pipeline.ReportDirectory)).IsEmpty();
