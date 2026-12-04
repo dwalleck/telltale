@@ -211,6 +211,17 @@ D117 to D127 settle what the spec left open: what is read, what is stored and wh
 | D162 | A refusal (D156) is a 403, a 404 or an answer in a shape the tool does not read. A server error is retried, and when the retries run out it is a give-up (D154). A kept issue that fails again does not count again toward three failures in a row, as an issue stored as failed does not. (2026-11-30, after the reviews of tickets 09 and 10) | tickets 09 and 10 of `.scratch/first-commit-start/issues/` |
 | D163 | For ticket 10 (D159): an issue of the active sprint has its links as of the last sync or backfill that read them; a new link to such an issue is seen at a later sync while the issue is in the active sprint, Jira's delay in listing it allowing; another issue's new link is seen at the next backfill at the latest; a sprint the board no longer lists keeps its last stored state, an active one included, until a backfill; parallel active sprints all count; an issue stored before the Sprint field was read is in no sprint; an active sprint with no start date gets no clause in the report. (2026-11-30, after the reviews of tickets 09 and 10) | tickets 09 and 10 of `.scratch/first-commit-start/issues/` |
 
+## Sprint summary
+
+D164 to D167 set what the one-table summary per sprint shows. They were decided on 2026-12-03, after first-commit figures had been seen on the work laptop; they change no figure of the evaluation and no existing view.
+
+| # | Decision | Full wording |
+| --- | --- | --- |
+| D164 | `report` and `run` write, beside each sprint report, a summary file `reports/sprint-<id>-summary.md` for the same sprint, every time: the sprint's name as its heading and one table, with no notes or commentary. The full report does not change. It was asked for by the owner's manager as a simpler view per sprint. (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
+| D165 | The summary's rows are the board's statuses with the role `work`, in board order and named as the board names them, then cycle time. Its columns are the median and the p85 in business days, and, with baseline sprints configured, each figure's difference from the baseline as a signed whole percent. (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
+| D166 | The summary's cycle time is one figure over all of the sprint's delivered issues, not by point bucket, and its baseline is one figure over all delivered issues of the baseline sprints. It is a summary figure, not a success criterion: the evaluation still reads cycle time by point bucket (pilot plan, "Brief visits"). (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
+| D167 | The summary uses the brief-visit treatment the store was derived with, as the full report does: `exclude` in the owner's deployment. Taking the cycle start of an issue whose cycle starts with a brief visit from its first commit time is not done; it is a separate decision, once its coverage has been seen on real data. (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
+
 ## The repository
 
 | # | Decision |
