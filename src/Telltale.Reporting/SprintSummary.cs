@@ -10,9 +10,9 @@ namespace Telltale.Reporting;
 /// buckets, with the median and the P85 in business days and, with baseline sprints, each figure's difference
 /// from the baseline's. Nothing else: no note, no method, no footer. It reads metric views only, the ones the
 /// report reads for the same figures, so it takes them under the treatment of brief visits the derived data was
-/// built with, as the report does.
+/// built with, as the report does. Only <see cref="SprintReport.WriteAsync"/> renders it, after the report.
 /// </summary>
-public static class SprintSummary
+internal static class SprintSummary
 {
     /// <summary>What a cell says for a figure with no data: a work status no issue was in, a sprint with no cycle time, or a difference that cannot be taken.</summary>
     private const string NoData = "none";
@@ -21,7 +21,8 @@ public static class SprintSummary
     public static string FileName(string sprintId) => $"sprint-{sprintId}-summary.md";
 
     /// <summary>
-    /// Renders the summary of a sprint the report has found in the store (the report refuses one it has not).
+    /// Renders the summary of a sprint the report has found in the store: the report, rendered first, refuses
+    /// one it has not, so the sprint's row is there.
     /// With <paramref name="withBaseline"/> (baseline sprints are configured) each figure is followed by its
     /// difference from the baseline's. A row of a view without a figure the summary needs stops it, as a figure
     /// missing from the report stops the report.
