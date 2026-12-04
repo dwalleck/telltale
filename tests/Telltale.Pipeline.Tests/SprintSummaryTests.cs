@@ -371,6 +371,91 @@ public class SprintSummaryTests
         await Assert.That(summary).Contains("\n| Fake Development | 2.0 | 2.0 |\n").And.Contains("\n| Cycle time | 2.0 | 2.0 |\n");
     }
 
+    [Test]
+    public async Task When_the_summary_file_cannot_be_replaced_neither_file_is_written_and_both_earlier_ones_are_kept()
+    {
+        // An earlier run's summary is read-only, as a file open in a program that locks it would be too, and the
+        // next report would leave the baseline columns out. A new report beside the old summary would disagree
+        // with it.
+        await using var pipeline = new PipelineHarness();
+        AddSprint41OfFourIssues(pipeline.Jira);
+        pipeline.Config["baselineSprintIds"] = new JsonArray("41");
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+        var report = await pipeline.ReadReportBytesAsync(41);
+        var summary = await pipeline.ReadSummaryAsync(41);
+        pipeline.Config["baselineSprintIds"] = new JsonArray();
+        await pipeline.RunAllAsync(["derive"]);
+        pipeline.Out.GetStringBuilder().Clear();
+        pipeline.Error.GetStringBuilder().Clear();
+        var (reportPath, summaryPath) = PathsOf(pipeline, 41);
+        File.SetAttributes(summaryPath, FileAttributes.ReadOnly);
+        try
+        {
+            var exit = await pipeline.RunAsync("report", "--sprint", "41");
+
+            // Between the two parts of the message are the system's own words for the refusal.
+            await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).StartsWith("A file could not be read or written: ")
+                .And.EndsWith($" Neither {reportPath} nor {summaryPath} was written.\n");
+            await Assert.That(exit).IsEqualTo(1);
+            await Assert.That(pipeline.Out.ToString()).IsEmpty();
+            await Assert.That(await pipeline.ReadReportBytesAsync(41)).IsEqualTo(report);
+            await Assert.That(await pipeline.ReadSummaryAsync(41)).IsEqualTo(summary);
+            await Assert.That(EntriesOf(pipeline)).IsEquivalentTo(new[] { "sprint-41.md", "sprint-41-summary.md" });
+        }
+        finally
+        {
+            File.SetAttributes(summaryPath, FileAttributes.Normal);
+        }
+
+        // Once it can be replaced, both are written, without the baseline columns.
+        await pipeline.RunAllAsync(["report", "--sprint", "41"]);
+        await Assert.That(await pipeline.ReadSummaryAsync(41)).Contains(HeadWithoutBaseline);
+        await Assert.That(summary).Contains(HeadWithBaseline);
+    }
+
+    [Test]
+    public async Task When_the_summary_cannot_be_put_in_place_after_the_report_the_message_says_the_report_was_written_and_the_summary_was_not()
+    {
+        // A folder where the summary should be: no file is in the way, so nothing refuses before the report is
+        // put in place, and the summary cannot be put in place after it.
+        await using var pipeline = new PipelineHarness();
+        AddSprint41OfFourIssues(pipeline.Jira);
+        await pipeline.RunAllAsync(["backfill"], ["derive"]);
+        pipeline.Out.GetStringBuilder().Clear();
+        var (reportPath, summaryPath) = PathsOf(pipeline, 41);
+        Directory.CreateDirectory(summaryPath);
+
+        var exit = await pipeline.RunAsync("report", "--sprint", "41");
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).StartsWith($"Wrote {reportPath}, but not {summaryPath}: ")
+            .And.EndsWith(" Run report again for this sprint once that file can be written.\n");
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Out.ToString()).IsEmpty();
+        await Assert.That(await pipeline.ReadReportAsync(41)).StartsWith("# Fake Sprint 41 (");
+        await Assert.That(Directory.Exists(summaryPath)).IsTrue();
+        await Assert.That(EntriesOf(pipeline)).IsEquivalentTo(new[] { "sprint-41.md", "sprint-41-summary.md" });
+    }
+
+    [Test]
+    public async Task When_the_report_cannot_be_put_in_place_neither_file_is_written()
+    {
+        // A folder where the report should be: the report is put in place first, so nothing is written.
+        await using var pipeline = new PipelineHarness();
+        AddSprint41OfFourIssues(pipeline.Jira);
+        await pipeline.RunAllAsync(["backfill"], ["derive"]);
+        pipeline.Out.GetStringBuilder().Clear();
+        var (reportPath, summaryPath) = PathsOf(pipeline, 41);
+        Directory.CreateDirectory(reportPath);
+
+        var exit = await pipeline.RunAsync("report", "--sprint", "41");
+
+        await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).StartsWith("A file could not be read or written: ")
+            .And.EndsWith($" Neither {reportPath} nor {summaryPath} was written.\n");
+        await Assert.That(exit).IsEqualTo(1);
+        await Assert.That(pipeline.Out.ToString()).IsEmpty();
+        await Assert.That(EntriesOf(pipeline)).IsEquivalentTo(new[] { "sprint-41.md" });
+    }
+
     /// <summary>
     /// Sprint 41 with four delivered issues, each in Development from the first Tuesday at 09:00. In Development,
     /// Review and QE: 1, 1 and 1 days; 2, 1 and 2; 3, 2 and 1; 4, 3 and 1. So cycle times of 3 and 5 (3 points)
@@ -444,6 +529,14 @@ public class SprintSummaryTests
     /// <summary>An estimated issue of the sprint, created as the fixtures' Monday of it begins (09:00), in New.</summary>
     private static FakeIssue Issue(FakeJira jira, long sprintId, string key, double points) =>
         jira.AddIssue(key, MondayOf(sprintId)).InSprints(sprintId).Estimated(points);
+
+    /// <summary>Where the report of a sprint and its summary are written.</summary>
+    private static (string Report, string Summary) PathsOf(PipelineHarness pipeline, long sprintId) =>
+        (Path.Combine(pipeline.ReportDirectory, $"sprint-{sprintId}.md"), Path.Combine(pipeline.ReportDirectory, $"sprint-{sprintId}-summary.md"));
+
+    /// <summary>The name of everything in the report folder, files and folders, hidden ones too: a temporary file left behind is among them.</summary>
+    private static string[] EntriesOf(PipelineHarness pipeline) =>
+        [.. Directory.EnumerateFileSystemEntries(pipeline.ReportDirectory).Select(path => Path.GetFileName(path))];
 
     /// <summary>The cells of the table row whose first cell is <paramref name="first"/>, or whose first cell is it with the report's adjusted mark after it.</summary>
     private static string[] CellsOf(string markdown, string first)

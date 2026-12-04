@@ -179,7 +179,7 @@ With `firstCommitEvidence` on, `derive` stops while an issue in the store has no
 
 ### `report [--sprint <id>]`
 
-Writes `reports/sprint-<id>.md` from the derived data, and beside it `reports/sprint-<id>-summary.md`, the sprint's summary (see [What a report shows](#what-a-report-shows)). Both are written every time, for the same sprint, and a report that is refused writes neither. Without `--sprint` it reports on the most recently completed sprint. It refuses to run when the derived data is older than the raw data, was built under different settings or was built by another version of the tool, and says to run `derive`.
+Writes `reports/sprint-<id>.md` from the derived data, and beside it `reports/sprint-<id>-summary.md`, the sprint's summary (see [What a report shows](#what-a-report-shows)). Both are written every time, for the same sprint, and a report that is refused writes neither. Each is first written to a temporary file in `reports/` and then put in place, the report first. A file in the way that cannot be replaced (read-only, or open in a program that locks it) stops the command before either is written, and the message says neither was. Only if the summary cannot be put in place after the report does the message say that the report was written and the summary was not. Without `--sprint` it reports on the most recently completed sprint. It refuses to run when the derived data is older than the raw data, was built under different settings or was built by another version of the tool, and says to run `derive`.
 
 ### `run [--sprint <id>]`
 

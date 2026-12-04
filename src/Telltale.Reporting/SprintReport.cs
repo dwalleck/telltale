@@ -196,19 +196,14 @@ public static class SprintReport
     /// Renders the report and writes it into <paramref name="directory"/>, and beside it the sprint's summary
     /// (<see cref="SprintSummary"/>; owner decision D164). Returns the two files' paths. The report is rendered
     /// first, so that its refusals are the ones given, and both are rendered before either is written: a
-    /// refusal leaves no file, and its words "no report was written" hold for both.
+    /// refusal leaves no file, and its words "no report was written" hold for both. The two are written as a
+    /// pair, both or neither as far as the file system allows (<see cref="ReportFiles"/>).
     /// </summary>
     public static async Task<(string Report, string Summary)> WriteAsync(ITelltaleStore store, string sprintId, TimeZoneInfo teamTimeZone, IReadOnlyList<string> baselineSprintIds, DerivedSource derivedFrom, string directory, CancellationToken cancellationToken = default)
     {
         var text = await RenderAsync(store, sprintId, teamTimeZone, baselineSprintIds, derivedFrom, cancellationToken);
         var summary = await SprintSummary.RenderAsync(store, sprintId, withBaseline: baselineSprintIds.Count > 0, cancellationToken);
-
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, FileName(sprintId));
-        await File.WriteAllTextAsync(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
-        var summaryPath = Path.Combine(directory, SprintSummary.FileName(sprintId));
-        await File.WriteAllTextAsync(summaryPath, summary, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
-        return (path, summaryPath);
+        return await ReportFiles.WriteAsync(directory, FileName(sprintId), text, SprintSummary.FileName(sprintId), summary, cancellationToken);
     }
 
     private static void AppendTitle(StringBuilder report, DeliveredRow sprint, TimeZoneInfo teamTimeZone)
