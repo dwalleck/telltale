@@ -213,7 +213,7 @@ D117 to D127 settle what the spec left open: what is read, what is stored and wh
 
 ## Sprint summary
 
-D164 to D167 set what the one-table summary per sprint shows. They were decided on 2026-12-03, after first-commit figures had been seen on the work laptop; they change no figure of the evaluation and no existing view.
+D164 to D168 set what the one-table summary per sprint shows. They were decided on 2026-12-03, after first-commit figures had been seen on the work laptop; they change no figure of the evaluation and no existing view.
 
 | # | Decision | Full wording |
 | --- | --- | --- |
@@ -221,6 +221,7 @@ D164 to D167 set what the one-table summary per sprint shows. They were decided 
 | D165 | The summary's rows are the board's statuses with the role `work`, in board order and named as the board names them, then cycle time. Its columns are the median and the p85 in business days, and, with baseline sprints configured, each figure's difference from the baseline as a signed whole percent. (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
 | D166 | The summary's cycle time is one figure over all of the sprint's delivered issues, not by point bucket, and its baseline is one figure over all delivered issues of the baseline sprints. It is a summary figure, not a success criterion: the evaluation still reads cycle time by point bucket (pilot plan, "Brief visits"). (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
 | D167 | The summary uses the brief-visit treatment the store was derived with, as the full report does: `exclude` in the owner's deployment. Taking the cycle start of an issue whose cycle starts with a brief visit from its first commit time is not done; it is a separate decision, once its coverage has been seen on real data. (2026-12-03) | ticket 01 of `.scratch/sprint-summary/issues/` |
+| D168 | The summary's readings stand as built: its work statuses are those `statusRoles` gives the role `work`, in configuration order, named as the full report's time in status table names them; a status reads `none` wherever that table has no row for it, which includes a status issues were in only on days that are not business days and, under `exclude`, one whose every stay was a brief visit left out; where the sprint has no data for a figure, the figure and its difference read `none`; the summary carries no mark of the treatment, and matches the full report, which states it; a work status named "Cycle time" is not guarded against. (2026-12-03, after the review) | ticket 01 of `.scratch/sprint-summary/issues/` |
 
 ## The repository
 
