@@ -131,6 +131,25 @@ public class SprintSummaryTests
     }
 
     [Test]
+    public async Task The_cycle_time_difference_reads_none_when_no_baseline_sprint_has_a_cycle_time()
+    {
+        // The baseline, sprint 41, has an issue still in Development and none delivered. Sprint 42 delivered one
+        // issue after a day in Development.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprints41And42();
+        StillInDevelopment(pipeline.Jira, 41, "FAKE-1", assignee: null);
+        Delivered(pipeline.Jira, 42, "FAKE-11", points: 3, assignee: null, days: 1);
+        pipeline.Config["baselineSprintIds"] = new JsonArray("41");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "42"]);
+
+        // Development's baseline is the issue still in it: nine business days and an hour.
+        var summary = await pipeline.ReadSummaryAsync(42);
+        await Assert.That(summary).EndsWith("\n| Cycle time | 1.0 | none | 1.0 | none |\n");
+        await Assert.That(summary).Contains("\n| Fake Development | 1.0 | -89% | 1.0 | -89% |\n");
+    }
+
+    [Test]
     public async Task A_work_status_no_issue_passed_through_in_the_sprint_has_a_row_that_reads_none()
     {
         // Two issues, one through Development and Review, the other through Development alone: none was in QE.
@@ -258,9 +277,33 @@ public class SprintSummaryTests
         compared.Add((cycleTime[2], bucket[3]));
         await Assert.That(compared.Where(pair => pair.Summary != pair.Report)).IsEmpty();
 
-        // The comparison is of figures that are there.
+        // The comparison is of figures that are there, and the treatment acted: four cycle times counted, three
+        // once the caught-up issue's is left out.
         await Assert.That(compared.Select(pair => pair.Summary)).DoesNotContain("none");
         await Assert.That(bucket[1]).IsEqualTo(treatment == "count" ? "4" : "3");
+    }
+
+    [Test]
+    public async Task The_cycle_time_over_all_buckets_leaves_the_figures_of_each_bucket_and_of_the_baseline_by_bucket_as_they_were()
+    {
+        // Owner decision D166: the figure over all buckets is a summary figure, and every bucket keeps its own.
+        // Sprint 41, its own baseline: cycles of 2 and 4 days with 3 points, and of 1 and 3 days unestimated. The
+        // 4-day cycle ends after a weekend: six calendar days.
+        await using var pipeline = new PipelineHarness();
+        pipeline.Jira.AddSprint41();
+        Delivered(pipeline.Jira, 41, "FAKE-1", points: 3, assignee: null, days: 2);
+        Delivered(pipeline.Jira, 41, "FAKE-2", points: 3, assignee: null, days: 4);
+        Delivered(pipeline.Jira, 41, "FAKE-3", points: null, assignee: null, days: 1);
+        Delivered(pipeline.Jira, 41, "FAKE-4", points: null, assignee: null, days: 3);
+        pipeline.Config["baselineSprintIds"] = new JsonArray("41");
+
+        await pipeline.RunAllAsync(["run", "--sprint", "41"]);
+
+        await Assert.That(await pipeline.ReadReportAsync(41)).Contains(
+            ReportText.CycleTimeHeaderWithBaseline
+            + "| 3 | 2 | 3.0 | 4.0 | 4.0 | 6.0 | 3.0 | 4.0 |\n"
+            + "| unestimated | 2 | 2.0 | 3.0 | 2.0 | 3.0 | 2.0 | 3.0 |\n");
+        await Assert.That(await pipeline.ReadSummaryAsync(41)).EndsWith("\n| Cycle time | 2.5 | 0% | 4.0 | 0% |\n");
     }
 
     [Test]
