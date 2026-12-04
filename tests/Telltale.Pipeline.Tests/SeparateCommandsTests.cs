@@ -50,7 +50,7 @@ public class SeparateCommandsTests
 
         await Assert.That(pipeline.Error.ToString()).IsEmpty();
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-42.md" });
+        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-42.md", "sprint-42-summary.md" });
         await Assert.That(await pipeline.ReadReportAsync(42)).StartsWith("# Fake Sprint 42 (");
     }
 
@@ -64,7 +64,7 @@ public class SeparateCommandsTests
         var exit = await pipeline.RunAsync("report", "--sprint", "41");
 
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-41.md" });
+        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-41.md", "sprint-41-summary.md" });
         await Assert.That(await pipeline.ReadReportAsync(41)).StartsWith("# Fake Sprint 41 (");
     }
 
@@ -80,7 +80,7 @@ public class SeparateCommandsTests
         var exit = await pipeline.RunAsync("report");
 
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-45.md" });
+        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-45.md", "sprint-45-summary.md" });
     }
 
     [Test]
@@ -107,7 +107,7 @@ public class SeparateCommandsTests
 
         await Assert.That(pipeline.Error.ToString()).IsEmpty();
         await Assert.That(exit).IsEqualTo(0);
-        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-42.md" });
+        await Assert.That(ReportFiles(pipeline)).IsEquivalentTo(new[] { "sprint-42.md", "sprint-42-summary.md" });
         await Assert.That(await pipeline.ReadReportAsync(42)).Contains("\nDelivered issues: 4\n");
     }
 

@@ -186,6 +186,13 @@ public sealed class PipelineHarness : IAsyncDisposable
         return text.ReplaceLineEndings("\n");
     }
 
+    /// <summary>The one-table summary written beside a sprint's report (owner decision D164), with line endings normalised to <c>\n</c>.</summary>
+    public async Task<string> ReadSummaryAsync(long sprintId)
+    {
+        var text = await File.ReadAllTextAsync(Path.Combine(ReportDirectory, $"sprint-{sprintId}-summary.md"));
+        return text.ReplaceLineEndings("\n");
+    }
+
     /// <summary>
     /// Ad hoc SQL against the store, as the owner would run it. Query metric views only. Map rows to
     /// tuples or to classes with <c>init</c> properties (research note 04); SQLite integers are <c>long</c>.

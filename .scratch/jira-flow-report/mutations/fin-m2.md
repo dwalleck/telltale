@@ -6,9 +6,9 @@ filter: '/*/*/TimeInStatusTableTests/*'
 file: src/Telltale.Reporting/SprintReport.cs
 expectedMatches: 1
 find: |-
-  private static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
+  internal static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
 replace: |-
-  private static string Days(double days) => (Math.Truncate(days * 10) / 10).ToString("F1", CultureInfo.InvariantCulture);
+  internal static string Days(double days) => (Math.Truncate(days * 10) / 10).ToString("F1", CultureInfo.InvariantCulture);
 ---
 # fin-m2: a duration is cut to one decimal place instead of rounded
 
@@ -21,3 +21,5 @@ Claim (B14): a median that is not a round number is shown rounded to one decimal
 - Verified 2026-11-12 at bc92ab3: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored.
 - Re-pointed 2026-11-28 to the code without the minimum group size (ADR-0009); the mutated logic is the same.
 - Verified 2026-11-28 at 3c55013: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored. Run from a copy of this record, because this feature's record set does not load while ten of its records point at JiraClient.cs, which PR 3 removed.
+- Re-pointed 2026-12-03 (sprint-summary 01): `Days` is internal, so that the sprint summary writes days as the report does; the mutated logic is the same. Run from a copy of this record, as on 2026-11-28.
+- Verified 2026-12-03 at 9f4cd53: red, 1 failed of 35 (Pipeline, filter /*/*/TimeInStatusTableTests/*); restored.

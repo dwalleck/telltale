@@ -192,15 +192,18 @@ public static class SprintReport
     private static async Task<DataQualityRow> ReadDataQualityAsync(ITelltaleStore store, CancellationToken cancellationToken) =>
         (await store.QueryViewsAsync<DataQualityRow>("SELECT as_of, time_zone, anomaly_issue_count, delivered_between_sprints_count FROM data_quality;", cancellationToken: cancellationToken)).Single();
 
-    /// <summary>Renders the report and writes it into <paramref name="directory"/>. Returns the file's path.</summary>
-    public static async Task<string> WriteAsync(ITelltaleStore store, string sprintId, TimeZoneInfo teamTimeZone, IReadOnlyList<string> baselineSprintIds, DerivedSource derivedFrom, string directory, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Renders the report and writes it into <paramref name="directory"/>, and beside it the sprint's summary
+    /// (<see cref="SprintSummary"/>; owner decision D164). Returns the two files' paths. The report is rendered
+    /// first, so that its refusals are the ones given, and both are rendered before either is written: a
+    /// refusal leaves no file, and its words "no report was written" hold for both. The two are written as a
+    /// pair, both or neither as far as the file system allows (<see cref="ReportFiles"/>).
+    /// </summary>
+    public static async Task<(string Report, string Summary)> WriteAsync(ITelltaleStore store, string sprintId, TimeZoneInfo teamTimeZone, IReadOnlyList<string> baselineSprintIds, DerivedSource derivedFrom, string directory, CancellationToken cancellationToken = default)
     {
         var text = await RenderAsync(store, sprintId, teamTimeZone, baselineSprintIds, derivedFrom, cancellationToken);
-
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, FileName(sprintId));
-        await File.WriteAllTextAsync(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), cancellationToken);
-        return path;
+        var summary = await SprintSummary.RenderAsync(store, sprintId, withBaseline: baselineSprintIds.Count > 0, cancellationToken);
+        return await ReportFiles.WriteAsync(directory, FileName(sprintId), text, SprintSummary.FileName(sprintId), summary, cancellationToken);
     }
 
     private static void AppendTitle(StringBuilder report, DeliveredRow sprint, TimeZoneInfo teamTimeZone)
@@ -1517,8 +1520,8 @@ public static class SprintReport
     private static string BucketLabel(double? pointBucket) =>
         pointBucket?.ToString("R", CultureInfo.InvariantCulture) ?? "unestimated";
 
-    /// <summary>A duration in days to one decimal place, e.g. 2.5. Every figure in days is written by this.</summary>
-    private static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
+    /// <summary>A duration in days to one decimal place, e.g. 2.5. Every figure in days is written by this, the summary's too.</summary>
+    internal static string Days(double days) => days.ToString("F1", CultureInfo.InvariantCulture);
 
     /// <summary>A duration in days that the view must give (<see cref="Given"/>).</summary>
     private static string Days(double? days, string view) => Days(Given(days, view));

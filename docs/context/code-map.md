@@ -10,7 +10,7 @@ collect   src/Telltale.Collectors          Jira, then Jira's development links, 
 derive    src/Telltale.Core/Derive         a pure function of the raw data, the settings and the as-of time
             -> derived tables              Sql/Derived   (dropped and rebuilt at every derive)
             -> metric views                Sql/Views     (the only thing `report` and `query` read)
-report    src/Telltale.Reporting/SprintReport.cs
+report    src/Telltale.Reporting/SprintReport.cs     and beside it SprintSummary.cs
 steps     src/Telltale.Pipeline/PipelineSteps.cs   what runs when, and the order of its checks
 ```
 
@@ -47,7 +47,10 @@ A file in `Sql/Views`. A view made by a `Sql/Derived` script is internal and `qu
 Add its name to `tests/Telltale.Pipeline.Tests/Harness/MetricViews.cs`. One test fails on a column whose name holds a word for a person.
 A view gives no person's hash and no issue ID, and no column says a figure was withheld: none is (ADR-0009). `NothingIsWithheldTests` fails on a column named for a person or for a withheld figure.
 Describe the view in the README under `query`.
+Its name: a query copies every view whose name is anywhere in its text (`SqliteStore.CopyMetricViewsAsync`), so a name inside another view's name is copied, and can be the one a refusal names, whenever the other is read; and several test classes split `ReadStoreContentAsync` into blocks (`BlocksOf`) in a way that breaks when a name sorts after `watermark`, the last raw table.
 With no pull request host configured the report must stay byte for byte what it was: many tests pin whole sections.
+
+**The sprint summary** (`SprintSummary.cs`; owner decisions D164 to D167) is written by `SprintReport.WriteAsync` beside every report, for the same sprint: both are rendered, the report first, before either is written, so a refusal of either leaves no file. `ReportFiles.cs` writes the pair: temporary files in the same folder, a check that no file in the way is read-only or locked, then each put in place, the report first; a message on each path says which file was written. Its figures must be the report's for the same sprint and treatment, so it reads the views the report reads (`time_in_status_per_sprint` and `baseline_time_in_status`, whose `p85_business_days` only it shows) and writes days with `SprintReport.Days`; its rows are `board_work_status`, and its cycle time is `cycle_time_all_buckets_per_sprint` and `baseline_cycle_time_all_buckets`, the measure `cycle business all buckets` of `duration_sample.sql`, a measure of its own so that no bucket's figures change. A change to which issues a time in status row or a bucket holds changes the summary too; a test reads both files (`SprintSummaryTests`). A test that lists the files `report` or `run` writes lists the summary.
 
 **A SQL script of any kind** is LF, without a byte-order mark, with a final newline (`eng/check-sql-line-endings.ps1`). The derived data is identified by the text of the Derived and Views scripts and by the compiled code of Telltale.Core and Telltale.Storage.Sqlite (`SqliteStore.DerivingCode`). Any edit to one of them, even a comment in that C#, makes existing stores ask for a derive.
 

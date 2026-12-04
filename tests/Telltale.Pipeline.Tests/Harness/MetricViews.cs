@@ -13,12 +13,15 @@ public static class MetricViews
     /// </summary>
     public static readonly IReadOnlyList<string> All =
     [
+        "baseline_cycle_time_all_buckets",
         "baseline_cycle_time_per_bucket",
         "baseline_sprint",
         "baseline_time_in_status",
+        "board_work_status",
         "brief_visit_treatment",
         "brief_visits_per_sprint",
         "cycle_starts_with_brief_visit_per_sprint",
+        "cycle_time_all_buckets_per_sprint",
         "cycle_time_per_sprint_and_bucket",
         "data_quality",
         "delivered_per_sprint",

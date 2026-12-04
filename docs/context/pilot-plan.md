@@ -79,6 +79,8 @@ The thresholds are company configuration and are not in this repository. The own
 
 A Confluence page per sprint, generated and published through the REST API. See `confluence-page.md`.
 
+A summary per sprint (owner decisions D164 to D167, 2026-12-03) gives, in one table, the median and p85 in business days of each work status and of cycle time, with each figure's difference from the baseline. Its cycle time is one figure over all of the sprint's delivered issues. That figure is a summary for a reader who wants the numbers alone: it is not a success criterion, and the evaluation still reads cycle time by point bucket, as the section "Brief visits" says.
+
 ## Open questions (owner's, not technical)
 
 - Which mid-level developer takes the second Pro seat?

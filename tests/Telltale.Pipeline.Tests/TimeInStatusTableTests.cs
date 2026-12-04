@@ -248,7 +248,7 @@ public class TimeInStatusTableTests
         var keys = await pipeline.QueryAsync<(string Measure, string Bucket, string StatusId)>(
             "SELECT DISTINCT measure, typeof(bucket), typeof(status_id) FROM duration_figures WHERE scope = 'sprint' ORDER BY measure;");
         await Assert.That(keys).IsEquivalentTo(
-            new[] { ("cycle business", "real", "null"), ("cycle calendar", "real", "null"), ("status", "null", "text") }, CollectionOrdering.Matching);
+            new[] { ("cycle business", "real", "null"), ("cycle business all buckets", "null", "null"), ("cycle calendar", "real", "null"), ("status", "null", "text") }, CollectionOrdering.Matching);
         await Assert.That(TimeInStatusRows(await pipeline.ReadReportAsync(41))).IsEquivalentTo(new[] { "| Fake Development | 5 | 2.0 | 10.0 |" }, CollectionOrdering.Matching);
     }
 
