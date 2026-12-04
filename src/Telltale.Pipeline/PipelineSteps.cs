@@ -428,8 +428,9 @@ public sealed class PipelineSteps
 
         BaselineSprintRules.RequireWithinWhatWasFetched(starts, _settings.BaselineSprintIds, completeFrom);
 
-        var path = await SprintReport.WriteAsync(_store, sprint, _settings.TimeZone, [.. _settings.BaselineSprintIds.Order(StringComparer.Ordinal)], derivedFrom, _environment.ReportDirectory, cancellationToken);
+        var (path, summaryPath) = await SprintReport.WriteAsync(_store, sprint, _settings.TimeZone, [.. _settings.BaselineSprintIds.Order(StringComparer.Ordinal)], derivedFrom, _environment.ReportDirectory, cancellationToken);
         await _environment.Out.WriteLineAsync($"Wrote {path}");
+        await _environment.Out.WriteLineAsync($"Wrote {summaryPath}");
     }
 
     /// <summary>

@@ -1,5 +1,7 @@
 -- Per sprint and status: how many issues spent time in the status during the sprint, their median
 -- business days (duration_figures' median), and their total business days. A status no issue spent business time in has no row. Order by board_position for board order.
+-- p85_business_days is the P85 of the same issues' business days (duration_figures' P85), for the sprint
+-- summary (owner decision D165); the report's time in status table does not show it.
 -- Statuses with the done role are left out: an issue in one is not waiting on the team. Their time
 -- stays in sprint_status_time and status_interval. Which sprint and status may have a row, and the row's
 -- name and position, are sprint_status_row's to say, for this view and for brief_visits_per_sprint.
@@ -25,7 +27,8 @@ SELECT st.sprint_id,
        r.board_position,
        st.issue_count,
        f.median_days AS median_business_days,
-       st.total_business_days
+       st.total_business_days,
+       f.p85_days AS p85_business_days
 FROM status_time st
 JOIN sprint_status_row r ON r.sprint_id = st.sprint_id AND r.status_id = st.status_id
 JOIN duration_figures f ON f.scope = 'sprint' AND f.measure = 'status' AND f.sprint_id = st.sprint_id AND CAST(f.status_id AS TEXT) = CAST(st.status_id AS TEXT);
