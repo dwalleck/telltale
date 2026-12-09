@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Telltale.Collectors.Http;
 using Telltale.Core;
 using Telltale.Core.Secrets;
-using Telltale.Collectors.Http;
 using static Telltale.Collectors.Jira.JiraJson;
 
 namespace Telltale.Collectors.Jira;
