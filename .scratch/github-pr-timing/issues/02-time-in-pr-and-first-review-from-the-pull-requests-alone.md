@@ -17,7 +17,7 @@ Nothing is built here. [Ticket 01](01-can-github-measure-pull-request-time.md) s
 
 **Status:** ready-for-human
 
-It runs on the work laptop. The GitHub half can run now, with the signed-in GitHub CLI and the approved repository list already kept there. The Azure DevOps half needs approved read access (an Azure CLI sign-in or a Code (Read) token in Credential Manager), the organization, projects and repositories to read, and the owner's word on which sprints fall in which period. The two halves can run apart. Report the Azure DevOps half as not read until it runs, never as zero.
+It runs in a connected environment. The GitHub half can run now, with the signed-in GitHub CLI and the approved repository list already kept there. The Azure DevOps half needs approved read access (an Azure CLI sign-in or a Code (Read) token in Credential Manager), the organization, projects and repositories to read, and the owner's word on which sprints fall in which period. The two halves can run apart. Report the Azure DevOps half as not read until it runs, never as zero.
 
 ## Questions
 
@@ -70,7 +70,7 @@ Access, where results go, people and what may go in this repository follow [`doc
 - [ ] The answer lists what would link more pull requests to issues; the ranking by how many pull requests each would join is kept in the work folder, since it is drawn from real counts. For example: reading titles, descriptions or commit messages as well as branches; following a commit Jira names back to its Azure DevOps pull request; importing more Jira projects; or a change in how branches are named
 - [ ] The answer says whether the owner's hypothesis about the migration holds, what is still unknown, and who has to answer it
 - [ ] The answer says how a report would tell the team's pull requests from other teams' in a shared repository, or that it cannot yet
-- [ ] Nothing real is in the repository; the detailed notes are named by where they are kept on the work laptop
+- [ ] Nothing real is in the repository; the detailed notes are named by where they are kept on the executing system
 
 ## Answer
 

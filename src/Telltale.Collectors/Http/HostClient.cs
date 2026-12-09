@@ -276,8 +276,8 @@ internal sealed class HostClient : IDisposable
             // DNS, connection, proxy tunnel and TLS failures. The category is enough; the message can name hosts.
             var reason = exception.HttpRequestError == HttpRequestError.Unknown ? "the connection failed" : exception.HttpRequestError.ToString();
             throw new HostGaveUpException(
-                $"Could not reach {_host} ({call}): {reason}. On the corporate network this usually means the proxy or the certificate: "
-                + "check that the system proxy is set and that the corporate root certificate is trusted.",
+                $"Could not reach {_host} ({call}): {reason}. Where the network has an intercepting proxy, this usually means the proxy or the certificate: "
+                + "check that the system proxy is set and that the proxy's root certificate is trusted.",
                 exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)

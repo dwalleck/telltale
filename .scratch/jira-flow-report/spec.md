@@ -6,11 +6,11 @@ Terms in **bold** on first use are defined in `GLOSSARY.md`. Decisions reference
 
 ## Problem Statement
 
-The project owner has to show leadership whether structured AI use changes how the team delivers, and has nothing to show yet. The only code that exists is interval and business-day math with no data behind it. There is no way to pull the team's Jira history, no store, and no report. Until one path works end to end, nobody knows whether the corporate network, Jira's changelog API, the privacy rules and the metric definitions actually fit together, and the baseline cannot be measured before the evaluation starts.
+The project owner has to show leadership whether structured AI use changes how the team delivers, and has nothing to show yet. The only code that exists is interval and business-day math with no data behind it. There is no way to pull the team's Jira history, no store, and no report. Until one path works end to end, nobody knows whether the organization's network, Jira's changelog API, the privacy rules and the metric definitions actually fit together, and the baseline cannot be measured before the evaluation starts.
 
 ## Solution
 
-A command-line tool, Telltale, that the owner runs on the work laptop. It reads the team's Jira board, keeps a pseudonymized local copy of what the metrics need, and writes one plain markdown report per sprint showing how many issues were **delivered**, how long they took (**cycle time**, median and P85, by **point bucket**), and where the time went (**time in status**). The same run can be repeated at any time and gives the same answer for a completed sprint. Nothing in the store or the report identifies a person.
+A command-line tool, Telltale, that the owner runs in a connected environment. It reads the team's Jira board, keeps a pseudonymized local copy of what the metrics need, and writes one plain markdown report per sprint showing how many issues were **delivered**, how long they took (**cycle time**, median and P85, by **point bucket**), and where the time went (**time in status**). The same run can be repeated at any time and gives the same answer for a completed sprint. Nothing in the store or the report identifies a person.
 
 This is the first slice of the whole system: every layer (collector, raw tables, derived tables, metric views, report) exists and works for Jira, so later specs add sources and metrics rather than layers.
 
@@ -26,7 +26,7 @@ This is the first slice of the whole system: every layer (collector, raw tables,
 6. As the project owner, I want the configuration file to contain no secrets, so that it can be committed and reviewed.
 7. As the project owner, I want a `secrets set` command that stores my Jira email, Jira API token and the hashing salt in Windows Credential Manager, so that no secret is ever in a file or the repo.
 8. As a developer of the tool, I want secrets read from environment variables when I am not on Windows, so that I can build and test on another machine.
-9. As the project owner, I want the team's time zone and the company holiday list in configuration, so that a **business day** means the same thing in every number.
+9. As the project owner, I want the team's time zone and the organization's holiday list in configuration, so that a **business day** means the same thing in every number.
 10. As the project owner, I want to pin the **baseline** as a list of sprint IDs in configuration, so that the git history shows the window was fixed before results existed.
 
 ### Collecting
@@ -106,11 +106,11 @@ This is the first slice of the whole system: every layer (collector, raw tables,
 - One non-secret configuration file holds: Jira site URL, board ID, Sprint and story point field IDs, the status-role map by status ID, abandoned resolution IDs, team time zone (IANA ID), holiday dates, baseline sprint IDs, and the backfill start date.
 - The status-role map gives each status ID one role: not started (New, Approved, Committed), work (Development, Review, QE), blocked (Blocked), or done (Done, Shipped). `discover` proposes roles from Jira's status categories; the owner corrects them.
 - Secrets sit behind one secret-store interface with two implementations: Windows Credential Manager, and environment variables for development. Secrets are the Jira account email, the Jira API token and the hashing salt. `secrets set` can generate the salt.
-- HTTP uses the system proxy and the operating system's certificate store, which is where the corporate root certificate is trusted.
+- HTTP uses the system proxy and the operating system's certificate store, which is where the proxy's root certificate is trusted.
 
 ### Jira collection
 
-- Issues are found by JQL on the board's project(s), `updated` since the watermark, overlapping by a few minutes; backfill uses the configured start date. Use Jira Cloud's current token-paged JQL search endpoint; confirm the endpoint on the work laptop, since the older search endpoint has been retired.
+- Issues are found by JQL on the board's project(s), `updated` since the watermark, overlapping by a few minutes; backfill uses the configured start date. Use Jira Cloud's current token-paged JQL search endpoint; confirm the endpoint in a connected environment, since the older search endpoint has been retired.
 - History comes from the bulk changelog endpoint, filtered to status, Sprint and story point fields, paged until the token is null, deduplicated by history ID. Never `expand=changelog` (ADR-0004).
 - Sprints come from the Agile API for the configured board.
 - Statuses, resolutions and fields come from their listing endpoints during `discover`, and statuses are refreshed on sync.
@@ -182,7 +182,7 @@ Two seams, agreed with the owner:
 
 All tests use TUnit, not xUnit. The 24 existing Core tests have been ported and are the pattern to follow: awaited assertions, and ordered collection comparisons stated explicitly. TUnit runs on Microsoft.Testing.Platform, which `global.json` selects for `dotnet test`.
 
-No separate test suites for the collector or storage layers; they are covered through the pipeline seam. `discover` and the Credential Manager implementation touch live systems and Windows, so they are verified by hand on the work laptop, with `discover`'s parsing of status, resolution and field listings covered through the stub handler.
+No separate test suites for the collector or storage layers; they are covered through the pipeline seam. `discover` and the Credential Manager implementation touch live systems and Windows, so they are verified by hand on Windows in a connected environment, with `discover`'s parsing of status, resolution and field listings covered through the stub handler.
 
 All fixtures are synthetic. No real Jira data is used in tests or committed to the repo.
 
@@ -201,9 +201,9 @@ All fixtures are synthetic. No real Jira data is used in tests or committed to t
 
 ## Further Notes
 
-- Development happens off the work laptop against synthetic fixtures. The first real run is `discover` on the work laptop; expect it to surface differences from the documented Jira shapes, which should be fixed by adding a synthetic fixture that reproduces them.
+- Development happens against synthetic fixtures, without access to the real hosts. The first real run is `discover` in a connected environment; expect it to surface differences from the documented Jira shapes, which should be fixed by adding a synthetic fixture that reproduces them.
 - Three assumptions to confirm at that first run: abandoned work is Done with a "Won't Do" resolution; Blocked, Development, Review and QE have the roles given above; the board is a single Scrum board whose sprints don't overlap.
-- The Core tests pass under TUnit on .NET 11 on the development machine (24 passing); the work laptop run is still to come.
-- The work laptop needs the .NET 11 SDK. It is a managed machine, so confirm the SDK can be installed before relying on it. .NET 11 is a standard-term release, so plan the move to .NET 12 when the tool goes to AWS.
+- The Core tests pass under TUnit on .NET 11 on the development machine (24 passing); the run in a connected environment is still to come.
+- The executing system needs the .NET 11 SDK. It is a managed machine, so confirm the SDK can be installed before relying on it. .NET 11 is a standard-term release, so plan the move to .NET 12 when the tool goes to AWS.
 - Owner tasks outside this spec: the volunteers' consent to cohort reporting, the baseline sprint list, and the date the success criteria go to leadership.
 - The handoff's next step after this spec is `/to-tickets`.

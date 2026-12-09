@@ -34,7 +34,7 @@ public class JiraFailureTests
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             "Could not reach Jira (GET rest/api/3/status): SecureConnectionError. "
-            + "On the corporate network this usually means the proxy or the certificate: check that the system proxy is set and that the corporate root certificate is trusted.\n");
+            + "Where the network has an intercepting proxy, this usually means the proxy or the certificate: check that the system proxy is set and that the proxy's root certificate is trusted.\n");
     }
 
     [Test]

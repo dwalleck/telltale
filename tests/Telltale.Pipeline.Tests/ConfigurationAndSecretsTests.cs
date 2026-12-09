@@ -514,7 +514,7 @@ public class ConfigurationAndSecretsTests
     public async Task A_run_reads_each_secret_from_the_secret_store_once()
     {
         // Cross-ticket finding 8: the secrets were read when the command started, again by the collector, and
-        // the salt once more by derive and by report. On the work laptop each read is a call to Credential Manager.
+        // the salt once more by derive and by report. On Windows each read is a call to Credential Manager.
         await using var pipeline = new PipelineHarness();
         pipeline.Jira.AddSprint41();
         var counting = new CountingSecretStore(new InMemorySecretStore(pipeline.Secrets));

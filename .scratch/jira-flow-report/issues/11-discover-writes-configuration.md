@@ -38,5 +38,5 @@ Resolved 2026-11-12. Merged into `spec/jira-flow-report` as 0c86014 (source `tic
   - The board configuration shape: `columnConfig.columns[].statuses[].id` as strings, in column order, and a status mapped to no column absent. Research note 05 marks all of it unverified, from memory of the documentation. Any other shape stops `discover` with "answered in a shape this tool does not understand".
   - Sprint field detection by the custom type `com.pyxis.greenhopper.jira:gh-sprint`.
   - Story point field detection: the custom type `com.pyxis.greenhopper.jira:jsw-story-points`, or a custom number field named "Story Points". A site with both, or a renamed field, needs `--story-point-field`.
-  - The first-call messages: that a real 401 or 403 from Jira names the credentials, and that the corporate proxy's failures (TLS interception, a 407, a sign-in page in place of JSON) name the proxy and root-certificate trust.
+  - The first-call messages: that a real 401 or 403 from Jira names the credentials, and that the intercepting proxy's failures (TLS interception, a 407, a sign-in page in place of JSON) name the proxy and root-certificate trust.
   - Paging of the resolution list and the board's project list (`isLast`, `total`).

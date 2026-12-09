@@ -24,7 +24,7 @@ public class SecretStoreSelectionTests
         var services = AppServices.ForProduction();
         using var handler = services.HttpHandler;
 
-        // Stated per system on purpose: this suite runs off Windows today and on the work laptop in ticket 13.
+        // Stated per system on purpose: this suite runs off Windows today and on Windows in ticket 13.
         if (OperatingSystem.IsWindows())
         {
             await Assert.That(services.Secrets).IsTypeOf<CredentialManagerSecretStore>();

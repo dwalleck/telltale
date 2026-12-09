@@ -1,29 +1,29 @@
-# 13: First real run on the work laptop
+# 13: First real run in a connected environment
 
-**What to build:** The owner runs the tool against the real Jira for the first time, on the managed Windows laptop. This is where the assumptions made off the laptop are confirmed. Any difference from the documented Jira shapes is fixed by adding a synthetic fixture that reproduces it; no real Jira data is copied into the repo or off company systems.
+**What to build:** The owner runs the tool against the real Jira for the first time, on Windows in a connected environment. This is where the assumptions made without access to the real hosts are confirmed. Any difference from the documented Jira shapes is fixed by adding a synthetic fixture that reproduces it; no real Jira data is copied into the repo or off the organization's systems.
 
 **Blocked by:** 10, 11, 12 (10 added 2026-11-12: without paging the run stops on a board with more than about 100 issues)
 
 **Status:** ready-for-human
 
-- [x] The .NET 11 SDK is installed on the work laptop, or the obstacle to installing it is recorded
-- [x] All tests pass on the work laptop
+- [x] The .NET 11 SDK is installed on the executing system, or the obstacle to installing it is recorded
+- [x] All tests pass on the executing system (Windows)
 - [x] `secrets set` stores the secrets in Credential Manager and the tool reads them back
-- [x] `discover` reaches Jira through the corporate proxy and writes the configuration file
+- [x] `discover` reaches Jira through the organization's proxy and writes the configuration file
 - [x] Confirmed or corrected: abandoned work is Done with a "Won't Do" resolution
 - [x] Confirmed or corrected: the status roles (New, Approved, Committed not started; Development, Review, QE work; Blocked blocked; Done, Shipped done)
 - [x] Confirmed or corrected: one Scrum board whose sprints do not overlap
 - [x] Confirmed: which JQL search endpoint the site accepts
 - [x] A backfill completes and a report is produced for the most recent completed sprint
-- [x] Team time zone and company holiday list are entered in the configuration
+- [x] Team time zone and the organization's holiday list are entered in the configuration
 
 ## Before you start
 
-This section is for whoever picks the ticket up on the work laptop, including an agent that has only this repository. It was added on 2026-11-12, after the build was merged.
+This section is for whoever picks the ticket up in a connected environment, including an agent that has only this repository. It was added on 2026-11-12, after the build was merged.
 
 **Read first:** `README.md` (install, first run, commands), `GLOSSARY.md`, `docs/decisions.md` (the owner decisions that comments and tests cite by number), and `docs/research/jira-cloud-rest-api.md` ("research note 05": the Jira shapes the code assumes, every one of them unverified against a real site).
 
-**The repository is public, on a personal GitHub account.** `CLAUDE.md` says company data stays on company systems. On this ticket that means:
+**The repository is public, on a personal GitHub account.** `CLAUDE.md` says the organization's data stays on the organization's systems. On this ticket that means:
 
 - Run the tool from a working folder outside the clone. `config/`, `data/` and `reports/` are ignored by git as a second guard, not as permission to keep them in the clone.
 - Never commit, push or paste into a ticket, a commit message, a test name or a code comment: the configuration file, the database, a report, a real Jira response, or a real site URL, project key, board ID, sprint name, status name, issue ID, person or field value. The status names in the checklist below are the owner's own description and are the only exception.
@@ -72,13 +72,13 @@ Story point history (ticket 04):
 - [x] The board configuration shape: `columnConfig.columns[].statuses[].id` as strings, in column order, and a status mapped to no column absent. Any other shape stops `discover` with "answered in a shape this tool does not understand".
 - [x] Sprint field detection by the custom type `com.pyxis.greenhopper.jira:gh-sprint`.
 - [x] Story point field detection: the custom type `com.pyxis.greenhopper.jira:jsw-story-points`, or a custom number field named "Story Points". A site with both, or a renamed field, needs `--story-point-field`.
-- [ ] The first-call messages: a real 401 or 403 from Jira names the credentials, and the corporate proxy's failures (TLS interception, a 407, a sign-in page in place of JSON) name the proxy and root-certificate trust.
+- [ ] The first-call messages: a real 401 or 403 from Jira names the credentials, and the intercepting proxy's failures (TLS interception, a 407, a sign-in page in place of JSON) name the proxy and root-certificate trust.
 - [x] Paging of the resolution list and the board's project list (`isLast`, `total`).
 
 Secrets, on Windows only (ticket 12):
 
 - [ ] `WindowsCredentialVault` against the real `advapi32`: read, write, a missing entry as error 1168, zeroing and freeing.
-- [ ] Policy error 1312: whether corporate policy answers it, and so whether a DPAPI store is needed.
+- [ ] Policy error 1312: whether the organization's policy answers it, and so whether a DPAPI store is needed.
 - [ ] `SystemConsoleInput`, the console paste: keys waiting after Enter show the rest of a multi-line paste, and whether a paste ending in CRLF gives one Enter or two.
 
 The team (tickets 06, 07; owner decision D42):
@@ -103,13 +103,13 @@ Owner-confirmed checks, performed in a private PowerShell window with runtime fi
 - Both Jira credentials and a generated hashing salt were stored through the CLI prompts. Discovery reached Jira and wrote the configuration, exercising credential read-back and the configured HTTPS path.
 - The described status roles and abandonment resolution were confirmed and configured, as were one non-overlapping Scrum board, the team calendar, and a backfill start preceding the intended baseline.
 - Backfill and the subsequent run produced a report. The collector uses `POST /rest/api/3/search/jql`; the successful collection confirms that endpoint is accepted.
-- The run emitted a Sprint-history consistency warning but still wrote the report. The warning means successive Sprint history values disagree, or the final history value disagrees with current membership. Its cause remains unverified; do not suppress it or invent a fixture without a structural reproduction. Keep any investigation and real identifiers on company systems.
+- The run emitted a Sprint-history consistency warning but still wrote the report. The warning means successive Sprint history values disagree, or the final history value disagrees with current membership. Its cause remains unverified; do not suppress it or invent a fixture without a structural reproduction. Keep any investigation and real identifiers on the organization's systems.
 - All chosen baseline candidates passed the delivered-count suppression check. The owner fixed the baseline list and confirmed that `derive` and `report` succeeded afterwards.
 - The owner checked bot/duplicate-account assignees and acknowledged that each account counts toward group size.
 
 Still open: the unchecked handover probes, particularly filtered versus unfiltered old changelog coverage and the Sprint-history warning's cause. No real Jira identifiers, responses, configuration, database, report, or secret values are included in this record.
 
-### 2026-11-30 - Second work-laptop session: the handed-over probes
+### 2026-11-30 - Second session in a connected environment: the handed-over probes
 
 Read against the real site with plain API calls and a read-only look at the store, after a backfill of the build of the current `main`. No real identifiers are recorded here.
 

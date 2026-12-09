@@ -29,7 +29,7 @@ public sealed record TelltaleConfig
     public required string TimeZone { get; init; }
 
     /// <summary>
-    /// The company holidays, as dates in the team's time zone, e.g. <c>"2026-01-19"</c>. A holiday is not a
+    /// The organization's holidays, as dates in the team's time zone, e.g. <c>"2026-01-19"</c>. A holiday is not a
     /// business day. The list is required, and may be empty (ADR-0001).
     /// </summary>
     public required IReadOnlyList<DateOnly> Holidays { get; init; }

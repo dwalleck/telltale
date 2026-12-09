@@ -8,7 +8,7 @@
 
 ## Why
 
-D137 reads an issue's development links and commits again only when the issue's `updated` time has moved, and for every issue at a `backfill`. The work-laptop check of 2026-11-30 (`docs/runbooks/first-commit-jira-link-update-check.md`, part 1) found that Jira Cloud moves `updated` for neither, on GitHub, the only host connected to the site:
+D137 reads an issue's development links and commits again only when the issue's `updated` time has moved, and for every issue at a `backfill`. The check of 2026-11-30 in a connected environment (`docs/runbooks/first-commit-jira-link-update-check.md`, part 1) found that Jira Cloud moves `updated` for neither, on GitHub, the only host connected to the site:
 
 - 14 pull requests opened after their issue's last change (13 on 3 open issues, 1 on a done issue) left `updated` at that change, and no history entry was written.
 - 58 commits that name their issue, authored after its last change on 13 open and done issues, left `updated` at that change too.
@@ -62,6 +62,6 @@ Built on branch `followups/fc-09-10`, cut from `main` at `cecc6d6`, after ticket
 
 **Mutation records.** 10-m1 to 10-m4, all red.
 
-**Still open, on the work laptop.** `docs/runbooks/work-laptop-checklist.md` step 3a: whether completing a sprint moves a carried-over issue's update time. If it does not, an issue that runs on into the next sprint is not counted in the active sprint until it changes or a backfill runs. Parts 2 and 3 of `docs/runbooks/first-commit-jira-link-update-check.md` (how long Jira takes to list a new link) are open too.
+**Still open, in a connected environment.** `docs/runbooks/connected-environment-checklist.md` step 3a: whether completing a sprint moves a carried-over issue's update time. If it does not, an issue that runs on into the next sprint is not counted in the active sprint until it changes or a backfill runs. Parts 2 and 3 of `docs/runbooks/first-commit-jira-link-update-check.md` (how long Jira takes to list a new link) are open too.
 
 **Decisions:** D137, D159, D163.

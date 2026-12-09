@@ -26,7 +26,7 @@ public class PullRequestTimingDistributionTests
     [Test]
     public async Task An_even_number_of_waits_across_a_weekend_and_a_holiday_has_each_clock_ranked_on_its_own()
     {
-        // Sprint 42 is Monday 19 January 09:00 to Friday the 30th 17:00, and Monday the 19th is a company
+        // Sprint 42 is Monday 19 January 09:00 to Friday the 30th 17:00, and Monday the 19th is a listed
         // holiday. Times are the team's (America/Chicago). Four first code reviews in sprint 42:
         //
         //   PR  opened        reviewed       elapsed  business
