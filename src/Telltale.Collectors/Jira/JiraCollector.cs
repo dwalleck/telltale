@@ -46,7 +46,7 @@ public sealed class JiraCollector
     private const int SearchPageSize = 100;
 
     // The most pages read from one token-paged list: 200,000 issues at the search's page size, far more than
-    // a team's board holds. Whether a real site can need more is confirmed on the work laptop (ticket 13).
+    // a team's board holds. Whether a real site can need more is confirmed in a connected environment (ticket 13).
     private const int MaxPagesPerList = 2000;
     private const int ChangelogPageSize = 10000;
 
@@ -387,7 +387,7 @@ public sealed class JiraCollector
 
     // Two causes look the same from here: the setting names a field that is not the story point field (its
     // history may hold names or free text), or Jira writes the number in a form not read here, such as a
-    // decimal comma. The real form is confirmed on the work laptop (ticket 13).
+    // decimal comma. The real form is confirmed in a connected environment (ticket 13).
     private static UserFacingException NotAnEstimate() => new(
         "The history of the field named by jira.storyPointFieldId in the configuration file holds a value that is not a story point number this tool reads. "
         + "Either the setting names another field, or Jira writes the number in another form. Nothing was stored.");

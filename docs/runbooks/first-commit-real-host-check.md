@@ -2,7 +2,7 @@
 
 First-commit evidence (merged to `main` in pull request 9) was built and tested against synthetic hosts only. Every answer it reads from GitHub, Azure DevOps and Jira's development panel is in a shape taken from documentation, and for Jira Cloud partly from a document written for Data Center (owner decisions D121 and D141). This runbook is the first run against the real hosts, on the work machine. Two rules of the feature rest on what it finds: what counts as a commit history that cannot be shown to be whole (D126), and what Jira's answers for an issue's pull requests and commits look like.
 
-It follows `pr-timing-real-host-check.md`, whose checks passed. Start from `work-laptop-checklist.md`: its step 0 upgrades once to the current `main` and does this runbook's step 1, and its step 1 runs `pr-timing-reopening-host-check.md` before this one.
+It follows `pr-timing-real-host-check.md`, whose checks passed. Start from `connected-environment-checklist.md`: its step 0 upgrades once to the current `main` and does this runbook's step 1, and its step 1 runs `pr-timing-reopening-host-check.md` before this one.
 
 **Rules for this run**
 

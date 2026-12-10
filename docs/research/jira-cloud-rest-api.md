@@ -443,7 +443,7 @@ Documented-only, and written from memory of Atlassian's page, which could not be
 - `columnConfig.columns[]`: each has `name` and `statuses[]`, and each status is `{ "id": "<status id as a string>", "self": "<uri>" }`. Columns are in board order, left to right. `columnConfig.constraintType` is also present. `unverified`
 - A status mapped to no column is absent. A column may have no statuses. `unverified`
 - `estimation.field.fieldId` and `estimation.field.displayName` name the board's story point field (also in section 4 above). `discover` does not read it. `unverified`
-- Use in the tool (owner decision D29): `discover` takes the board's status IDs from `columnConfig.columns[].statuses[].id`, in that order, and joins them to `GET /rest/api/3/status` for name and category. Any other shape stops `discover` with "Jira's board configuration answered in a shape this tool does not understand". The first run on the work laptop is the check.
+- Use in the tool (owner decision D29): `discover` takes the board's status IDs from `columnConfig.columns[].statuses[].id`, in that order, and joins them to `GET /rest/api/3/status` for name and category. Any other shape stops `discover` with "Jira's board configuration answered in a shape this tool does not understand". The first run in a connected environment is the check.
 
 ```json
 { "id": 400001, "name": "Fake Board", "type": "scrum",
@@ -476,7 +476,7 @@ Changed by ticket 10's review round (2026-11-12), all still `unverified` against
 
 ## Changed on 2026-11-17: what the collector does with failures that can pass by themselves
 
-Replaces the 503 and 15-minute sentences above. Jira's side is still `unverified`; the .NET side was observed on real sockets on the work laptop and is pinned by `RealTransportFailuresTests`.
+Replaces the 503 and 15-minute sentences above. Jira's side is still `unverified`; the .NET side was observed on real sockets in a connected environment and is pinned by `RealTransportFailuresTests`.
 
 - A 408, 500, 502, 503 or 504 is sent again up to five times. A `Retry-After` on it is honoured as on a 429 (at least 1 s, at most 5 min, unreadable ends the run; finding above: "some transient 503s may also carry `Retry-After`"); without one the waits are 5, 10, 20, 40, 80 s.
 - A failure on the way to Jira is sent again the same way, but only once Jira has answered some request of the same command: before that it is most likely a setting (a proxy on a closed port, outbound traffic blocked, the certificate) and is reported at once (owner decision D111). The failures retried are: no connection (`ConnectionError`), a name that did not resolve, the proxy refusing the tunnel (`ProxyTunnelError`, which a proxy gives for a 502 to 504 answer to CONNECT), a TLS handshake cut off (`SecureConnectionError`), an answer that ended early (`ResponseEnded`), and a reset. **On .NET 11 a TCP reset is `HttpRequestError.Unknown` with an `IOException` inside, not `ConnectionError`.** No answer in time is retried three times, on the same condition.

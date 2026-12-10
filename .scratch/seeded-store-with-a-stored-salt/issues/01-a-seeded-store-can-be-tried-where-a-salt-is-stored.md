@@ -1,6 +1,6 @@
-# 01: A seeded store can be tried on a laptop that has a hashing salt stored
+# 01: A seeded store can be tried on a system that has a hashing salt stored
 
-**What to build:** Someone who wants to try a published `telltale` on synthetic data can do so on the laptop that also runs against real data. Today they cannot: `eng/SeedStore` hashes its fake people with the tests' salt, the published executable on Windows reads the hashing salt from Windows Credential Manager and from nowhere else, and where a salt is stored there `derive`, `report` and `query` stop because the two salts differ. The message they give advises `backfill`, which calls Jira and does not fit a seeded store. The stored salt must stay as it is, because the real store's people are hashed with it.
+**What to build:** Someone who wants to try a published `telltale` on synthetic data can do so on the system that also runs against real data. Today they cannot: `eng/SeedStore` hashes its fake people with the tests' salt, the published executable on Windows reads the hashing salt from Windows Credential Manager and from nowhere else, and where a salt is stored there `derive`, `report` and `query` stop because the two salts differ. The message they give advises `backfill`, which calls Jira and does not fit a seeded store. The stored salt must stay as it is, because the real store's people are hashed with it.
 
 The README says so since the brief visit treatment run (its section on the seeded store). This ticket removes the limit, or settles that it stays.
 

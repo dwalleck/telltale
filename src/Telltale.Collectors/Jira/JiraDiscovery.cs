@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using Telltale.Collectors.Http;
 using Telltale.Core;
 using Telltale.Core.Secrets;
-using Telltale.Collectors.Http;
 using static Telltale.Collectors.Jira.JiraJson;
 
 namespace Telltale.Collectors.Jira;
@@ -98,7 +98,7 @@ public sealed class JiraDiscovery
     /// The connection check. What its failure most likely means depends on who answered. When Jira itself
     /// refuses with 401 or 403, the request got through, so the Jira email or the API token is wrong. When no
     /// answer of Jira's arrives (no connection, a TLS failure, a timeout, a proxy asking for its own sign-in,
-    /// a page served in place of JSON), the proxy or the trust in the corporate root certificate is. Any
+    /// a page served in place of JSON), the proxy or the trust in the proxy's root certificate is. Any
     /// other error from Jira is reported as it is.
     /// </summary>
     private async Task<JsonDocument> FirstCallAsync(HostClient jira, string path, CancellationToken cancellationToken)
@@ -117,7 +117,7 @@ public sealed class JiraDiscovery
         catch (UserFacingException exception) when (jira.LastRefusal is null)
         {
             throw new UserFacingException(
-                "discover's first call to Jira failed. When this call fails, the likely cause is the system proxy or trust in the corporate root certificate. "
+                "discover's first call to Jira failed. When this call fails, the likely cause is the system proxy or trust in the proxy's root certificate. "
                 + $"The failure was: {exception.Message}",
                 exception);
         }

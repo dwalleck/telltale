@@ -3,7 +3,7 @@ using Telltale.Core.Secrets;
 namespace Telltale.Cli;
 
 /// <summary>
-/// Reads secrets from environment variables, for development off the work laptop:
+/// Reads secrets from environment variables, for development off Windows:
 /// <c>TELLTALE_JIRA_EMAIL</c>, <c>TELLTALE_JIRA_API_TOKEN</c> and <c>TELLTALE_HASHING_SALT</c>.
 /// It is never used on Windows, and <c>secrets set</c> cannot write to it.
 /// </summary>

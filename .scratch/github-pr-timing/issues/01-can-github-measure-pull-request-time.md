@@ -4,7 +4,7 @@ Type: research
 
 ## Answer
 
-**Yes, for elapsed PR time, not reviewer effort or Jira time in status.** A read-only work-laptop spike started from Jira Development links for delivered non-Spike issues in the same exploratory sprint windows as the [first-commit study](../../first-commit-start/issues/01-can-jira-links-lead-to-a-first-commit.md). It used only the approved GitHub repositories and deduplicated PRs by repository and number. GitHub returned usable lifecycle dates for the sampled merged PRs. Not every delivered issue had an in-scope Jira PR link. The configured group limits were both off for this local check. The exact coverage and timings are in `notes/github-pr-timing-feasibility.md` in the local Telltale work folder, outside this checkout.
+**Yes, for elapsed PR time, not reviewer effort or Jira time in status.** A read-only spike in a connected environment started from Jira Development links for delivered non-Spike issues in the same exploratory sprint windows as the [first-commit study](../../first-commit-start/issues/01-can-jira-links-lead-to-a-first-commit.md). It used only the approved GitHub repositories and deduplicated PRs by repository and number. GitHub returned usable lifecycle dates for the sampled merged PRs. Not every delivered issue had an in-scope Jira PR link. The configured group limits were both off for this local check. The exact coverage and timings are in `notes/github-pr-timing-feasibility.md` in the local Telltale work folder, outside this checkout.
 
 | Candidate | Source and evidence | Limit |
 | --- | --- | --- |

@@ -96,7 +96,7 @@ public class SprintStateTests
     [Test]
     public async Task An_issue_jira_dates_slightly_after_this_machines_clock_still_counts_in_the_active_sprint()
     {
-        // Jira's clock and the laptop's are not the same clock.
+        // Jira's clock and this machine's are not the same clock.
         await using var pipeline = new PipelineHarness(Now);
         AddClosedAndActiveSprints(pipeline.Jira);
         pipeline.Jira.AddTeam(41, 42);

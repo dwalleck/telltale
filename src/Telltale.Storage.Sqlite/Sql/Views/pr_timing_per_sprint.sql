@@ -28,7 +28,7 @@
 -- wait: what a host that was not read has is not known, and is not zero. Without a count above 0 there is no
 -- figure (the four figures are null, never zero). median_elapsed_days and p85_elapsed_days are the
 -- median and the P85 of the waits in elapsed days (the wait divided by 24 hours); median_business_days and
--- p85_business_days are the same of the waits in business days (weekends and company holidays left out, in
+-- p85_business_days are the same of the waits in business days (weekends and the organization's holidays left out, in
 -- the team's time zone). The median is the middle wait, or the mean of the two middle ones; the P85 is by
 -- nearest rank. Each clock is ranked on its own, from the unrounded waits, so its figures need not come from
 -- the same pull requests as the other's. measure_position is the order a report lists the measures in.

@@ -8,7 +8,7 @@ Date: 2026-11-12
 
 The first real-use investigation exposed a distinction between correctly calculating Jira history and measuring the work that actually happened. The next task is to make duration quality visible, then decide whether independent source events can support better measurements.
 
-This repository is public. This handoff deliberately excludes company sprint IDs, report values, issue/person identifiers, raw changelogs, and configuration contents. Do not add those to commits, fixtures, tickets, or PR descriptions. Inspect operational data only on the company machine; use synthetic fixtures for committed tests. Reports and the SQLite store remain outside the repository, conventionally under `%LOCALAPPDATA%\Telltale\work`.
+This repository is public. This handoff deliberately excludes real sprint IDs, report values, issue/person identifiers, raw changelogs, and configuration contents. Do not add those to commits, fixtures, tickets, or PR descriptions. Inspect operational data only on the executing system; use synthetic fixtures for committed tests. Reports and the SQLite store remain outside the repository, conventionally under `%LOCALAPPDATA%\Telltale\work`.
 
 ## Completed change
 
@@ -79,7 +79,7 @@ Keep raw history and recorded measurements intact. Distinguish recorded, suspici
 
 Decisions still needed before implementation:
 
-1. Which stages qualify, and how to identify them without hardcoding company status IDs or assuming every work-role status means Development?
+1. Which stages qualify, and how to identify them without hardcoding a deployment's status IDs or assuming every work-role status means Development?
 2. Thresholds and boundaries: seconds versus business time, individual visit versus accumulated per-item duration, and treatment of repeated visits, zero-duration transitions, weekends, and legitimate sprint-clipped fragments.
 3. Whether warnings merely annotate existing figures or exclude contributions from separately labeled quality-qualified figures.
 4. How to show entrant counts, eligible sample counts, suspicious/missing counts, and incomplete totals without disclosing small groups.

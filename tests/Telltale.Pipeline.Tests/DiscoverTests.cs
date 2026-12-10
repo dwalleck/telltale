@@ -19,7 +19,7 @@ public class DiscoverTests
 
     /// <summary>What discover says before the failure itself when its first call, the connection check, fails.</summary>
     private const string FirstCallFailed =
-        "discover's first call to Jira failed. When this call fails, the likely cause is the system proxy or trust in the corporate root certificate. The failure was: ";
+        "discover's first call to Jira failed. When this call fails, the likely cause is the system proxy or trust in the proxy's root certificate. The failure was: ";
 
     [Test]
     public async Task Run_accepts_the_file_discover_wrote_without_any_edit()
@@ -112,7 +112,7 @@ public class DiscoverTests
         await Assert.That(pipeline.Error.ToString().ReplaceLineEndings("\n")).IsEqualTo(
             FirstCallFailed
             + $"Could not reach Jira (GET rest/api/3/status): {failure}. "
-            + "On the corporate network this usually means the proxy or the certificate: check that the system proxy is set and that the corporate root certificate is trusted.\n");
+            + "Where the network has an intercepting proxy, this usually means the proxy or the certificate: check that the system proxy is set and that the proxy's root certificate is trusted.\n");
 
         // The check is the first call and the only one: nothing else is asked of a site that cannot be reached.
         await Assert.That(pipeline.Jira.Handler.Requests.Select(request => request.Path)).IsEquivalentTo(["/rest/api/3/status"]);

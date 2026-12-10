@@ -19,7 +19,7 @@ public enum SecretName
     AdoToken,
 }
 
-/// <summary>Where secrets are kept: Windows Credential Manager on the work laptop, environment variables in development, memory in tests.</summary>
+/// <summary>Where secrets are kept: Windows Credential Manager on Windows, environment variables on other systems for development, memory in tests.</summary>
 public interface ISecretStore
 {
     /// <summary>

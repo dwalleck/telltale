@@ -29,7 +29,7 @@ Result: 17 important findings and 5 nits.
 | 11 | important | Collection | `AdoCollector.cs:44` | A large first Azure DevOps read loses its work on a late stop |
 | 12 | important | Derive | `PullRequestsWithoutReview.cs:78` | One failed thread read rewrites closed sprints |
 | 13 | important | Pipeline | `PipelineSteps.cs:220` | PR times are not part of the as-of clock-skew rule |
-| 14 | important | Collection | `HostClient.cs:290` | A fast laptop clock ends a rate-limit wait early |
+| 14 | important | Collection | `HostClient.cs:290` | A fast local clock ends a rate-limit wait early |
 | 15 | important | Config | `AdoConfig.cs:145` | Changing `ado.organization` silently merges two organizations' PRs |
 | 16 | important | Derive | `PullRequestsWithoutReview.cs:39` | An active sprint with a future start counts open PRs as still waiting |
 | 17 | important | Collection | `GitHubCollector.cs:92` | Re-adding a repository after a stopped read can skip PRs for good |
@@ -122,7 +122,7 @@ Items 1, 3, 4 and 5 are the most likely to produce wrong or missing figures in n
 
 **Finding:** A passing connection fault on GitHub's first request makes a sync exit 0 with every GitHub first-review and first-approval figure withheld, where D111 says such a fault ends the run so that it is run again. With `opsTeam` set, the team-members read is the client's first request, so `HostClient` throws at once without retry. The roster catch takes any `UserFacingException` as an unreadable team and stores every new or changed PR as 'not read'.
 
-**Failure scenario:** The first TLS connection through the corporate proxy is reset. `HostClient` throws "Could not reach GitHub ..." (blaming the proxy or certificate), the catch sets `rosterRead = false`, and the PR list then succeeds on a new connection. `FetchAsync` returns host 'read', roster 'failed' and the changed PRs 'not read'. The command exits 0, and the report shows GitHub's review rows as not shown until a later sync reads the team.
+**Failure scenario:** The first TLS connection through the organization's proxy is reset. `HostClient` throws "Could not reach GitHub ..." (blaming the proxy or certificate), the catch sets `rosterRead = false`, and the PR list then succeeds on a new connection. `FetchAsync` returns host 'read', roster 'failed' and the changed PRs 'not read'. The command exits 0, and the report shows GitHub's review rows as not shown until a later sync reads the team.
 
 **Remediation:** From the roster read, rethrow failures that came before any answer (connection, TLS, timeout, proxy) and auth or rate-limit failures. Treat only a refusal of the team endpoint (403/404) as an unreadable roster. Alternatively, read the roster after the first list page.
 
@@ -170,17 +170,17 @@ Items 1, 3, 4 and 5 are the most likely to produce wrong or missing figures in n
 
 **Location:** `src/Telltale.Pipeline/PipelineSteps.cs:220`
 
-**Finding:** A merge or review that GitHub or Azure DevOps dated slightly ahead of the laptop's clock is left out of the derive that follows the sync, and report and query accept the result as current. `AsOf` pushes the as-of time past the newest Jira change and issue update because Jira's clock can run ahead, but pull request times are not part of that rule, and PR derive drops everything dated at or after the as-of time.
+**Finding:** A merge or review that GitHub or Azure DevOps dated slightly ahead of this machine's clock is left out of the derive that follows the sync, and report and query accept the result as current. `AsOf` pushes the as-of time past the newest Jira change and issue update because Jira's clock can run ahead, but pull request times are not part of that rule, and PR derive drops everything dated at or after the as-of time.
 
-**Failure scenario:** The laptop runs 2 minutes behind GitHub, and a PR is merged 1 minute before `run`. `merged_at = T` is stored, and derive starts at local T − 1 minute plus the sync time, so the as-of time is before T. `Waits` nulls `Merged`, so there is no merge wait, and if the PR had no first code review it is counted 'waiting' in the running sprint. The raw digest matches, so report and query accept this until the next derive.
+**Failure scenario:** This machine runs 2 minutes behind GitHub, and a PR is merged 1 minute before `run`. `merged_at = T` is stored, and derive starts at local T − 1 minute plus the sync time, so the as-of time is before T. `Waits` nulls `Merged`, so there is no merge wait, and if the PR had no first code review it is counted 'waiting' in the running sprint. The raw digest matches, so report and query accept this until the next derive.
 
 **Remediation:** Include pull request opened, merged and closed times and event times in `newest`.
 
-### 14. A fast laptop clock ends a rate-limit wait early
+### 14. A fast local clock ends a rate-limit wait early
 
 **Location:** `src/Telltale.Collectors/Http/HostClient.cs:290`
 
-**Finding:** If the laptop's clock runs more than about 5 seconds ahead of GitHub's, a used-up rate limit that is about to lift ends the command instead of being waited out. The wait is `reset - _clock.GetUtcNow()` with no margin and without the answer's `Date` header, floored at 1 s, and every retry counts against `MaxRetries` (5). Once the local clock passes the reset, the remaining retries come 1 s apart and run out early.
+**Finding:** If this machine's clock runs more than about 5 seconds ahead of GitHub's, a used-up rate limit that is about to lift ends the command instead of being waited out. The wait is `reset - _clock.GetUtcNow()` with no margin and without the answer's `Date` header, floored at 1 s, and every retry counts against `MaxRetries` (5). Once the local clock passes the reset, the remaining retries come 1 s apart and run out early.
 
 **Failure scenario:** The local clock is 10 s ahead, and GitHub answers 403 with remaining 0 and reset 12:00:00. The client waits until local 12:00:00 (GitHub 11:59:50), is still limited, and then retries every 1 s. The fifth retry lands near GitHub 11:59:55, and the command stops with "GitHub's rate limit is used up ... again after 5 retries. Run the command again later."
 

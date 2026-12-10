@@ -68,7 +68,7 @@ The treatment was added on 2026-11-16, after results had been seen, and it chang
 _Avoid_: Correction, filtering
 
 **Business day**:
-A day that is neither a weekend nor a company holiday, counted in full (24 hours) in the team's time zone.
+A day that is neither a weekend nor one of the organization's holidays, counted in full (24 hours) in the team's time zone.
 _Avoid_: Working day, workday, working hours
 
 **Cycle time**:
@@ -247,3 +247,9 @@ Rerunning past issues from the commit before their merge, under controlled condi
 
 **Success criteria**:
 The pass/fail thresholds for the evaluation, written down and sent to leadership before the evaluation starts.
+
+### Environment
+
+**Connected environment**:
+A machine and network from which the team's Jira, GitHub and Azure DevOps instances can be reached. Real data is collected, checked and kept only on the executing system there; anywhere else, the tool is developed and tested against synthetic data only.
+_Avoid_: Work laptop

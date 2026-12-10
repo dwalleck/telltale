@@ -183,6 +183,6 @@ Mutation records, where the build run uses them: rerun only the records a change
 ## Further Notes
 
 - The status-duration handoff cites a commit hash for the total business days change that is not in the repository; the change is on `main` under another hash.
-- The thresholds the owner chooses are company configuration and stay on the work laptop. The values in this spec and in tests are invented.
+- The thresholds the owner chooses are the deployment's own configuration and stay on the executing system. The values in this spec and in tests are invented.
 - Choosing thresholds after looking at the data is a revision made with knowledge of results. The method note and the glossary commit say so; the counts are a description of data quality and are not a success criterion.
 - If the counts turn out large, the next decision (annotate only, or exclude with a separately labelled figure and its own contributor check) is a new spec. The privacy rules for that are set out in the handoff under "Privacy must follow the contributors to each figure".

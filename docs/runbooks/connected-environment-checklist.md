@@ -1,4 +1,4 @@
-# Work laptop checklist
+# Connected environment checklist
 
 What is waiting to be checked on the work machine, in the order to do it, and which document holds each step. This page says what and when; each linked document says how. Keep it current: when a step is done, its document records the answers and this page says so.
 
@@ -8,7 +8,7 @@ What is waiting to be checked on the work machine, in the order to do it, and wh
 
 | Part | Checked on the real systems | Still open |
 | --- | --- | --- |
-| Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`): `discover`, secrets, a backfill and a report worked through the corporate proxy. The second session (2026-11-30) answered 16 of the edge checks and found the cause of the Sprint-history warning: Jira wrote one Sprint move twice | 6 checks in that ticket: throttling without `Retry-After`, the tool's first-call messages, the three Windows secret store items, and a store's refusal under other settings |
+| Jira path | The first real run (`.scratch/jira-flow-report/issues/13-first-real-run-in-a-connected-environment.md`): `discover`, secrets, a backfill and a report worked through the organization's proxy. The second session (2026-11-30) answered 16 of the edge checks and found the cause of the Sprint-history warning: Jira wrote one Sprint move twice | 6 checks in that ticket: throttling without `Retry-After`, the tool's first-call messages, the three Windows secret store items, and a store's refusal under other settings |
 | Pull request timing | Against GitHub and Azure DevOps with `pr-timing-real-host-check.md`, and the reopening and throttling checks with `pr-timing-reopening-host-check.md`; both answer tables are filled in | A reopening seen by the tool itself (none came up), and the leftovers in step 5 below |
 | First commit evidence | `first-commit-real-host-check.md`, every step, and part 1 of `first-commit-jira-link-update-check.md`; both answer tables are filled in. Linking does not move an issue's update time on GitHub: ticket 10 of `.scratch/first-commit-start/` | A GitHub pull request of more than 250 commits, whether a push moves `updated_at`, and parts 2 and 3 of the link-update check (open and incomplete: they write, and a safe way to run them is still to be found), and whether a sprint's close moves a carried-over issue's update time (step 3a) |
 
@@ -16,7 +16,7 @@ What is waiting to be checked on the work machine, in the order to do it, and wh
 
 **Done on 2026-11-30, passed.** The command did not refuse, and every Jira and pull request figure matched the reference. Besides ADR-0009's changes, three notes under the pull request tables were worded differently ("rows", and "History not read" now adds that no first code review was collected before). That wording came in with the reopening work, which the old build predates, and changes no figure.
 
-The laptop's build predates several merged changes: the reopening work, the removal of the minimum group size (ADR-0009) and the first commit evidence. One upgrade to the current `main` brings all of them, and every check below then runs on that one build. Step 1 of each runbook below is done here, once.
+The connected environment's build predates several merged changes: the reopening work, the removal of the minimum group size (ADR-0009) and the first commit evidence. One upgrade to the current `main` brings all of them, and every check below then runs on that one build. Step 1 of each runbook below is done here, once.
 
 1. Copy the store: `Copy-Item data\telltale.db data\telltale.before-upgrade.db`.
 2. With the build you have now, write a reference report for a completed sprint and keep it: `telltale report --sprint <id>`, then copy `reports\sprint-<id>.md` to `reports\sprint-<id>.before.md`.
@@ -38,7 +38,7 @@ The laptop's build predates several merged changes: the reopening work, the remo
 
 If a figure differs and no reopening explains it, stop and bring back which table and that it differs, not the figure.
 
-**Rollback** at any point: restore the copied store and go back to the old install folder. The upgrade adds the migrations the laptop's build does not have yet, up to `0018`; the old build has not been tried on a store they were applied to, which is why the store is copied first.
+**Rollback** at any point: restore the copied store and go back to the old install folder. The upgrade adds the migrations the connected environment's build does not have yet, up to `0018`; the old build has not been tried on a store they were applied to, which is why the store is copied first.
 
 ## 1. Reopened pull requests and throttling
 
@@ -86,7 +86,7 @@ The tool knows which sprint an issue is in from the issue's stored Sprint field,
 
 **Mostly done on 2026-11-30.** The three items below and 13 more are answered in the ticket's comment of that date. Still open: throttling, the tool's first-call messages and the Windows secret store.
 
-[`.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md`](../../.scratch/jira-flow-report/issues/13-first-real-run-on-work-laptop.md), section "Handed over by the resolved tickets". Each box says what to look at. Most worth doing first:
+[`.scratch/jira-flow-report/issues/13-first-real-run-in-a-connected-environment.md`](../../.scratch/jira-flow-report/issues/13-first-real-run-in-a-connected-environment.md), section "Handed over by the resolved tickets". Each box says what to look at. Most worth doing first:
 
 - whether the bulk changelog, filtered by field ID, returns old history items that have no field ID: if it does not, old status and Sprint history is missing without a sign;
 - whether every fetched issue gets its history after a backfill;

@@ -10,11 +10,11 @@ The rules for any research ticket (`Type: research`) whose work reads Jira, GitH
   - Azure DevOps: `az rest --method get --resource 499b84ac-1321-427f-aa17-267ca6975798`, or a Code (Read) token in Credential Manager.
 - **Tokens** stay in Windows Credential Manager, with the narrowest read-only scope that works. A command-line tool's sign-in is fine when the tool keeps its credential in protected storage (`gh` can fall back to a plaintext file: check, and do not use that fallback). Let the tool apply the credential itself. A token is never printed, logged, passed on a command line or written to a file.
 - A signed-in identity often holds more than read access, which is why GET only is the rule rather than the scope.
-- The system proxy and the corporate root certificate are used as they are; TLS validation is never turned off.
+- The system proxy and the proxy's root certificate are used as they are; TLS validation is never turned off.
 
 ## Where results go
 
-- **The work folder on the work laptop**, outside this checkout: notes, counts and probe scripts. The handoff names it (`docs/context/handoff.md`).
+- **The work folder on the executing system**, outside this checkout: notes, counts and probe scripts. The handoff names it (`docs/context/handoff.md`).
 - **Aggregates only**: counts per sprint, period, host or repository. No raw HTTP responses, verbose authentication logs or issue-level exports.
 - Subagents never read the work folder: they get pointers to this repository only.
 

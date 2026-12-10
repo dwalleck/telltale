@@ -236,4 +236,4 @@ All tests use TUnit. All fixtures are synthetic. Expected multi-line strings are
 - Leaving issues out makes samples smaller. A point bucket's P85 can be its largest value in a small sample, and more rows and buckets will read `suppressed` than under `count`. Both follow from the rules and are not faults.
 - If the catch-up habit is equally common in the baseline and the evaluation sprints, the understated cycles roughly cancel in a comparison under `count`. If structured AI use changes when people move issues, they do not. The cycle time footer line under `count`, read for a baseline sprint and a current one, shows which is the case.
 - The time left out of a status under `exclude` is not added anywhere. The status the issue sat in while the work was done keeps that time, so its figures stay as long as they were.
-- The thresholds and the treatment the owner chooses are company configuration and stay on the work laptop. The values in this spec and in tests are invented.
+- The thresholds and the treatment the owner chooses are the deployment's own configuration and stay on the executing system. The values in this spec and in tests are invented.

@@ -21,7 +21,7 @@ Every collector keeps a watermark, fetches only what changed since it, and upser
 
 **Built**, except the AWS line, which is planned.
 
-- Runs on demand or via Task Scheduler with "run as soon as possible after a missed start". A missed run costs nothing; what matters is a full run before each sprint's report. Corporate tooling may restrict scheduled tasks, so manual runs must be first-class.
+- Runs on demand or via Task Scheduler with "run as soon as possible after a missed start". A missed run costs nothing; what matters is a full run before each sprint's report. The organization's device management may restrict scheduled tasks, so manual runs must be first-class.
 - First backfill is large: run once, plugged in, overnight. Afterwards runs take minutes.
 - Check proxy and root-certificate trust before anything else; a TLS failure on the first Jira call usually means this.
 - AWS later: EventBridge-scheduled Lambda or ECS task, Secrets Manager, RDS Postgres. Lambda's 15-minute limit is fine for incremental syncs but not the backfill.
@@ -58,13 +58,13 @@ tests/
 
 The configuration file is `config/telltale.json` in the folder the tool is run from (no secrets; the holidays are a setting in it). It is not in the repository.
 
-CLI commands: `discover`, `secrets set`, `backfill`, `sync`, `derive`, `report`, `query`, and `run` (sync → derive → report); `publish` is planned. `discover` is run on the work laptop and writes `config/telltale.json` from the live systems: Jira site, board, project keys, a proposed role for each status on the board (taken from its Jira category), and the Sprint and story point field IDs. It lists the site's resolutions but cannot tell which mean abandoned, so it writes `abandonedResolutionIds` empty and the owner fills it in. A rerun keeps what the file already says: once the file has roles, a status new to the board is listed for the owner to give a role, and none is written for it.
+CLI commands: `discover`, `secrets set`, `backfill`, `sync`, `derive`, `report`, `query`, and `run` (sync → derive → report); `publish` is planned. `discover` is run in a connected environment and writes `config/telltale.json` from the live systems: Jira site, board, project keys, a proposed role for each status on the board (taken from its Jira category), and the Sprint and story point field IDs. It lists the site's resolutions but cannot tell which mean abandoned, so it writes `abandonedResolutionIds` empty and the owner fills it in. A rerun keeps what the file already says: once the file has roles, a status new to the board is listed for the owner to give a role, and none is written for it.
 
 Libraries: `HttpClient` (no Jira SDK, ADR-0004), `Microsoft.Data.Sqlite` + Dapper behind the repository layer, System.CommandLine for the CLI; plain `git` commands and ScottPlot for PNG charts are planned.
 
-Secrets sit behind one secret-store interface: Windows Credential Manager on the work laptop, environment variables for development. A DPAPI-protected file, for a laptop whose policy blocks Credential Manager, is planned.
+Secrets sit behind one secret-store interface: Windows Credential Manager on Windows, environment variables on other systems, for development. A DPAPI-protected file, for a Windows machine whose policy blocks Credential Manager, is planned.
 
-Development happens off the work laptop against synthetic fixtures only. Real Jira, GitHub and Confluence are reached only from the work laptop.
+Development happens against synthetic fixtures only, without access to the real hosts. Real Jira, GitHub, Azure DevOps and Confluence are reached only from a connected environment.
 
 ## Where metrics are computed
 
@@ -146,11 +146,11 @@ From a local clone: reverts (PR titles / commit messages starting "Revert"), and
 
 **Planned.**
 
-The owner already has a session export script that participants will run; its output becomes the session summary format if it meets ADR-0005 and records the branch at session time and explicitly invoked skill names. The first ticket of the sessions spec brings its field list and one sanitized sample into the repo, and runs one throwaway Kiro session on the work laptop to check what is stored. Kiro (CLI 3.1.0) keeps sessions in `data.sqlite3` or under `~/.kiro/sessions` depending on the agent engine, does not store the git branch, has no confirmed stored record of skill invocations or per-session credits, and auto-deletes old sessions.
+The owner already has a session export script that participants will run; its output becomes the session summary format if it meets ADR-0005 and records the branch at session time and explicitly invoked skill names. The first ticket of the sessions spec brings its field list and one sanitized sample into the repo, and runs one throwaway Kiro session on a machine where Kiro runs, to check what is stored. Kiro (CLI 3.1.0) keeps sessions in `data.sqlite3` or under `~/.kiro/sessions` depending on the agent engine, does not store the git branch, has no confirmed stored record of skill invocations or per-session credits, and auto-deletes old sessions.
 
 As originally sketched: participants run a small exporter that reads local Kiro session logs and writes versioned JSON summaries (`schemaVersion`) to a shared folder (OneDrive/Teams); the laptop imports them. Contents: session ID, start/end, branch, model, skills invoked, tokens where the plan reports them. No identity, prompts or code (ADR-0005). The shared folder is the permanent copy.
 
-**Still unverified:** the stored session JSON, Windows paths, and whether model and credits can be read per session. All need a real session on the work laptop.
+**Still unverified:** the stored session JSON, Windows paths, and whether model and credits can be read per session. All need a real session on a machine where Kiro runs.
 
 ## Reporting
 
