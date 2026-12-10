@@ -21,7 +21,7 @@
 
 This section is for whoever picks the ticket up in a connected environment, including an agent that has only this repository. It was added on 2026-11-12, after the build was merged.
 
-**Read first:** `README.md` (install, first run, commands), `GLOSSARY.md`, `docs/decisions.md` (the owner decisions that comments and tests cite by number), and `docs/research/jira-cloud-rest-api.md` ("research note 05": the Jira shapes the code assumes, every one of them unverified against a real site).
+**Read first:** `README.md` (install, first run, commands), `reference/GLOSSARY.md`, `docs/decisions.md` (the owner decisions that comments and tests cite by number), and `reference/research/jira-cloud-rest-api.md` ("research note 05": the Jira shapes the code assumes, every one of them unverified against a real site).
 
 **The repository is public, on a personal GitHub account.** `CLAUDE.md` says the organization's data stays on the organization's systems. On this ticket that means:
 

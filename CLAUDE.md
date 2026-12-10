@@ -26,7 +26,7 @@ This section is kept outside "Agent skills", whose contents the `setup-matt-poco
 
 - **Code map:** where a change goes and what else it must touch: `docs/context/code-map.md`. Read it before adding a setting, a secret, a table, a metric view, a pull request measure or a host.
 - **Implementing a spec:** Telltale's additions to the `implement-spec` skill, including the owner's rulings before the first implementer: `docs/agents/implement-spec.md`.
-- **Review:** the rules a review applies to a diff: `CODING_STANDARDS.md`.
+- **Review:** the rules a review applies to a diff: `reference/CODING_STANDARDS.md`.
 
 ## Agent skills
 
@@ -40,4 +40,4 @@ Default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-huma
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` at the root, ADRs in `docs/adr/`. See `docs/agents/domain.md`. Owner decisions, cited as D<n>, are in `docs/decisions.md`.
+Single-context: `reference/GLOSSARY.md`, ADRs in `reference/adr/`. See `docs/agents/domain.md`. Owner decisions, cited as D<n>, are in `docs/decisions.md`.

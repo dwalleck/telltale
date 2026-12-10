@@ -18,7 +18,7 @@ Commit `437e710` adds **Total (business days)** beside the median in the time-in
 - It uses the same sprint-window and membership clipping as the median.
 - Both figures use the same privacy suppression. Baseline status comparisons remain pooled medians; no baseline total was added.
 - The report explains that totals are accumulated issue time, not effort or the sprint's elapsed duration.
-- The definition and rationale are recorded in `GLOSSARY.md` and decision D57 in `docs/decisions.md`.
+- The definition and rationale are recorded in `reference/GLOSSARY.md` and decision D57 in `docs/decisions.md`.
 - Verification: 96 focused pipeline tests passed: 35 time-in-status, 17 suppression, 41 baseline, and three individual report/collection contract tests. The CLI also generated a report from an isolated local copy of operational data. That temporary copy was deleted; the original store and reports were not changed by the smoke run.
 - SQL-derived objects are versioned by their script contents. After deploying the updated CLI, run `derive`, then regenerate the desired reports. Updating the binary does not rewrite existing Markdown files.
 
@@ -123,7 +123,7 @@ For a combined Development + Review + QE row, first sum those durations per item
 
 ## Entry points for the next agent
 
-- Definitions and constraints: `GLOSSARY.md`, `docs/decisions.md`, `docs/adr/0003-pseudonymized-aggregates-only.md`, `docs/adr/0005-agent-sessions-carry-no-identity.md`.
+- Definitions and constraints: `reference/GLOSSARY.md`, `docs/decisions.md`, `reference/adr/0003-pseudonymized-aggregates-only.md`, `reference/adr/0005-agent-sessions-carry-no-identity.md`.
 - Raw-to-derived orchestration: `src/Telltale.Core/Derive/Derivation.cs`.
 - History and clipping: `src/Telltale.Core/Intervals/StatusTimeline.cs`, `SprintMembership.cs`, `TimeInStatus.cs`.
 - Existing anomaly classification: `src/Telltale.Core/Derive/ChangelogAnomalies.cs`.
