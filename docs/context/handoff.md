@@ -8,8 +8,8 @@ The project owner (a senior .NET engineer) needs to justify AI plan upgrades to 
 
 ## Read in this order
 
-1. `GLOSSARY.md` — the project's language. Settled.
-2. `docs/adr/` — nine decisions with real trade-offs. Settled unless the owner reopens one. ADR-0009 supersedes ADR-0008 and part of ADR-0003.
+1. `reference/GLOSSARY.md` — the project's language. Settled.
+2. `reference/adr/` — nine decisions with real trade-offs. Settled unless the owner reopens one. ADR-0009 supersedes ADR-0008 and part of ADR-0003.
 3. `docs/context/pilot-plan.md` — the story, the metrics, the evaluation. The "why".
 4. `docs/context/system-design.md` — the working technical design and source-system details. The "how", including what is already built.
 5. `docs/context/confluence-page.md` — the report layout.
@@ -33,7 +33,7 @@ The project owner (a senior .NET engineer) needs to justify AI plan upgrades to 
 
 **Status-duration quality investigation, Nov 12, 2026:** [Status-duration quality handoff](status-duration-quality-handoff.md) records the implemented total-business-days column, interpretation pitfalls found during local report investigation, evidence consistent with late Jira status updates, and the unresolved anomaly-detection and PR-based timing design. It contains no operational report values or real identifiers. Read it before changing duration eligibility or adding fallback measurements.
 
-**Update, Nov 11, 2026:** a grilling session settled the Scope, Definitions and Implementation items below; the answers are in `GLOSSARY.md`, ADR-0002, ADR-0003 and `system-design.md`. The first spec is the Jira path end to end. What remains open: the deployment's facts (found by `discover` in a connected environment), the Kiro session details (first ticket of the sessions spec), the table schema (for the spec), and three owner tasks: the volunteers' consent to cohort reporting, the baseline sprint list, and the date the success criteria go to leadership.
+**Update, Nov 11, 2026:** a grilling session settled the Scope, Definitions and Implementation items below; the answers are in `reference/GLOSSARY.md`, ADR-0002, ADR-0003 and `system-design.md`. The first spec is the Jira path end to end. What remains open: the deployment's facts (found by `discover` in a connected environment), the Kiro session details (first ticket of the sessions spec), the table schema (for the spec), and three owner tasks: the volunteers' consent to cohort reporting, the baseline sprint list, and the date the success criteria go to leadership.
 
 The original list, kept for the record:
 
@@ -62,7 +62,7 @@ The original list, kept for the record:
 
 ## Suggested skills, in order
 
-1. `/grill-with-docs` — interview on the open frontier above, updating `GLOSSARY.md` and `docs/adr/` as terms and decisions settle.
+1. `/grill-with-docs` — interview on the open frontier above, updating `reference/GLOSSARY.md` and `reference/adr/` as terms and decisions settle.
 2. `/to-spec` — **in the same session** as the grilling, since it synthesizes the current conversation. Publishes to `.scratch/<feature>/spec.md`.
 3. `/to-tickets` — vertical slices with blocking edges, one file per ticket under `.scratch/<feature>/issues/`.
 4. `/implement-spec` — integration branch, one implementer subagent per ticket using `/tdd`, then `/code-review`.

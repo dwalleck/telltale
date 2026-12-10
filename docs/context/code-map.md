@@ -31,7 +31,7 @@ Most tests run the real command tree in process: `tests/Telltale.Pipeline.Tests/
 **A setting.**
 `TelltaleConfig.cs` is the file's shape; each host has its own record (`GitHubConfig.cs`, `AdoConfig.cs`). `src/Telltale.Cli/ConfigFile.cs` reads the file and refuses an unknown key. A setting whose null or malformed value is refused by name has its own converter, registered in `ConfigFile.Options`, and `discover` checks an existing file's copy of it through `ConfigFile` too. `TelltaleSettings.From` checks the values.
 A setting that changes a figure is recorded with the derived data, so `report` and `query` refuse figures built under the old value. That takes a field in `DerivedSource`, filled in `TelltaleSettings.Recorded` or `DerivedFrom`; a column in `Sql/Derived/run.sql`; the INSERT in `SqliteStore.ReplaceDerivedAsync` and the SELECT in `ReadDerivedSourceAsync`; and a check in `PipelineSteps.RequireCurrentDerivedDataAsync` whose message names the setting. Without the column, the stored record never equals the current one, and every report refuses with "Run derive first" however often derive runs.
-A setting that changes what is collected needs an answer for a store already filled under the old value (`CODING_STANDARDS.md`).
+A setting that changes what is collected needs an answer for a store already filled under the old value (`reference/CODING_STANDARDS.md`).
 Document it in the README under "Configuration file".
 
 **A secret.**
@@ -56,7 +56,7 @@ With no pull request host configured the report must stay byte for byte what it 
 
 **A pull request measure.**
 A line in `PullRequestTiming.Measures`, an arm in `PullRequestTiming.EndOf`, a label in `SprintReport.PullRequestMeasureLabels`. The views and the report take whatever measures are listed.
-A measure is a metric definition: its definition goes into `GLOSSARY.md` and `docs/context/pilot-plan.md`, in a commit that says why (CLAUDE.md).
+A measure is a metric definition: its definition goes into `reference/GLOSSARY.md` and `docs/context/pilot-plan.md`, in a commit that says why (CLAUDE.md).
 
 **A pull request host.**
 - a config record, with its entries in `TelltaleSettings.PullRequestRepositories` and `TelltaleSettings.PullRequestSources`. Without the second, `PipelineSteps.RequireConfiguredPullRequestSourcesAsync` never checks that the host's stored rows were read from the configured server or organization;

@@ -1,6 +1,6 @@
 # Pilot plan: measuring AI value
 
-Exported from the planning doc "Measuring AI Value: A Structured-Use Pilot" (claude.ai, Nov 11, 2026). This file is the version of record for the repo; terms are defined in `GLOSSARY.md`.
+Exported from the planning doc "Measuring AI Value: A Structured-Use Pilot" (claude.ai, Nov 11, 2026). This file is the version of record for the repo; terms are defined in `reference/GLOSSARY.md`.
 
 ## The ask
 

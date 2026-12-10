@@ -24,7 +24,7 @@ After every merge into the integration branch, run the full suite there before t
 
 ## Review
 
-Run the review of the integration branch at `max`. On the PR timing branch, a review at a lower level found ten defects, and a later one at `max` found twenty-three more. No review at `high` has been compared with those two, so `high` is not known to be enough. The reviewer reads `CODING_STANDARDS.md`.
+Run the review of the integration branch at `max`. On the PR timing branch, a review at a lower level found ten defects, and a later one at `max` found twenty-three more. No review at `high` has been compared with those two, so `high` is not known to be enough. The reviewer reads `reference/CODING_STANDARDS.md`.
 
 ## Briefs
 
