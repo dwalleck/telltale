@@ -14,7 +14,7 @@ This spec comes with four companions, all in this folder:
 On anything but a definition, where a companion and this spec differ, this spec is the record. Two such differences are known, both in the ADRs:
 
 - The minimum group size that ADR-0003 (in its text as first written) and ADR-0008 describe is not built in any form.
-- ADR-0009 says a configuration file that still has `minimumGroupSize` is refused with a message saying the setting was removed. That refusal is not built: such a file is refused for an unknown setting, like any other (see Out of Scope).
+- ADR-0009 says a configuration file that still has `minimumGroupSize` is refused with a message saying the setting was removed. The tool as implemented has that refusal, but this spec builds none: such a file is refused for an unknown setting, like any other (see Out of Scope, and Provenance under Further Notes).
 
 The owner decisions (`D<n>`), tickets, notes and test names the companions cite are provenance only. Each passage states its rule itself.
 
