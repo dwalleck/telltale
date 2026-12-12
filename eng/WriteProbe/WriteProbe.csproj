@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+<ItemGroup><ProjectReference Include="../../src/Telltale.Storage.Sqlite/Telltale.Storage.Sqlite.csproj"/><ProjectReference Include="../../src/Telltale.Reporting/Telltale.Reporting.csproj"/></ItemGroup>
+</Project>
