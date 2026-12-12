@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>What does a missing figure mean?</title>
+<style>
+body{font:16px/1.5 system-ui;max-width:1080px;margin:2rem auto;padding:0 1rem;color:#172833;background:#f5f8f9}h1,h2,p{margin:.5rem 0}small,strong{color:#04685f}section{background:white;border:1px solid #d2e0de;padding:1rem;margin:1rem 0;border-radius:10px}button{cursor:pointer;font:inherit;color:inherit;background:white;border:1px solid #adbfbe;border-radius:6px;padding:.4rem .7rem;margin:.2rem}button[aria-pressed=true],button:hover{background:#04685f;color:white}table{border-collapse:collapse;width:100%;text-align:left;font-size:.94rem}th,td{padding:.55rem;vertical-align:top;border-bottom:1px solid #dae5e5;overflow-wrap:anywhere}th{color:#04685f}code{font-size:.9rem}#note{border-left:4px solid #04685f;padding-left:1rem}label{display:block;margin:.5rem 0}.scroll{overflow:auto}table{min-width:570px}input{accent-color:#04685f}
+</style>
+<small>TELLTALE · THROWAWAY PROTOTYPE · INVENTED EXAMPLES</small>
+<h1>What does a missing figure mean?</h1>
+<p>Can we share the meaning of a cell without sharing the rules that produced it? Compare a fixed set of synthetic view rows with a typed reading and the report. Nothing here reads a store or computes a real metric.</p>
+<section><h2>Guided comparisons</h2><nav id="tabs"></nav><p id="intro"></p><div id="steps"></div></section>
+<section aria-live="polite"><small id="origin"></small><h2 id="title"></h2><p id="source"></p><div class="scroll"><table><thead><tr><th>View column</th><th>SQL value</th><th>Proposed meaning</th><th>Report cell or treatment</th></tr></thead><tbody id="rows"></tbody></table></div><p id="note"></p><p id="summary"></p></section>
+<section><h2>Free play</h2><div id="all"></div><label><input type="checkbox" id="stale"> Raw facts changed since derivation</label><label><input type="checkbox" id="failed"> Also show an independent command failure (exit 1)</label><button id="reset">Reset</button></section>
+<p>Only selected columns are shown. PR durations are elapsed days. Report explanations are condensed; “none” and “not known” are distinct cell text. D171 skips are proposed behavior, not a claim that today's SQL records the reason. Neither PR timing nor first-commit evidence belongs in the status and cycle-time summary. No baseline, eligibility or privacy rule changes.</p>
+<script>
+const pr='pr_timing_per_sprint', fc='first_commit_evidence_per_sprint';
+const wait=(title,coverage,count,days,note,scope='GitHub · first review',proposed=false)=>({title,view:pr,source:`${scope} · coverage = '${coverage}'`,note,proposed,cells:[['sample_count',count],['median_elapsed_days',days],['p85_elapsed_days',days]]});
+const evidence=(title,coverage,commit,issues,attributed,first,candidates,source,note,proposed=false)=>({title,view:fc,source:`delivered · coverage = '${coverage}' · commit_link_coverage = '${commit}'. ${source}`,note,proposed,cells:[['issue_count',issues],['attributed_issue_count',attributed],['first_commit_issue_count',first],['single_candidate_issue_count',candidates],['pair_count',null],['median_offset_hours',null]]});
+const examples=[
+ wait('Read, no waits','read',0,null,'The count is known. No eligible duration exists, so the median is not zero.'),
+ wait('Never read','not read',null,null,'Not read yet. No evidence that the host had zero waits.'),
+ wait('Observed zero','read',1,0,'The event occurred at opening. This is an observed duration of zero, not an absent wait.'),
+ wait('One host missing','partial',1,2,'Two hosts configured. Only one supplied a wait. Combined statistics use pooled observations, never host medians.','Combined · first review'),
+ wait('Sprint straddles start','partial',null,null,'The sprint began before collection started. No stored waits does not establish zero.'),
+ wait('Ops roster unavailable','reviews not read',null,null,'Omit this host’s review and approval rows; explain the missing Ops membership below the table. Do not suppress merges.'),
+ wait('Same host, merge','read',1,2,'The known merge does not require reviewer classification.','GitHub · merge'),
+ wait('Threads skipped','partial',null,null,'D171 proposal: Azure threads not authorized for this operation. No requests or prior reviews. Explain the skip, not a refusal or an empty history. The precise SQL reason encoding is open.','Azure DevOps · first review',true),
+ wait('Independent merge','read',1,3,'D171 proposal: the PR list independently established a merge despite the thread skip.','Azure DevOps · merge',true),
+ evidence('Kept Jira link','complete','complete',1,1,0,0,"first_commit_source_per_sprint: Jira development links state = 'read', source_state = 'failed read', kept_issue_count = 1.",'Unchanged issue, previously attributed PR. The first PR history is truncated, so no first time is established. Explain missing history and the kept link separately. No Jira commit links in this example.'),
+ evidence('Shared SHA only','complete','complete',1,0,0,1,'All link and host reads finished.','One PR holds a commit Jira listed. No independent key or PR link attributes it. A candidate is not a first commit.'),
+ evidence('Verified empty links','complete','complete',1,0,0,0,'Both Jira link kinds answered; no independent attribution.','Zero evidence found in the readable scope. No first time is invented.'),
+ evidence('Jira PR links skipped','partial','complete',1,null,null,null,'PR link operation not verified; no retained links. Jira commit links read.','D171 proposal: the missing operation was never sent. Zero observations under incomplete coverage are not known.',true),
+ evidence('Independent attribution','partial','complete',1,1,1,null,'Same PR-link skip; independent unambiguous key and full PR history.','D171 proposal: preserve independently observed evidence. The row is still read in part.',true),
+ evidence('No delivered issues','partial','complete',0,0,0,0,'A configured host has not been read.','D131: every applicable count over no issues is zero even under partial coverage. Pair columns do not apply to the delivered population.'),
+ evidence('Commit links only skipped','complete','partial',1,1,1,null,'Only the separate Jira commit link operation is unverified.','D171 proposal: independent attribution and first time stand. Candidate lookup also depends on commit-link coverage.',true),
+ {title:'Not configured',view:pr,source:'No PR host configured.',cells:[],note:'No row or PR section. This is not a configured host that has never been read.'},
+ wait('Failed refresh','failed read',1,2,'The last host read failed. An already established wait still counts. Keep the failure label; do not call this full coverage.')
+];
+function interpret(x,stale,failed){
+ const context=failed?'Independent command failure · ':'';
+ if(stale)return {title:x.title,source:context+'derived data stale',rows:[],note:'Refuse query and report before interpreting any cell. Derive first. A retained answer for an unchanged issue is not a stale derived store.',summary:'No new report or summary.'};
+ const rows=x.cells.map(([key,value])=>{
+  const sql=value===null?'NULL':String(value);
+  if(key==='pair_count'||key==='median_offset_hours')return [key,sql,'Not applicable','Brief-start population only'];
+  if(x.view===pr&&x.source.includes('reviews not read'))return [key,sql,'Unavailable','Omit row; explain why'];
+  if(value!==null)return [key,sql,`Known(${value})`,key.endsWith('_days')?value.toFixed(1):sql];
+  if(x.view===pr&&x.cells[0][1]===0)return [key,sql,'No sample','none'];
+  return [key,sql,'Unavailable','not known'];
+ });
+ return {title:x.title,source:context+x.source,rows,note:x.note,summary:'Summary unchanged: status and cycle time only.'};
+}
+</script>
+<script>
+const tours=[['Zero vs unknown','Watch the same SQL NULL change meaning when the sample count changes.',[0,1,2,16]],['Partial reads','Compare an absent host, a collection cutoff and retained observations.',[3,4,17]],['Independent measures','A review can be unavailable while a merge is known.',[5,6,7,8]],['Attribution','A retained link, a partial history and a shared SHA answer different questions.',[9,10,11]],['Skipped reads','Compare verified absence, missing access, positive evidence and the empty population.',[11,12,13,14,15]]];
+const $=id=>document.getElementById(id);let current=0;
+function button(parent,text,act){const el=document.createElement('button');el.textContent=text;el.onclick=act;$(parent).append(el);return el}
+function show(i){current=i;const x=examples[i],r=interpret(x,$('stale').checked,$('failed').checked);$('origin').textContent=x.view+(x.proposed?' · proposed skip example':' · synthetic view fixture');for(const k of ['title','source','note','summary'])$(k).textContent=r[k];$('rows').replaceChildren();for(const cells of r.rows){const tr=$('rows').insertRow();for(const text of cells)tr.insertCell().textContent=text}for(const id of ['steps','all'])for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.i==i)}
+function pick(id,i){button(id,examples[i].title,()=>show(i)).dataset.i=i}
+function tour(n){const [,intro,ids]=tours[n];$('intro').textContent=intro;$('steps').replaceChildren();$('stale').checked=false;$('failed').checked=false;ids.forEach(i=>pick('steps',i));[...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',n===j));show(ids[0])}
+tours.forEach(([name],i)=>button('tabs',name,()=>tour(i)));examples.forEach((_,i)=>pick('all',i));for(const id of ['stale','failed'])$(id).onchange=()=>show(current);$('reset').onclick=()=>tour(0);tour(0);
+</script></html>

@@ -1,0 +1,43 @@
+# What may a failed command disclose?
+
+Type: grilling
+Status: resolved
+Blocked by: None
+
+## Question
+
+What can an operator safely see on standard output, standard error and in captured diagnostics, and what should remain available for troubleshooting?
+
+`CollectionSecrets` is a record whose generated formatting includes its public values. That is a risk, not evidence it has been logged. `ConfigFile.NotValid` forwards reader messages; invalid time zones can be echoed (D43). The CLI also passes through some database and file errors, and unexpected failures can include stack traces. Request paths, remote paging data and paths containing user profiles deserve the same review.
+
+Use the [existing configuration-message ticket](../../configuration-messages-repeat-no-file-text/issues/01-no-configuration-message-repeats-text-from-the-file.md) as the open subset, not a second backlog. Compare fixed messages with approved identifiers and remediation against transparent exception forwarding. Compare redacted formatting alone with a non-serializable secret type and narrow access at use. Formatting alone does not cover structured logging, serialization or process memory.
+
+Set the public failure contract, including how much location information survives, whether D43 needs amendment and what happens on an unexpected error. Identify independent checks with synthetic markers in credentials, invalid keys/values, headers, paths and failures across all commands, files and both streams; preserve truthful partial-write notices and useful exit codes.
+
+## Answer
+
+**Owner decision, 2026-12-11 ([D169](../../../docs/decisions.md)).** Explain the failure in Telltale's words: what was attempted, why it stopped when known, what changed and what the operator can do next. Use the same rules for both streams, redirected output and any diagnostic capture, from startup and argument parsing through retries, cancellation and shutdown. A safe last line cannot undo an earlier disclosure.
+
+### Evidence from the tree
+
+- [ConfigFile](../../../src/Telltale.Cli/ConfigFile.cs) already locates malformed JSON without quoting it, but `NotValid` takes the reader's message. [TelltaleSettings](../../../src/Telltale.Core/Configuration/TelltaleSettings.cs) quotes a refused time zone. [DiscoverCommand](../../../src/Telltale.Cli/Commands/DiscoverCommand.cs) can quote the option and prints listings and changes before final validation and replacement.
+- [CliApp](../../../src/Telltale.Cli/CliApp.cs) forwards exception messages for user, database and file failures. Its guard wraps command work, not parsing, and deliberately leaves unexpected errors to the runtime. [HostClient](../../../src/Telltale.Collectors/Http/HostClient.cs) can include the relative URL in failures and waits. [CollectionSecrets](../../../src/Telltale.Core/Secrets/CollectionSecrets.cs) exposes strings to generated formatting and public-property readers. These are exposure routes, not evidence of an incident.
+- [PipelineSteps](../../../src/Telltale.Pipeline/PipelineSteps.cs) can commit Jira data, then report despite a failed host or development-link read. [ReportFiles](../../../src/Telltale.Reporting/ReportFiles.cs) replaces the report before the summary; it distinguishes that failure but includes paths and exception text. A nonzero exit does not mean rollback.
+
+### What the operator sees
+
+- **Standard output:** requested results, counts and confirmed effects. **Standard error:** warnings, waits and a separate line per failure. Preserve earlier successes and all known failures, including on cancellation. Scope each claim to the source or file: distinguish committed, kept, removed, not written and outcome unknown. Say nothing changed only when verified. Never infer the effect from the exception's words. If the report was replaced but the summary was not, confirm the report and explain how to retry the summary via `report`.
+- Use fixed operation, service, command, option, secret-slot and file labels (e.g. `config/telltale.json`, the query input, report or summary), known setting names, counts, numeric status/error codes and computed waits. Keep validated numeric Jira issue IDs in anomaly and development-link notices (D37, D154, D161), sprint IDs and PR numbers where already used for troubleshooting. Never substitute arbitrary text for a malformed ID. These are operator notices, not permission to publish identifiers or group results by person.
+- No supplied path or basename, profile, raw arguments, SQL, request address or route, repository name, header, paging token, response text, exception text or stack trace. No credentials, identities, issue keys, branches or SHAs. Transparent forwarding helps debugging but the text can originate in a file, remote response or OS. A `UserFacingException` label alone is not proof of safety.
+- **Configuration:** the owner confirmed all four readings in [No configuration message repeats text from the file](../../configuration-messages-repeat-no-file-text/issues/01-no-configuration-message-repeats-text-from-the-file.md), the only implementation ticket for that subset. Withdraw D43's time-zone exception, including `--time-zone`. Locate unknown settings at the root or by known parent and list allowed settings. Treat status keys as input, not safe names. Keep one-based line and character position for malformed JSON (D110), not a new location requirement for every setting. Use identical wording for the same single fault; first faults may differ for multiple errors (D104). Preserve duplicate-key and removed-setting protections (D108, D115). Do not change which configurations are accepted or repaired.
+- `discover` holds listings and changes until validation and any replacement succeed. On failure give only safe diagnostics and confirmed effects, including any backup. Successful source listings are covered by [Which stored facts and source labels still earn their privacy cost?](08-data-minimization.md); requested results are not diagnostic data to copy into logs.
+- **Exit:** 0 success, 1 failure (including a partial `run` or unexpected failure), 130 operator cancellation. For an unexpected error give a stable Telltale error code, phase, version and safe next step for internal support on stderr. No new exit class, verbose exception mode, dump or separate diagnostic file. Reproduce with synthetic inputs for deeper debugging. Preserve D28's successful no-sprint case; do not claim freshness if a source failed.
+- **Credentials:** hide values from public properties, generated formatting, ordinary serialization and structured logging, exposing them only at the point of use. Redacting `ToString` alone leaves property capture open. This is not protection against memory inspection or externally collected crash dumps. No change to secret provisioning or storage here.
+
+### Independent verification and delivery
+
+Use synthetic TUnit fixtures, including the real CLI entry point for startup and parser failures. Capture complete stdout, stderr and exit status for `discover`, `secrets set`, `backfill`, `sync`, `derive`, `report`, `run` and `query`. Put distinct markers in each credential, unknown and duplicate keys, values, status IDs, malformed input, options, SQL, profile and file paths, HTTP routes, headers, paging data, response bodies and nested exceptions. Exercise retry notices before a later failure. Compare whole messages and allowed fields, not just absence of markers. Separately exercise formatting, supported serialization and structured property capture with all credentials populated.
+
+Inspect created and changed files, backups, temporary files and any captured diagnostics for unintended copies; distinguish supplied fixtures and authorized business data from output. Verify notices against an independently reopened synthetic store and actual file contents before and after each fault. Cover pre-write refusal, cancellation, failed persistence with uncertain outcome, Jira commit then host failure, simultaneous read and report failures, report-only replacement, and failed discovery after a proposed change. Require correct IDs, remediation, counts, exit codes and unchanged successful results. Demonstrate the checks fail when an echo or false write claim is restored.
+
+These checks and corresponding README updates gate delivery, not planning. No live data, new package or device-policy decision is needed to establish the contract. [How should a collector return usable work when a read stops?](14-collection-outcomes.md) may change how effects reach the host, not what is safe to say. Revisit richer diagnostics only if a concrete failure cannot be diagnosed from the approved fields and synthetic reproduction.

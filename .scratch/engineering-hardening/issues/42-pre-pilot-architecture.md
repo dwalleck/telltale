@@ -1,0 +1,14 @@
+# Which architectural decisions and migrations must precede the pilot?
+
+Type: grilling
+Blocked by: 36, 37, 38, 39, 40, 41, 43, 44, 45, 46, 47, 48, 49
+
+## Question
+
+Make the target architecture an explicit owner decision before the pilot, not an assumption that ownership can move when a metric next changes. Reconcile [module boundaries](39-module-boundaries.md), [domain invariants](40-domain-invariants.md), [application composition](41-application-composition.md), [temporal modeling](36-temporal-domain.md), [prepared binding](37-prepared-binding.md) and [storage mapping](38-dapper-read-mapping.md). Do not make the target design depend on adopting a particular package.
+
+Integrate [configuration validation](43-configuration-validation.md), [reporting architecture](44-reporting-architecture.md), [freshness ownership](45-freshness-ownership.md), [historical explanation](46-historical-explanation.md) and [analytical isolation](47-analytical-boundary.md). Check the resulting design against the [system threat model](48-system-threat-model.md) and [session ingestion boundary](49-session-ingestion-boundary.md). Reconcile D169–D177 and D179 explicitly, including key separation, restore after disposal, approved destinations, managed-device assumptions and release checks. Return any newly exposed conflict for owner review rather than assuming a control still holds.
+
+Give a recommended project dependency diagram and responsibility table. Show how a new metric, source-specific access failure and host change would move through the design without duplicating business rules or exposing operational facts. Revisit D178, D180–D186 and any conflicting ADR explicitly: retain, qualify or seek owner approval to supersede, recording why. Separate constraints such as metric semantics and privacy from implementation choices such as project layout. Identify enforceable checks for dependency direction, valid domain states, stable query contracts and complete freshness inputs.
+
+For each material choice distinguish deciding now from implementing now. Compare the cost of changing it before live data with the cost after stores, credentials, baselines and publication records exist. Classify work as required before the first live pilot, safe to migrate later behind an agreed interface, or rejected with reason. Price compatibility, cutover, recovery, testability and ongoing maintenance alongside performance. Include a safe transition from the current tree, not a wholesale rewrite. Give an implementation sequence with separate gates for first live collection, formal reporting, adding collectors and broader deployment. Identify what must precede each event, which changes can ship independently, shared migrations, rollback points and evidence needed to proceed. These events need not occur in a fixed order. Resolve conflicts before package selection and spec handoff; this is a planning decision, not a spec.

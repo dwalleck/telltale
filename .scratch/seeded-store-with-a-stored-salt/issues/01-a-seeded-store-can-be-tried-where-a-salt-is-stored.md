@@ -6,23 +6,22 @@ The README says so since the brief visit treatment run (its section on the seede
 
 Background: the final review of the brief visit treatment run, finding C1 (2026-11-17). It is older than that feature. The reviewer's end-to-end run had to call the published assemblies through a small host with an empty secret store.
 
-**Blocked by:** None (can start immediately).
+**Blocked by:** None.
 
-**Status:** needs-info
+**Status:** needs-triage
 
-Waiting on the owner to choose between the ways below. Each of the last two changes how secrets are chosen on Windows, which the project constraints fix: secrets live in Windows Credential Manager or DPAPI-protected storage, and on Windows no environment variable is read for a secret.
+The owner chose a separate offline seed host on 2026-12-11 ([How should secrets be provisioned, rotated and recovered?](../../engineering-hardening/issues/05-secret-lifecycle.md#answer), D171). Coordinate this open implementation ticket at map handoff. The production CLI must not accept a switch or store marker that bypasses a salt check.
 
-## Ways to do it, not yet chosen
+## Alternatives considered
 
 1. **Leave the limit and say so where the user meets it.** `SeedStore`'s closing text says a seeded store can be tried only where no hashing salt is stored, as the README does, and the refusal's advice no longer names `backfill` when the store is a seeded one. Nothing about secrets changes.
 2. **A developer-only way to run with no secret store.** The executable gains a switch, or `SeedStore` writes a marker into the store, under which `derive`, `report` and `query` skip the salt check for a store that holds only synthetic people. The check must be impossible to skip for a real store.
-3. **`SeedStore` publishes its own host.** A second small executable, built by `SeedStore`, calls the same assemblies with an empty secret store. The published `telltale` is unchanged.
+3. **Chosen: `SeedStore` publishes its own host.** A separate offline executable uses the same assemblies with only its own synthetic fixtures, no production vault or network access and no ability to open an arbitrary user-supplied store. No change to production salt checks.
 
 ## Acceptance criteria
 
-To be written when a way is chosen. Whichever it is:
-
-- [ ] On a Windows account that has a hashing salt stored, a freshly seeded folder can be derived, reported on and queried, or the tool and `SeedStore` both say plainly why not and what to do
+- [ ] On a Windows account that has a hashing salt stored, the offline host can derive, report on and query its own freshly generated example without accessing the real vault or network
+- [ ] A substituted database, a copied marker or a flag cannot turn this into a path for opening a real store. Verify with a second, unrelated synthetic database and failing vault and HTTP fakes
 - [ ] The stored salt is never changed, replaced or printed
 - [ ] A real store's salt check cannot be skipped by the same route
 - [ ] No message advises `backfill` for a seeded store
