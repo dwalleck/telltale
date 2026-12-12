@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collection outcomes · Throwaway prototype</title>
+<style>
+body{font:16px/1.5 system-ui;margin:2rem auto;padding:0 1rem;max-width:1000px;background:#f6f8fa;color:#16242d}h1,h2,p{margin:.5rem 0}h2{font-size:1.12rem}small,strong{color:#00675e}section{background:white;padding:1rem;border:1px solid #dae1e4;border-radius:10px;margin:1rem 0}button,select{font:inherit;color:inherit;background:white;border:1px solid #aab9bd;border-radius:6px;padding:.4rem;margin:.2rem}button{cursor:pointer}button[aria-pressed=true],button:hover{background:#00675e;color:white}button:disabled{opacity:.45;cursor:default}label{display:flex;align-items:center;justify-content:space-between;gap:.3rem;flex-wrap:wrap}select{width:15rem;max-width:100%}table{width:100%;border-collapse:collapse;text-align:left}th,td{vertical-align:top;border-bottom:1px solid #e0e7e9;padding:.45rem}th{width:22%}#options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:0 2rem}#notices{border-left:3px solid #00675e;padding-left:1rem}summary{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #00877a}
+</style>
+<small>TELLTALE · THROWAWAY PROTOTYPE · SYNTHETIC ONLY</small>
+<h1>What survives a stopped read?</h1>
+<p>Can a collector tell us what it read without claiming it was saved? Compare the read, the confirmed writes and the command result. Each simulation starts with an existing store, both hosts and first-commit evidence enabled. No network, files or real metrics.</p>
+<section><h2>Guided cases</h2><nav id="tabs"></nav><p id="story"></p><div id="steps"></div></section>
+<section aria-live="polite"><h2 id="headline"></h2><table><thead><tr><th>Stage</th><th>Read or action</th><th>Confirmed effect</th></tr></thead><tbody id="trace"></tbody></table><p id="notices"></p><small>Unreached stages make no new claims. A failed read is not an empty answer. A completed read need not mean complete measurement coverage.</small></section>
+<section><h2>Free play</h2><p>Change any input to replay from the beginning. Later choices have no effect if the command stops first.</p><div id="options"></div><button id="reset">Reset all</button></section>
+<details><summary>What the model assumes</summary><p>The proposed replacement rule applies to a change of source, not an ordinary update. The comparison switch changes only this rule. A completed replacement still requires the usual authorization and retention checks. Earlier Jira and link commits are separate; this is not a whole-command rollback.</p><p>Each link kind simulates detail requests after a successful summary. Three refusals here mean three newly failed details with none answered. The refusal examples below that threshold are item-level outcomes. A previously current answer can be kept for an unchanged issue and retried. This demo does not compute eligibility, alter failure budgets or simulate retry timing.</p><p>Workspace loss, cancellation and write failure are injected during the first host, after links commit. Notices describe semantic effects, not literal CLI output. The retry walkthrough replays against the same original host, not a persistent database.</p></details>
+<script>
+function simulate(s){
+ const rows=[],notes=[];let code=0;
+ const row=(stage,read,effect)=>rows.push([stage,read,effect]);
+ const fail=text=>{notes.push(text);code=1};
+ const done=()=>({rows,notes,code});
+ const stop=(stage,why,effect='No changes',exit=1)=>{row(stage,why,effect);notes.push(why);code=exit;return done()};
+ const replace=s.source==='changed';
+ if(s.gate==='deny')return stop('Preflight','Destination not approved. No credential reads or sends.');
+ if(replace&&s.cmd!=='backfill')return stop('Preflight','Source changed. Backfill required before collection.');
+ row('Preflight','Approved','No changes');
+ if(s.jira!=='ok')return stop('Jira',s.jira==='lost'?'Approval lost before next page.':'Core read failed.','No batch or watermark committed');
+ row('Jira','Completed',s.cmd==='backfill'?'Jira batch replaced; watermark saved':'Jira updates and watermark saved');
+ for(const [key,title] of [['links','PR links'],['commits','Commit links']]){
+  const v=s[key];
+  if(v==='ok'){row(title,'Completed','Current answers saved');continue}
+  if(v==='skip'){row(title,'Not attempted','Incomplete; no completion advanced');fail(title+': access unverified. No request sent.');continue}
+  const retained=s.issue==='same';
+  const action=retained?'Retain current prior evidence; retry':'Remove stale evidence; retry';
+  const interrupted=v==='three'||v==='stop';
+  row(title,interrupted?(v==='three'?'Failed: 0 of 3 answered':'Interrupted after usable answers'):'Completed with item refusals',action+' · '+(interrupted?'source failed; keep usable answers':'source finished'));
+  notes.push(title+': '+action+'.');if(interrupted)fail(title+': read failed.');
+ }
+ for(const [key,title] of [['gh','GitHub'],['ado','Azure DevOps']]){
+  const v=s[key],changing=key==='gh'&&replace;
+  if(key==='gh'){
+   if(s.halt==='cancel')return stop(title,'Cancelled before write.','Earlier commits stand',130);
+   if(s.halt==='workspace')return stop(title,'Workspace lost. Stop all sends and access.','Earlier commits stand');
+   if(s.halt==='write')return stop(title,'Store write failed. Stop collection.','Earlier commits stand; current commit unconfirmed');
+  }
+  const reason={ok:'Completed',item:'Completed with one item refused',empty:'Failed before usable work',partial:'Client stopped after usable work',expired:'Token expired before next page',lost:'Approval lost before next page'}[v];
+  const complete=v==='ok'||v==='item',usable=v!=='empty';
+  if(!complete)fail(title+': '+reason+'.');
+  if(v==='item')notes.push(title+': item incomplete; retry later.');
+  if(changing&&!complete&&(!usable||s.rule==='safe')){
+   row(title,reason,'Old source and history retained; no replacement facts saved'+(!usable?' · failed attempt':''));notes.push('Replacement not activated. Backfill again.');continue;
+  }
+  let effect=changing?'New source replaces old history. ':'';
+  if(changing)notes.push('Previous host history removed.');
+  effect+=complete?(v==='item'?'Host finished; item failure recorded':'Host finished; facts saved'):(usable?'Usable facts saved; host failed':'Prior facts retained; host failed');
+  row(title,reason,effect);
+ }
+ if(s.cmd==='run'){
+  if(s.report==='derive')return stop('Derive','Derivation refused.','No new report pair');
+  row('Derive','Completed','Derived rows rebuilt');
+  if(s.report==='both')return stop('Report','Report failed before replacement.','Neither file replaced');
+  if(s.report==='summary')return stop('Report','Summary replacement failed.','Report replaced; summary not replaced');
+  row('Report','Completed','Report and summary replaced');
+ }else row('Output','Not requested','No derive or report');
+ return done();
+}
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const link={ok:'All answered',one:'1 refused',two:'2 refused',three:'3 refused, none answered',stop:'Client gives up',skip:'Unverified operation'};
+const host={ok:'All answered',item:'One PR refused',partial:'Client gives up',empty:'No usable work',lost:'Approval revoked mid-read',expired:'Token expires mid-read'};
+const fields={cmd:['Command',{run:'run',sync:'sync',backfill:'backfill'}],gate:['Preflight',{ok:'Approved',deny:'Missing approval'}],jira:['Core Jira',{ok:'Success',fail:'Failure',lost:'Approval revoked mid-read'}],links:['PR links',link],commits:['Commit links',link],issue:['Prior issue evidence',{same:'Unchanged',changed:'Issue changed'}],gh:['GitHub',host],ado:['Azure DevOps',host],source:['GitHub source',{same:'Same source',changed:'Changed source'}],rule:['Replacement rule',{safe:'Proposed: finished only',current:'Current: partial allowed'}],halt:['During GitHub',{ok:'No interruption',write:'Store write fails',workspace:'Enrollment lost',cancel:'Cancellation'}],report:['Output',{ok:'Success',derive:'Derive refused',both:'Report fails',summary:'Summary fails'}]};
+const initial=()=>Object.fromEntries(Object.entries(fields).map(([k,[,a]])=>[k,Object.keys(a)[0]]));
+const cases=[
+ ['Run vs sync','A report can be written even when the command fails.',[['Successful run',{}],['Stop GitHub',{gh:'partial'}],['Compare sync',{cmd:'sync'}],['Fail summary too',{cmd:'run',report:'summary'}]]],
+ ['Link evidence','Compare completion with coverage. The other link kind still runs.',[['Two refusals',{commits:'two'}],['Three refusals',{commits:'three'}],['Issue changed',{issue:'changed'}],['Skip unverified read',{commits:'skip'}]]],
+ ['Host replacement','Watch which source owns the history. Compare the same interruption under both rules.',[['Refuse sync',{cmd:'sync',source:'changed'}],['Current backfill',{cmd:'backfill',gh:'partial',rule:'current'}],['Protect old history',{rule:'safe'}],['Retry succeeds',{gh:'ok'}]]],
+ ['Trust','An item refusal, lost service approval and lost workspace have different scopes.',[['Deny preflight',{gate:'deny'}],['One PR refused',{gate:'ok',gh:'item'}],['Approval lost',{gh:'lost'}],['Token expires',{gh:'expired'}],['Workspace lost',{gh:'ok',halt:'workspace'}]]],
+ ['Hard stops','Compare the last confirmed commit. Neither cancellation nor failed storage is a recoverable host read.',[['Jira fails',{jira:'fail'}],['No usable host work',{jira:'ok',gh:'empty'}],['Write fails',{gh:'ok',halt:'write'}],['Cancel',{halt:'cancel'}]]]
+];
+let state=initial();
+function render(){for(const k in fields)$(k).value=state[k];const r=simulate(state);$('headline').textContent=state.cmd+' · exit '+r.code;$('trace').replaceChildren();for(const cells of r.rows){const tr=$('trace').insertRow();for(const c of cells)tr.insertCell().textContent=c}$('notices').textContent=r.notes.join(' ')||'No failure notices.'}
+function button(parent,text,fn){const b=document.createElement('button');b.textContent=text;b.onclick=fn;$(parent).append(b);return b}
+for(const [key,[name,opts]] of Object.entries(fields)){const l=document.createElement('label');l.textContent=name;const el=document.createElement('select');el.id=key;for(const [v,t] of Object.entries(opts))el.add(new Option(t,v));el.onchange=()=>{state[key]=el.value;render()};l.append(el);$('options').append(l)}
+function guide(i){const [,intro,steps]=cases[i];$('story').textContent=intro;$('steps').replaceChildren();[...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));state=initial();steps.forEach(([title],j)=>button('steps',`${j+1}. ${title}`,()=>{state=Object.assign(initial(),...steps.slice(0,j+1).map(x=>x[1]));render()}));render()}
+cases.forEach(([title],i)=>button('tabs',title,()=>guide(i)));$('reset').onclick=()=>guide(0);guide(0);
+</script></html>
